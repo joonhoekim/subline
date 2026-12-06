@@ -143,6 +143,7 @@ impl XdgShellHandler for Subline {
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.session_retitled(&window);
         }
+        self.windows_told();
     }
 
     fn app_id_changed(&mut self, surface: ToplevelSurface) {

@@ -18,7 +18,7 @@ use smithay::{
     utils::{Logical, Rectangle},
 };
 use subline_i18n::tr;
-use subline_ipc::View;
+use subline_ipc::{LaunchOutcome, View};
 
 use crate::look::{Role, role_f32};
 use crate::{
@@ -555,7 +555,7 @@ impl Subline {
 
     /// The tile kept as `id` stops waiting without its window: the next tile of its program
     /// waiting for its turn starts now.
-    fn coming_gone(&mut self, id: u64) {
+    fn coming_gone(&mut self, id: u64, outcome: LaunchOutcome) {
         let program = self
             .launched
             .comings
@@ -563,7 +563,7 @@ impl Subline {
             .find(|c| c.id == id)
             .and_then(|c| c.awaited.as_ref())
             .map(|a| subline_layout::session::program(&a.command).to_owned());
-        self.coming_remove(id);
+        self.coming_remove(id, outcome);
         let next = program.and_then(|program| {
             self.launched.comings.iter().find_map(|c| {
                 let command = c.start.later_of(&program).filter(|_| !c.filled())?;
@@ -590,7 +590,7 @@ impl Subline {
                 };
                 let name = coming.card.name.clone();
                 tracing::warn!(name, code = exit.code, "launch: the command failed");
-                self.coming_gone(id);
+                self.coming_gone(id, LaunchOutcome::Failed);
                 let body = exit
                     .code
                     .map(|code| tr!("launch-failed-code", code = code))
@@ -685,7 +685,20 @@ impl Subline {
     }
 
     /// The tile kept as `id` goes, with its card: its window did not come, or the person closed it.
-    pub fn coming_remove(&mut self, id: u64) {
+    /// The tile kept as `id` goes without its window, for `outcome`.
+    pub fn coming_remove(&mut self, id: u64, outcome: LaunchOutcome) {
+        if self
+            .launched
+            .comings
+            .iter()
+            .any(|c| c.id == id && !c.filled())
+            || self
+                .grids
+                .numbers()
+                .any(|g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id)))
+        {
+            self.emit(subline_ipc::Event::LaunchEnded { id, outcome });
+        }
         self.launched.comings.retain(|c| c.id != id);
         let Some(grid) = (0..self.grids.len())
             .find(|&g| self.grids.get(g).tiles().any(|t| *t == Tile::Coming(id)))
@@ -779,7 +792,7 @@ impl Subline {
             .find(|c| !c.filled() && c.token.as_deref() == Some(token))
             .map(|c| c.id)
         {
-            self.coming_remove(id);
+            self.coming_remove(id, LaunchOutcome::Raised);
         }
     }
 
@@ -837,7 +850,7 @@ impl Subline {
             .collect();
         for id in late {
             tracing::info!(id, "launch: no window came");
-            self.coming_gone(id);
+            self.coming_gone(id, LaunchOutcome::TimedOut);
         }
         for coming in &mut self.launched.comings {
             if matches!(coming.arrival, Arrival::Filled)

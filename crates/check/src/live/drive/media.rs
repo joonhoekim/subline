@@ -41,7 +41,7 @@ impl Live {
             .spawn()
             .map_err(|e| e.to_string())?;
         self.children.push(child);
-        let Some(Event::WindowOpened { window }) = self.event_since(mark, Duration::from_secs(20), |e| matches!(e, Event::WindowOpened { window } if window.app_id.as_deref() == Some("mpv"))) else {
+        let Some(Event::WindowOpened { window, .. }) = self.event_since(mark, Duration::from_secs(20), |e| matches!(e, Event::WindowOpened { window, .. } if window.app_id.as_deref() == Some("mpv"))) else {
             return Err("no mpv window in 20 s".into());
         };
         self.opened.push(window.id);

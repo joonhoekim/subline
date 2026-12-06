@@ -203,10 +203,10 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     };
 
     // Away from the default (middle) cells: the panel's top left, the monitor's bottom right.
-    sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayRight));
-    sl.try_send(&Request::Cell(9));
-    sl.try_send(&Request::Action(subline_ipc::Action::FocusDisplayLeft));
-    sl.try_send(&Request::Cell(1));
+    sl.try_send(&Request::action(subline_ipc::Action::FocusDisplayRight));
+    sl.try_send(&Request::cell(9));
+    sl.try_send(&Request::action(subline_ipc::Action::FocusDisplayLeft));
+    sl.try_send(&Request::cell(1));
     let cells = |sl: &Instance| {
         sl.state()
             .displays
@@ -297,7 +297,7 @@ fn a_locked_session_comes_back_locked() {
     fs::create_dir_all(dir.join("subline")).unwrap();
     let mut sl = Instance::start(&dir);
     assert_eq!(
-        sl.try_send(&Request::Action(subline_ipc::Action::Lock)),
+        sl.try_send(&Request::action(subline_ipc::Action::Lock)),
         Some(Response::Handled)
     );
     wait_for("locked", || sl.state().locked.then_some(()));

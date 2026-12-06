@@ -70,7 +70,7 @@ impl Live {
         });
         let refused = matches!(
             Socket::connect_to(&self.socket)
-                .and_then(|mut s| s.send(&Request::Action(Action::Overview))),
+                .and_then(|mut s| s.send(&Request::action(Action::Overview))),
             Ok(Err(_))
         );
         std::thread::sleep(Duration::from_millis(500));
@@ -116,7 +116,7 @@ impl Live {
                     .into(),
             );
         }
-        self.send(&Request::Action(Action::Lock))?;
+        self.send(&Request::action(Action::Lock))?;
         let locked = self.until("the own lock shown", Duration::from_secs(5), |s| {
             s.state()
                 .ok()

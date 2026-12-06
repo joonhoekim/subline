@@ -62,7 +62,7 @@ fn pinch(compositor: &Compositor, fingers: u32, to: f64) {
 fn three_fingers_on_the_touchpad_move_between_cells() {
     let compositor = Compositor::start("1520x952");
     let _a = compositor.open("test.a", 0xffcc3333);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let _b = compositor.open("test.b", 0xff3333cc);
     compositor.wait_still();
 

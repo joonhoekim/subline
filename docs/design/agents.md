@@ -20,7 +20,7 @@ AI 에이전트가 subline을 다루는 방법이다. 에이전트는 사용자�
 | 셸과 창의 상태 | `subline msg state` |
 | 격자와 칸의 창, 나눔 | `subline msg layout [--grid N]` |
 | 화면에 보이는 것 | `subline msg shot display [이름] <파일>`, `shot window [id] <파일>` |
-| 창이 열리고 닫히는 것 | `subline msg events` |
+| 창이 열리고, 옮겨지고, 닫히는 것, 연 앱이 오지 않은 것 | `subline msg events` ([이벤트](ipc.md#이벤트)) |
 
 - `shot`에는 파일을 준다. 주지 않으면 사용자의 사진 폴더에 남는다.
 - `shot window`는 창이 마지막으로 그린 모습을 찍는다. 보이지 않는 창(보이지 않는 격자, 닫힌 서랍)은 그 뒤로 그리지 않았을 수 있다.

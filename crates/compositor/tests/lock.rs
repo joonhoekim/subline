@@ -322,7 +322,7 @@ fn a_failed_lock_stays_locked_and_black() {
     assert!(c.state().locked, "no typing past it");
     let reply = subline_ipc::Socket::connect_to(&c.ipc)
         .unwrap()
-        .send(&Request::Action(Action::Overview))
+        .send(&Request::action(Action::Overview))
         .unwrap();
     assert!(reply.is_err(), "no shell actions past it");
     for code in [29, 56, 14] {

@@ -985,7 +985,7 @@ fn short_of_room_the_top_bar_shows_numbers_then_how_many_more() {
         "two fit with their cells in a third of 600 px"
     );
     let _more = grids_with_windows_from(&compositor, 3, 5);
-    compositor.send(subline_ipc::Request::Grid(3));
+    compositor.send(subline_ipc::Request::grid(3));
     assert_eq!(
         top_bar_grids(&compositor),
         (
@@ -1009,7 +1009,7 @@ fn grids_with_windows_from(
     use std::sync::atomic::Ordering;
     (from..=to)
         .map(|g| {
-            compositor.send(subline_ipc::Request::Grid(g));
+            compositor.send(subline_ipc::Request::grid(g));
             let w = common::client::TestWindow::open(
                 &compositor.wayland,
                 &format!("test.{g}"),

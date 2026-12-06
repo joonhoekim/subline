@@ -292,7 +292,7 @@ impl Drm {
     fn gles_shot(&self) -> Shot {
         let dir = self.dir.join("Pictures/Screenshots");
         let _ = fs::remove_dir_all(&dir);
-        self.send(Request::Action(subline_ipc::Action::Screenshot));
+        self.send(Request::action(subline_ipc::Action::Screenshot));
         let mode = wait_long("capture mode", Duration::from_secs(10), || {
             self.state().capture
         });
@@ -970,7 +970,7 @@ fn frames_come_at_each_displays_vblank() {
             dx: 2000.0,
             dy: 300.0,
         });
-        drm.send(Request::Grid(2));
+        drm.send(Request::grid(2));
         let monitor = drm.open("test.monitor", 0xff806040, true);
         drm.wait_still();
         let before = [
@@ -1022,7 +1022,7 @@ fn frames_come_at_each_displays_vblank() {
         let mut gears = Vec::new();
         for (i, dx) in [-4000.0, 4000.0].into_iter().enumerate() {
             drm.send(Request::PointerMotion { dx, dy: 0.0 });
-            drm.send(Request::Grid(i + 1));
+            drm.send(Request::grid(i + 1));
             gears.push(
                 drm.client("es2gears_wayland")
                     .stdout(Stdio::null())
@@ -1096,7 +1096,7 @@ fn monitors_come_and_go_through_kms() {
             dx: 3000.0,
             dy: 300.0,
         });
-        drm.send(Request::Grid(2));
+        drm.send(Request::grid(2));
         let _b = drm.open("test.b", 0xff808080, false);
         drm.wait_still();
         let monitor_grids: Vec<usize> = drm
@@ -1531,14 +1531,14 @@ fn uinput_touch_and_keys_on_its_seat_reach_it() {
             let s = drm.state();
             (s.notifications || s.control_center).then_some(())
         });
-        drm.send(Request::Action(subline_ipc::Action::Notifications));
+        drm.send(Request::action(subline_ipc::Action::Notifications));
         wait_for("closed", || (!drm.state().notifications).then_some(()));
 
         let apps = |drm: &Drm| match drm.send(Request::HomeApps) {
             Response::HomeApps(apps) => apps.len(),
             other => panic!("unexpected {other:?}"),
         };
-        drm.send(Request::Action(subline_ipc::Action::Home));
+        drm.send(Request::action(subline_ipc::Action::Home));
         drm.wait_still();
         let all = apps(&drm);
         injector.send(serde_json::json!({ "text": "zqxj" }));

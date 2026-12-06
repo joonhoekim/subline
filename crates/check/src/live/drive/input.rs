@@ -45,7 +45,7 @@ impl Live {
     pub(super) fn hangul_at_home(&mut self, key: &'static str) -> Result<(), String> {
         let away = self.view()? != View::Home;
         if away {
-            self.send(&Request::Action(Action::Home))?;
+            self.send(&Request::action(Action::Home))?;
             self.until("home", Duration::from_secs(3), |s| {
                 s.view().ok().filter(|v| *v == View::Home)
             })?;
@@ -56,7 +56,7 @@ impl Live {
         self.keys(&["esc"])?;
         self.settle();
         if away && self.view()? == View::Home {
-            self.send(&Request::Action(Action::Home))?;
+            self.send(&Request::action(Action::Home))?;
             self.settle();
         }
         Ok(())

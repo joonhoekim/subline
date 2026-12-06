@@ -7,7 +7,7 @@ mod socket;
 mod state;
 
 pub use action::{Action, ActionGroup};
-pub use event::{EdgeKind, EdgeOutcome, Event, FeedbackKind, SwipeAxis};
+pub use event::{EdgeKind, EdgeOutcome, Event, FeedbackKind, LaunchOutcome, SwipeAxis};
 pub use perf::{
     ContentPerf, InputPerf, MemRow, MemStatus, OutputPerf, PadLogCommand, PadLogStatus, PadTrial,
     PartStat, PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
@@ -40,16 +40,16 @@ mod tests {
     #[test]
     fn wire_format_is_stable() {
         assert_eq!(
-            serde_json::to_string(&Request::Action(Action::FocusLeft)).unwrap(),
-            r#"{"action":"focus-left"}"#
+            serde_json::to_string(&Request::action(Action::FocusLeft)).unwrap(),
+            r#"{"perform":"focus-left"}"#
         );
         assert_eq!(
             serde_json::to_string(&Request::State).unwrap(),
             r#""state""#
         );
         assert_eq!(
-            serde_json::to_string(&Request::Cell(3)).unwrap(),
-            r#"{"cell":3}"#
+            serde_json::to_string(&Request::cell(3)).unwrap(),
+            r#"{"perform":"cell:3"}"#
         );
         let set = Request::OutputSet(vec![OutputChange {
             name: "DP-1".into(),

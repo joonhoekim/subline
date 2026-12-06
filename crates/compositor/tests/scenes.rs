@@ -76,7 +76,7 @@ fn drawn(c: &Compositor, windows: &[&TestWindow]) {
 
 /// A window alone in `cell` of the grid (from 1).
 fn in_cell(c: &Compositor, cell: usize, app: &str, color: u32) -> TestWindow {
-    c.send(Request::Cell(cell));
+    c.send(Request::cell(cell));
     c.open(app, color)
 }
 
@@ -481,7 +481,7 @@ fn empty_cell() {
     let _a = in_cell(&c, 5, "test.a", RED);
     c.wait_still();
     let full = c.cell();
-    c.send(Request::Cell(6));
+    c.send(Request::cell(6));
     wait_for("the empty cell", || (c.cell() != full).then_some(()));
     shoot(&c, &dir, "21-empty-cell", None);
 }

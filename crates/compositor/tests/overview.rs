@@ -33,7 +33,7 @@ fn three_cells(compositor: &Compositor) -> Vec<TestWindow> {
         .iter()
         .zip([4, 5, 6])
         .map(|(app, cell)| {
-            compositor.send(Request::Cell(cell));
+            compositor.send(Request::cell(cell));
             let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
             wait_for(app, || (compositor.focused_app()? == *app).then_some(()));
             wait_for("first buffer", || {
@@ -190,7 +190,7 @@ fn a_tiles_label_lies_over_its_top_and_its_button_closes_it() {
         "above the tile is no button"
     );
     assert!(!windows[2].closed.load(Ordering::Relaxed));
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     compositor.wait_still();
     enter_overview(&compositor);
     compositor.replay_finger(&[(0, 1122.0 / 1520.0, 272.0 / 952.0)]);
@@ -334,12 +334,12 @@ fn holding_a_cells_close_button_closes_its_windows() {
         .config("version = 1\n[overview]\nlist = true\n")
         .start();
     let windows = three_tiles(&compositor);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || {
         (compositor.focused_app()? == "test.d").then_some(())
     });
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     enter_overview(&compositor);
 
     // The list of the nine cells is centered down the left side under the top bar, each row of the
@@ -427,12 +427,12 @@ fn a_cell_swipe_shows_no_close_button_to_press() {
     let compositor = Compositor::new("1520x952").rotation(90).start();
     let windows = three_tiles(&compositor);
     let start = compositor.cell();
-    compositor.send(Request::Cell(start + 3));
+    compositor.send(Request::cell(start + 3));
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || {
         (compositor.focused_app()? == "test.d").then_some(())
     });
-    compositor.send(Request::Cell(start));
+    compositor.send(Request::cell(start));
     compositor.wait_still();
 
     compositor.replay("three-finger-up.jsonl");
@@ -695,14 +695,14 @@ fn a_grid_changed_in_the_overview_shows_in_the_overview() {
     compositor.wait_still();
     enter_overview(&compositor);
 
-    compositor.send(subline_ipc::Request::Grid(2));
+    compositor.send(subline_ipc::Request::grid(2));
     let state = compositor.state();
     assert_eq!(
         (state.grid, state.view, state.dock),
         (2, View::Overview, true),
         "a new, empty grid in the overview"
     );
-    compositor.send(subline_ipc::Request::Grid(1));
+    compositor.send(subline_ipc::Request::grid(1));
     assert_eq!(
         (compositor.state().grid, compositor.state().view),
         (1, View::Overview),
@@ -716,7 +716,7 @@ fn a_grid_changed_in_the_overview_shows_in_the_overview() {
 
     compositor.action(Action::Overview);
     assert!(compositor.state().whole);
-    compositor.send(subline_ipc::Request::Grid(3));
+    compositor.send(subline_ipc::Request::grid(3));
     let state = compositor.state();
     assert_eq!(
         (state.grid, state.view, state.whole),
@@ -729,7 +729,7 @@ fn a_grid_changed_in_the_overview_shows_in_the_overview() {
 fn a_grid_on_another_display_opens_the_overview_there() {
     let compositor = Compositor::start("1520x952,1280x720");
     enter_overview(&compositor);
-    compositor.send(subline_ipc::Request::Grid(2));
+    compositor.send(subline_ipc::Request::grid(2));
     let state = compositor.state();
     let focused = state.displays.iter().position(|d| d.focused);
     assert_eq!(
@@ -770,7 +770,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
         .start();
     let _windows = three_tiles(&compositor);
     enter_overview(&compositor);
-    compositor.send(subline_ipc::Request::Grid(2));
+    compositor.send(subline_ipc::Request::grid(2));
     let _other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || {
         (compositor.focused_app()? == "test.d").then_some(())

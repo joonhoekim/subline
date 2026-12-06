@@ -127,6 +127,7 @@ impl CompositorHandler for Subline {
                 toplevel.send_configure();
                 self.emit(Event::WindowOpened {
                     window: ipc_window(&window),
+                    place: self.window_place(&window),
                 });
             }
         }

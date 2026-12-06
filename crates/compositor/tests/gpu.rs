@@ -354,7 +354,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
     wait_for("the shader back", || {
         common::near(compositor.shown().pixel(at), inverted, 1).then_some(())
     });
-    compositor.send(Request::Action(Action::ToggleShaders));
+    compositor.send(Request::action(Action::ToggleShaders));
     wait_for("set aside by the action", || {
         common::near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(())
     });
@@ -363,7 +363,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
         "kept in the file: {}",
         compositor.config_text()
     );
-    compositor.send(Request::Action(Action::ToggleShaders));
+    compositor.send(Request::action(Action::ToggleShaders));
     wait_for("back by the action", || {
         common::near(compositor.shown().pixel(at), inverted, 1).then_some(())
     });
@@ -379,7 +379,7 @@ fn the_emergency_key_toggles_the_screen_shader() {
     wait_for("back by the file", || {
         common::near(compositor.shown().pixel(at), inverted, 1).then_some(())
     });
-    compositor.send(Request::Action(Action::Lock));
+    compositor.send(Request::action(Action::Lock));
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.wait_still();
     let through = |c: [u8; 3]| c.map(|v| 255 - v);
@@ -431,7 +431,7 @@ fn control_centers_tile_toggles_the_screen_shader() {
             .find(|t| t.name == "screen_shader")
             .map(|t| t.on)
     };
-    compositor.send(Request::Action(Action::ControlCenter));
+    compositor.send(Request::action(Action::ControlCenter));
     compositor.wait_still();
     assert_eq!(tile(), None, "no shader, no tile");
     compositor.configure(&format!(
@@ -514,7 +514,7 @@ fn control_centers_tile_holds_the_shader_presets() {
             .find(|r| r.name == name)
             .map(|r| r.on)
     };
-    compositor.send(Request::Action(Action::ControlCenter));
+    compositor.send(Request::action(Action::ControlCenter));
     wait_for("the tile", || (tile() == Some(Some(false))).then_some(()));
     compositor.wait_still();
     compositor.cc_hold("tile:screen_shader");
@@ -559,7 +559,7 @@ fn a_glass_panel_shows_what_is_under_it_and_falls_back_without_the_gpu() {
     for c in [&gpu, &cpu] {
         windows.push(TestWindow::open(&c.wayland, "test.a", 0xff3060c0));
         wait_for("a", || (c.focused_app()? == "test.a").then_some(()));
-        c.send(Request::Action(Action::ControlCenter));
+        c.send(Request::action(Action::ControlCenter));
         c.wait_still();
         let [x, y, _, h] = wait_for("control center", || c.state().control).rect;
         let at = ((x + 6) as usize, (y + h / 2) as usize);
@@ -598,7 +598,7 @@ fn a_glass_panel_keeps_its_shape_at_scale_2() {
     };
     let _window = TestWindow::open(&c.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (c.focused_app()? == "test.a").then_some(()));
-    c.send(Request::Action(Action::ControlCenter));
+    c.send(Request::action(Action::ControlCenter));
     c.wait_still();
     let [x, y, w, h] = wait_for("control center", || c.state().control).rect;
     let shot = c.shown();
@@ -1109,7 +1109,7 @@ fn a_screenshot_takes_the_screen_shader_when_asked() {
     });
     let photo = |c: &Compositor| {
         let told = c.state().notification_list.len();
-        c.send(Request::Action(subline_ipc::Action::Screenshot));
+        c.send(Request::action(subline_ipc::Action::Screenshot));
         wait_for("capture mode", || c.state().capture);
         c.send(Request::KeyTap { code: 28 });
         wait_for("told", || {
@@ -1158,7 +1158,7 @@ fn the_colour_picker_takes_the_apps_colour_under_the_screen_shader() {
         common::near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(())
     });
     compositor.pointer_to((0.5, 0.5));
-    compositor.send(Request::Action(subline_ipc::Action::PickColor));
+    compositor.send(Request::action(subline_ipc::Action::PickColor));
     let picker = wait_for("the picker's picture", || {
         compositor.state().picker.filter(|p| p.ready)
     });

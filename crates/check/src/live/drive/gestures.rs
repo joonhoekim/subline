@@ -109,7 +109,7 @@ impl Live {
         let dir = Path::new(TRACES);
         let mut done = Vec::new();
         if self.view()? == View::Home {
-            self.send(&Request::Action(Action::Home))?;
+            self.send(&Request::action(Action::Home))?;
             self.settle();
         }
         self.play(&dir.join("edge-bottom-home-1.jsonl"))?;
@@ -120,7 +120,7 @@ impl Live {
         done.push("edge-bottom-home-1: home");
         // The top edge's traces open what their place in the top bar opens, which moves with the
         // windows' icons; the bottom edge's do not.
-        self.send(&Request::Action(Action::Home))?;
+        self.send(&Request::action(Action::Home))?;
         self.settle();
         if self.view()? == View::Cell {
             self.play(&dir.join("edge-bottom-dock-1.jsonl"))?;
@@ -131,7 +131,7 @@ impl Live {
             )?;
             self.settle();
             self.shot("trace-dock");
-            self.send(&Request::Action(Action::ToggleDock))?;
+            self.send(&Request::action(Action::ToggleDock))?;
             self.settle();
             done.push("edge-bottom-dock-1: dock");
         }

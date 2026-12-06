@@ -137,10 +137,10 @@ fn dragging_the_line_between_tiles_follows_the_finger_then_snaps_to_a_sixth() {
 #[test]
 fn a_line_springing_into_place_stays_with_its_grid_when_the_display_shows_another() {
     let compositor = Compositor::start("1520x952");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let _c = compositor.window("test.c");
     let _d = compositor.window("test.d");
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     let _a = compositor.window("test.a");
     let _b = compositor.window("test.b");
     compositor.wait_still();
@@ -150,14 +150,14 @@ fn a_line_springing_into_place_stays_with_its_grid_when_the_display_shows_anothe
     events.extend((1..=12).map(|i| (t + i * 16_000, 0, "motion", (0.62, 0.5))));
     events.push((t + 13 * 16_000, 0, "up", (0.62, 0.5)));
     compositor.replay_events(&events);
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     compositor.wait_still();
     assert_eq!(
         tile(&compositor, 4, "test.c"),
         [0, 0, 760, 920],
         "the other grid's line stays put"
     );
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     compositor.wait_still();
     assert_eq!(
         tile(&compositor, 4, "test.a"),

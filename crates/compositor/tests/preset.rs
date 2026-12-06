@@ -55,7 +55,7 @@ fn a_saved_grid_comes_back_in_its_cells() {
         .envs(&[("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)])
         .start();
     let a = open(&c, "test.a");
-    c.send(Request::Cell(6));
+    c.send(Request::cell(6));
     let b = open(&c, "test.b");
     let before = cells(&c);
     assert_eq!(before.len(), 2);

@@ -77,7 +77,7 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
     compositor.wait_still();
     // Drawn while there was no window yet.
     let bakes = compositor.state().home_bakes;
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     compositor.wait_still();
     assert_eq!(
         (compositor.state().view, empty(&compositor).as_deref()),
@@ -170,7 +170,7 @@ fn the_portal_sets_the_picture() {
         "{}",
         compositor.config_text()
     );
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     wait_for("the picture", || {
         (share(&compositor.screenshot(), PICTURE) > 0.5).then_some(())
     });

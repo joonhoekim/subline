@@ -247,7 +247,7 @@ fn a_lock_holds_every_display_until_unlocked() {
     assert!(!pressed(&a.text.keys, 30), "nothing typed past the lock");
     let refused = Socket::connect_to(&compositor.ipc)
         .unwrap()
-        .send(&Request::Action(Action::Overview))
+        .send(&Request::action(Action::Overview))
         .unwrap();
     assert!(
         refused.is_err(),
@@ -307,7 +307,7 @@ fn a_lock_outlives_its_client_until_another_takes_it() {
 /// Each of `a` and `b` alone in a cell, `b` in the one right of `a`'s, at hand.
 fn side_by_side(compositor: &Compositor) -> (TestWindow, TestWindow) {
     let a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let b = compositor.open("test.b", BLUE.0);
     (a, b)
 }

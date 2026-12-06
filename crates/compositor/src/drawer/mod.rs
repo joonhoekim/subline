@@ -1301,6 +1301,15 @@ impl Subline {
         }
     }
 
+    /// The edge zone of the drawer holding `window`, if it is a zone's.
+    pub fn drawer_zone_of(&self, window: &Window) -> Option<EdgeZone> {
+        let i = self.drawers.slot_of(window)?;
+        match self.drawers.slots[i].key {
+            Key::Zone(zone) => Some(zone),
+            Key::Bound(_) | Key::Loose => None,
+        }
+    }
+
     /// The drawer of edge zone `zone`, if it neither holds nor awaits a window.
     pub fn drawer_empty_at(&mut self, zone: EdgeZone) -> Result<usize, String> {
         let i = self.drawer_of(Key::Zone(zone));

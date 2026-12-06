@@ -228,7 +228,7 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
         vec![1, 2],
         "the file manager in the other display's grid"
     );
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let cell: Vec<(String, i32)> = compositor.state().cells[4]
         .tiles
         .iter()

@@ -24,7 +24,7 @@ const HOME_APPS: [&str; 5] = [
 impl Live {
     pub(in crate::live) fn d_home(&mut self) -> Step {
         if self.view()? == View::Home {
-            self.send(&Request::Action(Action::Home))?;
+            self.send(&Request::action(Action::Home))?;
             self.settle();
         }
         let screen = self.screen()?;
@@ -112,7 +112,7 @@ impl Live {
             "tap-home-app",
             g::tap(screen, screen.at_px((x + w / 2) as f64, (y + h / 2) as f64)),
         )?;
-        let Some(Event::WindowOpened { window }) =
+        let Some(Event::WindowOpened { window, .. }) =
             self.event_since(mark, Duration::from_secs(20), |e| {
                 matches!(e, Event::WindowOpened { .. })
             })

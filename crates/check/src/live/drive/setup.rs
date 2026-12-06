@@ -67,7 +67,7 @@ impl Live {
             let Some((_, action)) = open.into_iter().find(|(on, _)| *on) else {
                 return Ok(());
             };
-            self.send(&Request::Action(action))?;
+            self.send(&Request::action(action))?;
             self.settle();
         }
         let s = self.state()?;
@@ -104,8 +104,8 @@ impl Live {
         if let Err(e) = self.calm() {
             errors.push(e);
         }
-        let _ = self.send(&Request::Grid(initial.grid));
-        let _ = self.send(&Request::Cell(initial.cell));
+        let _ = self.send(&Request::grid(initial.grid));
+        let _ = self.send(&Request::cell(initial.cell));
         self.settle();
         if self.view()? != initial.view
             && matches!(
@@ -113,11 +113,11 @@ impl Live {
                 (View::Home, View::Cell) | (View::Cell, View::Home)
             )
         {
-            self.send(&Request::Action(Action::Home))?;
+            self.send(&Request::action(Action::Home))?;
             self.settle();
         }
         if initial.view == View::Overview && self.view()? != View::Overview {
-            self.send(&Request::Action(Action::Overview))?;
+            self.send(&Request::action(Action::Overview))?;
             self.until(
                 "the overview it was found in",
                 Duration::from_secs(3),
@@ -136,13 +136,13 @@ impl Live {
             ),
         ] {
             if was {
-                self.send(&Request::Action(action))?;
+                self.send(&Request::action(action))?;
                 self.settle();
                 notes.push(format!("{what} open again"));
             }
         }
         if initial.dock && initial.view == View::Cell && !self.state()?.dock {
-            let _ = self.send(&Request::Action(Action::ToggleDock));
+            let _ = self.send(&Request::action(Action::ToggleDock));
             self.settle();
         }
         if let Some(key) = self.hangul_key.take() {

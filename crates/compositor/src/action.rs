@@ -438,7 +438,7 @@ impl Subline {
                 } else if let Some(crate::tile::Tile::Coming(id)) =
                     self.layout().active_tile().cloned()
                 {
-                    self.coming_remove(id);
+                    self.coming_remove(id, subline_ipc::LaunchOutcome::Closed);
                 }
                 false
             }

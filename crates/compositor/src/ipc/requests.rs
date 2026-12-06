@@ -104,12 +104,15 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Preset(PresetCommand::Load { .. }) => Kind::Shell,
         Request::Preset(_) => Kind::Other,
         Request::Pen { .. } => Kind::Pen,
-        Request::Action(Action::Lock | Action::Suspend) => Kind::Other,
-        Request::Action(_)
-        | Request::Cell { .. }
-        | Request::Grid { .. }
-        | Request::SendToGrid { .. }
-        | Request::Drawer(_)
+        Request::Perform(binding)
+            if matches!(
+                crate::action::Bound::parse(binding),
+                Some(crate::action::Bound::Action(Action::Lock | Action::Suspend))
+            ) =>
+        {
+            Kind::Other
+        }
+        Request::Drawer(_)
         | Request::Perform(_)
         | Request::Arrange(_)
         | Request::Open { .. }
@@ -222,24 +225,6 @@ impl Subline {
                     })
                     .collect(),
             )),
-            Request::Action(action) => {
-                self.perform(action);
-                Ok(Response::Handled)
-            }
-            Request::Cell(0) => Err("cells count from 1".into()),
-            Request::Cell(n) => {
-                self.perform_bound(crate::action::Bound::Cell(n));
-                Ok(Response::Handled)
-            }
-            Request::Grid(0) | Request::SendToGrid(0) => Err("grids count from 1".into()),
-            Request::Grid(n) => {
-                self.perform_bound(crate::action::Bound::Grid(n));
-                Ok(Response::Handled)
-            }
-            Request::SendToGrid(n) => {
-                self.perform_bound(crate::action::Bound::SendToGrid(n));
-                Ok(Response::Handled)
-            }
             Request::Drawer(n) | Request::DrawerButton { drawer: n, .. } if !self.drawers.is(n) => {
                 Err(format!("no drawer {n}"))
             }
@@ -456,7 +441,7 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::CloseWindow(id) if self.coming(id).is_some_and(|c| !c.filled()) => {
-                self.coming_remove(id);
+                self.coming_remove(id, subline_ipc::LaunchOutcome::Closed);
                 Ok(Response::Handled)
             }
             Request::CloseWindow(id) => {

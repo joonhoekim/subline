@@ -319,7 +319,7 @@ impl Subline {
                 return;
             }
             Target::TileClose(Tile::Coming(id)) => {
-                self.coming_remove(id);
+                self.coming_remove(id, subline_ipc::LaunchOutcome::Closed);
                 return;
             }
             Target::TileUnfull(window) => {
@@ -460,7 +460,7 @@ impl Subline {
         for tile in tiles {
             match tile {
                 Tile::Window(window) => window.toplevel().unwrap().send_close(),
-                Tile::Coming(id) => self.coming_remove(id),
+                Tile::Coming(id) => self.coming_remove(id, subline_ipc::LaunchOutcome::Closed),
             }
         }
         self.desk_mut().scene.overview.hint = None;

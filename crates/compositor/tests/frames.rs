@@ -71,7 +71,7 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
     let compositor = Compositor::new("1520x952,1280x720")
         .envs(&[("HOME", &home)])
         .start();
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     assert!(
         compositor.state().displays[1].focused,
         "grid 2 is the monitor's: the keyboard goes there"

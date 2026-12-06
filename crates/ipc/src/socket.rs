@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::{Event, Reply, Request};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 pub const SOCKET_ENV: &str = "SUBLINE_SOCKET";
 
 /// How long a reply may take before the asker gives up on the compositor.

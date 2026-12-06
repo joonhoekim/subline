@@ -191,22 +191,22 @@ impl Run {
                     self.send(Request::FocusWindow(id));
                 }
             }
-            3 => self.send(Request::Action(Action::CloseWindow)),
+            3 => self.send(Request::action(Action::CloseWindow)),
             4 => {
                 let n = 1 + self.rng.below(9);
-                self.send(Request::Grid(n));
+                self.send(Request::grid(n));
             }
             5 => {
                 let n = 1 + self.rng.below(9);
-                self.send(Request::SendToGrid(n));
+                self.send(Request::send_to_grid(n));
             }
             6 => {
                 let n = 1 + self.rng.below(5);
-                self.send(Request::Cell(n));
+                self.send(Request::cell(n));
             }
             7..=9 => {
                 let action = *self.rng.pick(&ACTIONS);
-                self.send(Request::Action(action));
+                self.send(Request::action(action));
             }
             10 if outputs.len() < 3 => {
                 let size = *self.rng.pick(&[[1280, 720], [1920, 1080], [800, 1280]]);
@@ -257,7 +257,7 @@ impl Run {
             }
             _ => {
                 let action = *self.rng.pick(&ACTIONS);
-                self.send(Request::Action(action));
+                self.send(Request::action(action));
             }
         }
     }

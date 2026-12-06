@@ -16,8 +16,8 @@ struct Line {
 #[rustfmt::skip]
 const USAGE: &[Line] = &[
     Line { commands: &["help [--json]"], about: "this; --json: the usage and the actions for a program to read" },
-    Line { commands: &["version", "state", "bindings", "events", "outputs", "screenshot [--shown] <file.png> [display]", "replay <trace.jsonl>", "action <name>", "cell <n>", "grid <n>", "send-to-grid <n>"], about: "" },
-    Line { commands: &["perform <binding>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
+    Line { commands: &["version", "state", "bindings", "events", "outputs", "screenshot [--shown] <file.png> [display]", "replay <trace.jsonl>"], about: "" },
+    Line { commands: &["perform <action|cell:N|grid:N|send-to-grid:N|drawer:...|terminal[:command]|files|browser|spawn:command>", "drawer <n>", "drawer-button <n> take-out|maximize|hide|close"], about: "what a key bound to that does; a drawer of the state out or away, a button of its bar" },
     Line { commands: &["output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]"], about: "" },
     Line { commands: &["perf on|off|status|reset|dump [file.jsonl]|overlay on|off"], about: "" },
     Line { commands: &["mem [--json]"], about: "where the compositor's memory is, now" },
@@ -119,7 +119,7 @@ fn usage() -> String {
     )
 }
 
-/// The usage and every action (`subline msg action <name>`) with its words in the language at
+/// The usage and every action (`subline msg perform <name>`) with its words in the language at
 /// hand, for a program that drives the shell to read.
 fn help_json() -> serde_json::Value {
     use subline_config::Label;
@@ -130,7 +130,7 @@ fn help_json() -> serde_json::Value {
             serde_json::json!({ "name": a.name(), "label": a.label(), "group": a.group(), "gesture": a.gesture(), "about": about.join(" ") })
         })
         .collect();
-    serde_json::json!({ "usage": usage_text(), "run": "subline msg action <name>", "actions": actions })
+    serde_json::json!({ "usage": usage_text(), "run": "subline msg perform <name>", "actions": actions })
 }
 
 #[derive(Debug, PartialEq)]
@@ -208,9 +208,6 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
             place: place(rest).flatten().ok_or_else(usage)?,
         },
         [cmd, id] if cmd == "attention" => Request::Attention(id.parse()?),
-        [cmd, n] if cmd == "cell" => Request::Cell(n.parse()?),
-        [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
-        [cmd, n] if cmd == "send-to-grid" => Request::SendToGrid(n.parse()?),
         [cmd, n] if cmd == "drawer" => Request::Drawer(n.parse()?),
         [cmd, binding @ ..] if cmd == "perform" && !binding.is_empty() => {
             Request::Perform(binding.join(" "))
@@ -328,9 +325,6 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
         [cmd, sub, n] if cmd == "clipboard" && sub == "pick" => Request::ClipboardPick(n.parse()?),
         [cmd, id] if cmd == "close-window" => Request::CloseWindow(id.parse()?),
         [cmd, id] if cmd == "focus-window" => Request::FocusWindow(id.parse()?),
-        [cmd, name] if cmd == "action" => {
-            Request::Action(serde_json::from_value(name.as_str().into())?)
-        }
         [cmd, rest @ ..] if cmd == "perf" => Request::Perf(match rest {
             [c] if c == "on" => PerfCommand::On,
             [c] if c == "off" => PerfCommand::Off,
@@ -1187,18 +1181,14 @@ mod tests {
             ),
             ("replay", None),
             (
-                "action overview",
-                send(Request::Action(
-                    serde_json::from_value("overview".into()).unwrap(),
-                )),
+                "perform overview",
+                send(Request::action(subline_ipc::Action::Overview)),
             ),
-            ("action no-such-action", None),
-            ("cell 2", send(Request::Cell(2))),
-            ("cell two", None),
-            ("cell", None),
-            ("grid 3", send(Request::Grid(3))),
-            ("grid -1", None),
-            ("send-to-grid 1", send(Request::SendToGrid(1))),
+            ("perform grid:3", send(Request::grid(3))),
+            ("action overview", None),
+            ("cell 2", None),
+            ("grid 3", None),
+            ("send-to-grid 1", None),
             (
                 "perform super+shift+s",
                 send(Request::Perform("super+shift+s".into())),

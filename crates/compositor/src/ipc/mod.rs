@@ -103,6 +103,11 @@ impl IpcServer {
         })
     }
 
+    /// Someone listens to the events.
+    pub fn heard(&self) -> bool {
+        !self.subscribers.is_empty()
+    }
+
     pub fn broadcast(&mut self, event: &Event) {
         let mut line = serde_json::to_vec(event).unwrap();
         line.push(b'\n');

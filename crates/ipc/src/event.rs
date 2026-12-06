@@ -1,12 +1,27 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Window;
+use crate::{Place, Window};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Event {
+    /// `place`: its grid's cell, or the edge zone of the drawer holding it; none for a dialog,
+    /// a picture in picture, or a drawer of no zone.
     WindowOpened {
         window: Window,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<Place>,
+    },
+    /// A window's title or place changed.
+    WindowChanged {
+        window: Window,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        place: Option<Place>,
+    },
+    /// The tile `id` waited for its window and stopped without one.
+    LaunchEnded {
+        id: u64,
+        outcome: LaunchOutcome,
     },
     WindowClosed {
         id: u64,
@@ -32,6 +47,19 @@ pub enum Event {
         name: String,
         on: bool,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LaunchOutcome {
+    /// No window came in its wait.
+    TimedOut,
+    /// Its command failed.
+    Failed,
+    /// It was closed.
+    Closed,
+    /// The app brought a window it had already forward instead.
+    Raised,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

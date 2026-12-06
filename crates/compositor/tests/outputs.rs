@@ -58,7 +58,7 @@ fn outputs_list_their_modes() {
 #[test]
 fn scale_and_place_change_and_the_windows_follow() {
     let compositor = Compositor::start("1520x952,1280x720");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let w = compositor.window("test.m");
     assert_eq!(tile_width(&compositor), 1280);
 
@@ -179,7 +179,7 @@ fn a_mode_changes_and_a_bad_one_is_refused() {
 #[test]
 fn a_display_turned_off_stays_listed_and_comes_back() {
     let compositor = Compositor::start("1520x952,1280x720");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let _w = compositor.window("test.m");
     let outputs = compositor
         .output_set(vec![OutputChange {

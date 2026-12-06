@@ -105,9 +105,9 @@ fn an_app_opened_at_a_place_comes_there_by_the_id_it_was_given() {
 fn a_window_moves_between_cells_and_drawers_and_the_view_stays() {
     let c = Compositor::start("1520x952");
     let _a = c.open("test.a", 0xff303030);
-    c.send(Request::Cell(6));
+    c.send(Request::cell(6));
     let _b = c.open("test.b", 0xff606060);
-    c.send(Request::Cell(5));
+    c.send(Request::cell(5));
     c.wait_still();
     let (a, b) = (c.window_id("test.a"), c.window_id("test.b"));
     let before = view(&c);

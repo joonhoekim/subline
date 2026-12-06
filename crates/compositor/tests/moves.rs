@@ -101,7 +101,7 @@ fn the_map_goes_once_the_screen_has_rested_its_time() {
     });
     let shot = compositor.screenshot();
     assert_ne!(shot.pixel(cell_middle(&map, (34, 21), (2, 1))), ACCENT);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     wait_for("up again for the next move", || {
         (display(&compositor).move_maps == 2).then_some(())
     });
@@ -187,7 +187,7 @@ fn no_map_when_off_nor_in_the_overview() {
     compositor.configure("version = 1\n");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     assert_eq!(
         (compositor.state().view, display(&compositor).move_maps),
@@ -199,7 +199,7 @@ fn no_map_when_off_nor_in_the_overview() {
     compositor.wait_still();
     assert_eq!(compositor.state().view, View::Cell);
     assert_eq!(display(&compositor).move_maps, 0, "nor coming back from it");
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     wait_for("on in the cell view", || {
         (display(&compositor).move_maps == 1).then_some(())
     });
@@ -212,7 +212,7 @@ fn another_grid_comes_in_over_the_one_left() {
         .start();
     let _a = compositor.open("test.a", RED.0);
     compositor.wait_still();
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let _b = compositor.open("test.b", BLUE.0);
     compositor.wait_still();
     assert_eq!(
@@ -220,7 +220,7 @@ fn another_grid_comes_in_over_the_one_left() {
         1,
         "the first grid's window faded under the second's empty cell"
     );
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     let fading = compositor.screenshot();
     compositor.keep("grid-fade");
     assert_ne!(
@@ -234,7 +234,7 @@ fn another_grid_comes_in_over_the_one_left() {
     assert!(!display(&compositor).grid_fade);
 
     compositor.configure("version = 1\n[gesture]\nspring_omega = 8\n[moves]\ngrid_fade = false\n");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     assert_eq!(
         compositor.screenshot().pixel((760, 500)),
         BLUE.1,
@@ -244,7 +244,7 @@ fn another_grid_comes_in_over_the_one_left() {
     compositor.configure("version = 1\n[gesture]\nspring_omega = 8\n");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     compositor.wait_still();
     assert_eq!(
         (compositor.state().view, display(&compositor).grid_fades),
@@ -332,7 +332,7 @@ fn the_screen_draws_back_while_it_moves_between_cells() {
     compositor.configure("version = 1\n[moves]\nmap = false\n");
     compositor.action(Action::Overview);
     compositor.wait_still();
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     assert_eq!(
         display(&compositor).dips,
@@ -432,7 +432,7 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
         .config("version = 1\n[moves]\nmap = false\n")
         .start();
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     compositor.wait_still();
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
     assert_eq!(
@@ -492,7 +492,7 @@ fn a_move_with_no_cell_beyond_ticks_lights_the_edge_and_nudges() {
 
     // The top row: lit under the top bar, at the work area's top. A shot counts only if the light
     // was still there after it was taken.
-    compositor.send(Request::Cell(2));
+    compositor.send(Request::cell(2));
     compositor.wait_still();
     let [_, top, w, _] = compositor.state().work_area;
     let under_top_bar = ((w / 2) as usize, top as usize + 2);

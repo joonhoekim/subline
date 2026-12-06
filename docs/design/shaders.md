@@ -67,7 +67,7 @@ Hyprland의 `decoration:screen_shader`와 같은 규약이라 그쪽 셰이더�
 
 - 셰이더는 읽어 둔 채이고, 화면은 셰이더가 없는 듯 그린다. 화면의 색(야간 조명, 필터)은 셸의 것이라 그대로다.
 - 막을 수 없는 시스템 키라 바인딩·단축키 막기보다 먼저이고 잠금 아래에서도 듣는다. 바꾸면 OSD가 켜짐·꺼짐을 보인다.
-- 같은 일을 동작 `toggle-shaders`(SSH에서 `subline msg action toggle-shaders`)와 control center의 화면 셰이더 타일이 한다.
+- 같은 일을 동작 `toggle-shaders`(SSH에서 `subline msg perform toggle-shaders`)와 control center의 화면 셰이더 타일이 한다.
 - 켜고 끈 것은 `[shaders] on`에 남아 제자리 다시 시작이나 다시 로그인한 뒤에도 그대로다. 셰이더 파일을 고쳐 다시 읽어도 꺼 둔 채다.
 
 ## 셰이더를 걸지 않는 곳

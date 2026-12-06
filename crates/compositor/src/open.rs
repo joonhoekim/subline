@@ -139,4 +139,49 @@ impl Subline {
         self.session_changed();
         self.verify_invariants();
     }
+
+    /// Where `window` is: its grid's cell, or the zone of the drawer holding it.
+    pub fn window_place(&self, window: &smithay::desktop::Window) -> Option<Place> {
+        if let Some(zone) = self.drawer_zone_of(window) {
+            return Some(Place::Drawer {
+                zone: zone.name().to_owned(),
+            });
+        }
+        let grid = self.grid_of_window(window)?;
+        let (cell, _) = self.grids.get(grid).locate(window)?;
+        Some(Place::Cell {
+            grid: grid + 1,
+            cell: Some(cell + 1),
+        })
+    }
+
+    /// Each window whose title or place changed since the events last told it is told now.
+    pub fn windows_told(&mut self) {
+        if !self.ipc.as_ref().is_some_and(|ipc| ipc.heard()) {
+            self.told.clear();
+            return;
+        }
+        let windows: Vec<smithay::desktop::Window> = self
+            .grids
+            .windows()
+            .chain(self.drawers.windows())
+            .cloned()
+            .collect();
+        let mut now = std::collections::HashMap::new();
+        for window in windows {
+            let id = window_id(&window);
+            let record = (
+                crate::state::window_title(&window),
+                self.window_place(&window),
+            );
+            if self.told.get(&id).is_some_and(|was| *was != record) {
+                self.emit(subline_ipc::Event::WindowChanged {
+                    window: crate::ipc::ipc_window(&window),
+                    place: record.1.clone(),
+                });
+            }
+            now.insert(id, record);
+        }
+        self.told = now;
+    }
 }

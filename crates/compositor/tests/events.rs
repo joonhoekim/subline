@@ -20,7 +20,7 @@ fn a_subscriber_that_never_reads_holds_nobody_up() {
     let mut reader = subscribe();
     let start = Instant::now();
     for i in 0..60 {
-        compositor.send(Request::Cell(1 + i % 2));
+        compositor.send(Request::cell(1 + i % 2));
     }
     assert!(
         start.elapsed() < Duration::from_secs(20),
@@ -48,7 +48,7 @@ fn a_second_subscription_does_not_double_the_events() {
         );
     }
     for cell in [2, 1, 2] {
-        compositor.send(Request::Cell(cell));
+        compositor.send(Request::cell(cell));
     }
     let mut cells = Vec::new();
     while cells.len() < 3 {
@@ -57,4 +57,74 @@ fn a_second_subscription_does_not_double_the_events() {
         }
     }
     assert_eq!(cells, [2, 1, 2], "counted from 1");
+}
+
+/// A window is told with its place when it opens, and again when its place or title changes; a
+/// tile waiting for a window is told when it stops without one.
+#[test]
+fn a_windows_place_and_title_and_a_launch_that_ends_are_told() {
+    use subline_ipc::{LaunchOutcome, Place};
+    let compositor = Compositor::start("1280x800");
+    let mut socket = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(
+        socket.send(&Request::EventStream).unwrap(),
+        Ok(Response::Handled)
+    );
+    let mut next = |want: &dyn Fn(&Event) -> bool| loop {
+        let event = socket.read_event().unwrap();
+        if want(&event) {
+            return event;
+        }
+    };
+    let a = compositor.open("test.a", 0xff303030);
+    let Event::WindowOpened { window, place } = next(&|e| matches!(e, Event::WindowOpened { .. }))
+    else {
+        unreachable!()
+    };
+    let id = window.id;
+    assert_eq!(
+        place,
+        Some(Place::Cell {
+            grid: 1,
+            cell: Some(5)
+        })
+    );
+    compositor.send(Request::MoveWindow {
+        id,
+        place: Place::Cell {
+            grid: 1,
+            cell: Some(2),
+        },
+    });
+    let changed = next(&|e| matches!(e, Event::WindowChanged { .. }));
+    assert_eq!(
+        changed,
+        Event::WindowChanged {
+            window: window.clone(),
+            place: Some(Place::Cell {
+                grid: 1,
+                cell: Some(2)
+            }),
+        }
+    );
+    a.ask(common::client::Ask::Title("renamed".into()));
+    let Event::WindowChanged { window, .. } = next(&|e| matches!(e, Event::WindowChanged { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(window.title.as_deref(), Some("renamed"));
+
+    let Response::Opened(tile) = compositor.send(Request::Open {
+        opens: "spawn:false".into(),
+        place: None,
+    }) else {
+        unreachable!()
+    };
+    assert_eq!(
+        next(&|e| matches!(e, Event::LaunchEnded { .. })),
+        Event::LaunchEnded {
+            id: tile,
+            outcome: LaunchOutcome::Failed
+        }
+    );
 }

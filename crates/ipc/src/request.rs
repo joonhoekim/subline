@@ -18,23 +18,39 @@ pub enum Place {
     Drawer { zone: String },
 }
 
+impl Request {
+    /// What action `action` bound to a key does.
+    pub fn action(action: Action) -> Self {
+        Self::Perform(action.name().to_owned())
+    }
+
+    /// Goes to cell `n`, counted from 1, as `cell:<n>` does.
+    pub fn cell(n: usize) -> Self {
+        Self::Perform(format!("cell:{n}"))
+    }
+
+    /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.
+    pub fn grid(n: usize) -> Self {
+        Self::Perform(format!("grid:{n}"))
+    }
+
+    /// Sends the focused window to grid `n`, counted from 1, as `send-to-grid:<n>` does.
+    pub fn send_to_grid(n: usize) -> Self {
+        Self::Perform(format!("send-to-grid:{n}"))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Request {
     Version,
     State,
     Bindings,
-    Action(Action),
-    /// Goes to cell `n`, counted from 1, as `cell:<n>` bound to a key does.
-    Cell(usize),
-    /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.
-    Grid(usize),
-    /// Sends the focused window to grid `n`, counted from 1, as `send-to-grid:<n>` does.
-    SendToGrid(usize),
-    /// The drawer the state lists as `n` comes out on the display at hand or goes away.
+    /// The drawer the state lists as `n` comes out on the display at hand or goes away: the
+    /// dock's drawers have no binding, only this number.
     Drawer(usize),
-    /// What a key bound to this does (`drawer:terminal`, `terminal:htop`, `grid:2`, an action's
-    /// name).
+    /// What a key bound to this does (an action's name, `cell:2`, `grid:2`, `send-to-grid:2`,
+    /// `drawer:terminal`, `terminal:htop`).
     Perform(String),
     /// The arrangement of grid `grid`, else of every grid, with its revision.
     Layout {

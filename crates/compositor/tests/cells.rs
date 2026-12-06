@@ -4,7 +4,7 @@ use common::{Compositor, wait_for};
 use subline_ipc::{Request, View};
 
 fn go(compositor: &Compositor, n: usize) {
-    compositor.send(Request::Cell(n));
+    compositor.send(Request::cell(n));
 }
 
 /// A dock of one tile on a 1520x952 output: a point inside the tile clear of its letter.

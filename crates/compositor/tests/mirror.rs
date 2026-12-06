@@ -143,7 +143,7 @@ fn a_mirror_of_another_shape_is_scaled_to_fit() {
 #[test]
 fn its_grids_go_like_unplugging_and_come_back() {
     let compositor = Compositor::start("1520x952,1280x720");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let _w = compositor.window("test.m");
     assert_eq!(
         owners(&compositor),

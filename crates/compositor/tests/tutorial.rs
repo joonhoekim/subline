@@ -185,7 +185,7 @@ fn act(
                     .iter()
                     .position(|w| !w.tiles.is_empty())
                     .expect("a window to close");
-                c.send(Request::Cell(cell + 1));
+                c.send(Request::cell(cell + 1));
                 c.wait_still();
             }
             return press(c, &combo);

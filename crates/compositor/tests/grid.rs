@@ -64,7 +64,7 @@ fn bounds(shot: &common::Shot, color: [u8; 3]) -> Option<(usize, usize, usize, u
 fn the_default_cell_action_goes_to_the_middle_cell() {
     let compositor = Compositor::start("1520x952");
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(9));
+    compositor.send(Request::cell(9));
     compositor.wait_still();
     assert_eq!(at(&compositor), (9, View::Home), "once the cells rest");
     compositor.action(Action::FocusDefaultCell);
@@ -87,7 +87,7 @@ fn any_grid_starts_on_its_middle_cell() {
             .config(&format!("version = 1\n[grid]\n{config}"))
             .start();
         assert_eq!(at(&compositor), (middle, View::Home), "{config}");
-        compositor.send(Request::Cell(1));
+        compositor.send(Request::cell(1));
         compositor.action(Action::FocusDefaultCell);
         assert_eq!(at(&compositor).0, middle, "{config}");
     }
@@ -219,7 +219,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
     );
     assert_eq!(cells(&compositor)[5][1].1, [760, 0, 760, 920]);
     assert_eq!(at(&compositor), (6, View::Cell));
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     assert_eq!(
         at(&compositor),
@@ -329,9 +329,9 @@ fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
 fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
     let compositor = Compositor::start("1520x952");
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let _b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
 
     // 15 mm to the left (0.08 of the width, 122 px), held: short of the commit's 20 mm.
@@ -377,11 +377,11 @@ fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
         .config("version = 1\n[overview]\nzoom = 0.22\n[focus]\nborder = false\n")
         .start();
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let _b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(2));
+    compositor.send(Request::cell(2));
     let _c = compositor.open("test.c", GREEN.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -428,7 +428,7 @@ fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
 fn the_dock_on_an_empty_cells_home_goes_to_a_running_apps_cell() {
     let compositor = Compositor::start("1520x952");
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(1));
+    compositor.send(Request::cell(1));
     compositor.wait_still();
     assert_eq!(at(&compositor), (1, View::Home));
     let tile = (
@@ -561,11 +561,11 @@ fn a_restored_grid_starts_where_it_was_left() {
 /// the middle.
 fn three_cells(compositor: &Compositor) -> Vec<TestWindow> {
     let a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(7));
+    compositor.send(Request::cell(7));
     let b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(3));
+    compositor.send(Request::cell(3));
     let c = compositor.open("test.c", GREEN.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     vec![a, b, c]
 }
@@ -704,7 +704,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
         (8, View::Home)
     );
 
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     compositor.action(Action::Overview);
@@ -1105,7 +1105,7 @@ fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
     let compositor = Compositor::new("1520x952")
         .config("version = 1\n[overview]\nfit = true\n[grid]\nrows = 9\ncolumns = 9\n")
         .start();
-    compositor.send(Request::Cell(41));
+    compositor.send(Request::cell(41));
     let _a = compositor.open("test.a", RED.0);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -1271,7 +1271,7 @@ fn a_grid_has_its_own_size_and_the_keys_keep_to_it() {
         .config("version = 1\n[grid]\nsize_2 = \"5x1\"\n")
         .start();
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
@@ -1286,7 +1286,7 @@ fn a_grid_has_its_own_size_and_the_keys_keep_to_it() {
         compositor.action(Action::FocusRight);
     }
     assert_eq!(at(&compositor), (5, View::Home), "the row's end");
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
@@ -1303,11 +1303,11 @@ fn a_grids_size_changes_around_its_middle() {
         .config(&config("size_2 = \"5x5\"\n"))
         .start();
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let _b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(1));
+    compositor.send(Request::cell(1));
     let _c = compositor.open("test.c", GREEN.0);
-    compositor.send(Request::Cell(9));
+    compositor.send(Request::cell(9));
     let _d = compositor.open("test.d", 0xff808080);
     assert_eq!(
         (
@@ -1357,7 +1357,7 @@ fn a_grids_size_changes_around_its_middle() {
         [(1, Some([1, 3])), (2, Some([5, 5]))],
         "grid 1 follows the shared size alone"
     );
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     assert_eq!(
         apps(&compositor, 1),
         ["test.a"],
@@ -1369,13 +1369,13 @@ fn a_grids_size_changes_around_its_middle() {
 fn the_whole_view_lays_out_a_grid_by_its_own_size() {
     let compositor = Compositor::new("1520x952").config("version = 1\n[overview]\nzoom = 0.22\nfit = true\nlist = true\n[grid]\nsize_1 = \"5x1\"\n[focus]\nborder = false\n").start();
     assert_eq!(compositor.state().cells.len(), 5);
-    compositor.send(Request::Cell(1));
+    compositor.send(Request::cell(1));
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(3));
+    compositor.send(Request::cell(3));
     let _b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     let _c = compositor.open("test.c", GREEN.0);
-    compositor.send(Request::Cell(3));
+    compositor.send(Request::cell(3));
     compositor.wait_still();
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -1451,7 +1451,7 @@ fn a_restored_grid_comes_back_to_its_own_size() {
             .first()
             .copied()
     });
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     assert_eq!(compositor.state().cells.len(), 5);
     assert_eq!(
         apps(&compositor, 4),
@@ -1540,11 +1540,11 @@ fn fitted_at_a_glance_the_whole_grid_fits_whatever_its_size_says() {
 /// One row of nine cells: red in the middle (current), green right of it, blue at the end.
 fn nine_in_a_row(compositor: &Compositor) -> Vec<TestWindow> {
     let a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let c = compositor.open("test.c", GREEN.0);
-    compositor.send(Request::Cell(9));
+    compositor.send(Request::cell(9));
     let b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     vec![a, b, c]
 }
@@ -1601,7 +1601,7 @@ fn following_at_a_glance_reveals_only_what_is_out_of_sight() {
     );
     assert_eq!(moved.2 - moved.0, a.2 - a.0);
 
-    compositor.send(Request::Cell(9));
+    compositor.send(Request::cell(9));
     compositor.wait_still();
     let b = bounds(&compositor.screenshot(), BLUE.1).unwrap();
     assert!(
@@ -1624,7 +1624,7 @@ fn following_at_a_glance_to_the_middle_stops_at_the_grids_edge() {
         "green comes where red was, the middle: {c:?} {a:?}"
     );
 
-    compositor.send(Request::Cell(9));
+    compositor.send(Request::cell(9));
     compositor.wait_still();
     let shot = compositor.screenshot();
     let b = bounds(&shot, BLUE.1).unwrap();
@@ -1645,11 +1645,11 @@ fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
         .config(&config("reveal"))
         .start();
     let a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(4));
+    compositor.send(Request::cell(4));
     let c = compositor.open("test.c", GREEN.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.wait_still();
     let _windows = (a, b, c);
     compositor.action(Action::Overview);
@@ -1708,9 +1708,9 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     let config = "version = 1\n[focus]\nborder = false\n[overview]\nfit = false\nzoom = 0.28\nfollow = \"reveal\"\n";
     let compositor = Compositor::new("1520x952").config(config).start();
     let _a = compositor.open("test.a", RED.0);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let _b = compositor.open("test.b", BLUE.0);
-    compositor.send(Request::Cell(5));
+    compositor.send(Request::cell(5));
     compositor.action(Action::Overview);
     compositor.wait_still();
     let a = bounds(&compositor.screenshot(), RED.1).unwrap();

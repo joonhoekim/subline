@@ -355,7 +355,7 @@ fn a_lock_cancels_a_finger_drag() {
 fn two_cells(config: &str) -> (Compositor, DndWindow, DndWindow) {
     let compositor = Compositor::new("1520x952").config(config).start();
     let a = open(&compositor, "test.a", RED);
-    compositor.send(Request::Cell(6));
+    compositor.send(Request::cell(6));
     let b = open(&compositor, "test.b", BLUE);
     compositor.wait_still();
     (compositor, a, b)

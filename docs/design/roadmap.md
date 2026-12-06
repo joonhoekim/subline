@@ -54,7 +54,7 @@
 2. 기다리는 것을 기다리는 타일 하나로 모은다. 홈, 프리셋, 상태 복원, `open`은 했다([실행하면 타일이 바로](home.md#실행하면-타일이-바로)). 키에 묶은 `spawn:` 명령은 카드 없이 기다린다.
 3. 배치 문서, `layout`, `arrange`, 프리셋, 상태 복원은 했다([배치 문서](arrangement.md)).
 4. `open`, `move-window`와 자리는 했다([자리](arrangement.md#자리)).
-5. 이벤트, `attention`, 요청을 `perform`으로 모으기.
+5. 이벤트, `attention`, 요청을 `perform`으로 모으기는 했다([IPC](ipc.md#키로-하는-일)).
 6. `help --json`의 요청 표와 `schema`.
 
 ## 사용자가 만드는 위젯

@@ -15,7 +15,7 @@ impl Live {
             if self.view()? != View::Overview {
                 return Ok(());
             }
-            self.send(&Request::Action(Action::Overview))?;
+            self.send(&Request::action(Action::Overview))?;
             self.settle();
         }
         Ok(())
@@ -59,7 +59,7 @@ impl Live {
         self.shot("dock");
         self.leave_overview()?;
         if self.state()?.dock {
-            self.send(&Request::Action(Action::ToggleDock))?;
+            self.send(&Request::action(Action::ToggleDock))?;
             self.settle();
         }
         got.map(|_| {
@@ -119,7 +119,7 @@ impl Live {
             s.state().ok().filter(|st| !st.notifications)
         });
         if closed.is_err() {
-            self.send(&Request::Action(Action::Notifications))?;
+            self.send(&Request::action(Action::Notifications))?;
         }
         self.settle();
         // From notifications: a swipe to the calendar, one to the system tab, a tap on the calendar.
@@ -151,7 +151,7 @@ impl Live {
             s.state().ok().filter(|st| !st.control_center)
         });
         if closed.is_err() {
-            self.send(&Request::Action(Action::ControlCenter))?;
+            self.send(&Request::action(Action::ControlCenter))?;
         }
         self.settle();
         got?;

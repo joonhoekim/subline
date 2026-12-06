@@ -636,8 +636,8 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
     wait_for("the chat focused", || {
         (compositor.focused_app()? == "test.chat").then_some(())
     });
-    compositor.send(Request::SendToGrid(2));
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::send_to_grid(2));
+    compositor.send(Request::grid(1));
     let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
     wait_for("the browser focused", || {
         (compositor.focused_app()? == "test.browser").then_some(())

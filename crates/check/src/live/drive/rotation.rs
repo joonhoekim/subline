@@ -61,7 +61,7 @@ impl Live {
             self.settle();
             self.shot("turned-panel");
             if self.state()?.notifications {
-                self.send(&Request::Action(Action::Notifications))?;
+                self.send(&Request::action(Action::Notifications))?;
                 self.settle();
             }
         }

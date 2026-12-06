@@ -752,7 +752,7 @@ fn a_screenshot_goes_on_the_clipboard_too() {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     let c = Compositor::new("952x1520").envs(&[("HOME", &home)]).start();
-    c.send(Request::Action(subline_ipc::Action::Screenshot));
+    c.send(Request::action(subline_ipc::Action::Screenshot));
     wait_for("capture mode", || c.state().capture);
     key(&c, 28);
     wait_for("copied and told", || {

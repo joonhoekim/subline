@@ -783,7 +783,7 @@ impl Compositor {
     }
 
     pub fn action(&self, action: Action) {
-        self.send(Request::Action(action));
+        self.send(Request::action(action));
     }
 
     /// A window of `app` filled with `color`, once it has the focus and its first buffer is in.

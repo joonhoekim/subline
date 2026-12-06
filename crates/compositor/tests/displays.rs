@@ -191,7 +191,7 @@ fn home_lets_the_keyboard_go_to_another_display() {
     let a = compositor.window("test.a");
     compositor.wait_still();
     let pressed = |w: &TestWindow| w.text.keys.lock().unwrap().iter().filter(|k| k.1).count();
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     compositor.wait_still();
     assert_eq!(
         (displays(&compositor).1, compositor.state().view),
@@ -204,7 +204,7 @@ fn home_lets_the_keyboard_go_to_another_display() {
     compositor.click();
     compositor.key(48);
     wait_for("the key on a", || (pressed(&a) == 1).then_some(()));
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     assert_eq!(
         compositor.state().view,
         View::Home,
@@ -220,7 +220,7 @@ fn home_lets_the_keyboard_go_to_another_display() {
     compositor.key(48);
     wait_for("the key on a", || (pressed(&a) == 2).then_some(()));
     assert_eq!(pressed(&b), 0);
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     compositor.wait_still();
     assert_eq!(
         (compositor.state().view, compositor.focused_app().as_deref()),
@@ -439,7 +439,7 @@ fn one_display_makes_grids_as_they_are_called() {
     let a = compositor.window("test.a");
     let a_id = compositor.window_id("test.a");
 
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
@@ -453,7 +453,7 @@ fn one_display_makes_grids_as_they_are_called() {
     let b_id = compositor.window_id("test.b");
     assert_eq!(grids(&compositor), vec![vec![a_id], vec![b_id]]);
 
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     compositor.wait_still();
     let state = compositor.state();
     assert_eq!(
@@ -476,23 +476,23 @@ fn one_display_makes_grids_as_they_are_called() {
         "a grid with a window stays"
     );
 
-    compositor.send(Request::Grid(5));
+    compositor.send(Request::grid(5));
     assert_eq!(compositor.state().grid, 5);
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     assert_eq!(
         owners(&compositor),
         [(1, "headless"), (2, "headless")],
         "an empty grid made by calling it goes once left"
     );
 
-    compositor.send(Request::Grid(4));
+    compositor.send(Request::grid(4));
     let c = compositor.window("test.c");
     drop(c);
     wait_for("c gone", || {
         compositor.state().focused_window.is_none().then_some(())
     });
     assert_eq!(owners(&compositor).len(), 3, "shown, it stays empty");
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     assert_eq!(
         owners(&compositor),
         [(1, "headless"), (2, "headless")],
@@ -522,7 +522,7 @@ fn each_display_starts_with_a_grid_of_its_own() {
 
     let compositor = Compositor::start("1520x952");
     let _a = compositor.window("test.a");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let _b = compositor.window("test.b");
     compositor.send(Request::OutputAdd {
         size: [1280, 720],
@@ -544,7 +544,7 @@ fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
     let compositor = Compositor::start("1520x952,1280x720");
     // By key: a click on the monitor's home opens the app under it, whose tile keeps the grid.
     compositor.action(Action::FocusDisplayRight);
-    compositor.send(Request::Grid(5));
+    compositor.send(Request::grid(5));
     assert_eq!(displays(&compositor), (vec![1, 5], 1));
     assert_eq!(
         owners(&compositor),
@@ -557,9 +557,9 @@ fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
 fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
     let compositor = Compositor::start("1520x952,1280x720");
     let _a = compositor.window("test.a");
-    compositor.send(Request::Grid(3));
+    compositor.send(Request::grid(3));
     let c = compositor.window("test.c");
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     assert_eq!(
         owners(&compositor),
         [(1, "headless"), (2, "headless-2"), (3, "headless")]
@@ -570,7 +570,7 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
     });
 
     compositor.pointer_by(300.0, 300.0);
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     assert_eq!(
         displays(&compositor),
         (vec![1, 2], 1),
@@ -581,7 +581,7 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
         Some("headless"),
         "the pointer stays on the panel"
     );
-    compositor.send(Request::Grid(3));
+    compositor.send(Request::grid(3));
     assert_eq!(
         displays(&compositor),
         (vec![1, 3], 1),
@@ -594,21 +594,21 @@ fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
 fn another_displays_grid_takes_the_keyboard_there_and_stays() {
     let compositor = Compositor::start("1520x952,1280x720");
     let _a = compositor.window("test.a");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     assert_eq!(
         displays(&compositor),
         (vec![1, 2], 1),
         "grid 2 is the monitor's: the keyboard goes there, nothing moves"
     );
     let _b = compositor.window("test.b");
-    compositor.send(Request::Grid(5));
+    compositor.send(Request::grid(5));
     let _c = compositor.window("test.c");
-    compositor.send(Request::Grid(2));
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(2));
+    compositor.send(Request::grid(1));
     assert_eq!(displays(&compositor), (vec![1, 2], 0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 
-    compositor.send(Request::Grid(5));
+    compositor.send(Request::grid(5));
     assert_eq!(
         displays(&compositor),
         (vec![1, 5], 1),
@@ -648,7 +648,7 @@ fn windows_are_sent_to_other_grids() {
     assert_eq!(grids(&compositor), vec![vec![a, b], vec![]]);
     assert_eq!(displays(&compositor).1, 0);
 
-    compositor.send(Request::SendToGrid(3));
+    compositor.send(Request::send_to_grid(3));
     compositor.wait_still();
     assert_eq!(
         grids(&compositor),
@@ -670,9 +670,9 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     compositor.pointer_by(2000.0, 300.0);
     compositor.click();
     let _b = compositor.window("test.b");
-    compositor.send(Request::Grid(4));
+    compositor.send(Request::grid(4));
     let _c = compositor.window("test.c");
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     let b = compositor.window_id("test.b");
     compositor.wait_still();
 
@@ -695,7 +695,7 @@ fn an_unplugged_monitors_grids_wait_on_the_panel_and_go_back() {
     assert!(!state.grids[1].shown);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 
-    compositor.send(Request::Grid(2));
+    compositor.send(Request::grid(2));
     compositor.wait_still();
     assert_eq!(
         compositor.focused_app().as_deref(),
@@ -792,7 +792,7 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
         .start();
     let _a = compositor.window("test.a");
     let _b = compositor.window("test.b");
-    compositor.send(Request::SendToGrid(3));
+    compositor.send(Request::send_to_grid(3));
     compositor.action(Action::Overview);
     compositor.wait_still();
 
@@ -855,7 +855,7 @@ fn a_click_on_a_monitors_top_bar_opens_the_panel_there() {
         compositor.state().control_center,
         "the control center on the monitor"
     );
-    compositor.send(Request::Grid(1));
+    compositor.send(Request::grid(1));
     assert_eq!(displays(&compositor).1, 0);
     assert!(!compositor.state().control_center, "not on the panel");
     compositor.pointer_by(-1000.0, 300.0);
@@ -910,7 +910,7 @@ fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
     compositor.wait_still();
     assert!(!compositor.state().osk, "the monitor is no touch display");
 
-    compositor.send(Request::SendToGrid(1));
+    compositor.send(Request::send_to_grid(1));
     compositor.wait_still();
     assert_eq!(
         displays(&compositor).1,
@@ -989,7 +989,7 @@ fn a_sent_window_is_followed_only_when_the_setting_says() {
             compositor.window_id("test.a"),
             compositor.window_id("test.b"),
         );
-        compositor.send(Request::SendToGrid(3));
+        compositor.send(Request::send_to_grid(3));
         compositor.wait_still();
         assert_eq!(
             (grids(&compositor), owners(&compositor)[1].0),

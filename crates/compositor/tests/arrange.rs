@@ -64,9 +64,9 @@ fn places(doc: &Arrangement) -> Vec<(usize, usize, Vec<u64>)> {
 /// Two windows: a in the middle cell, b in cell 6, the view back on the middle with a.
 fn two(c: &Compositor) -> (Vec<TestWindow>, u64, u64) {
     let a = c.open("test.a", 0xff303030);
-    c.send(Request::Cell(6));
+    c.send(Request::cell(6));
     let b = c.open("test.b", 0xff606060);
-    c.send(Request::Cell(5));
+    c.send(Request::cell(5));
     c.wait_still();
     (vec![a, b], c.window_id("test.a"), c.window_id("test.b"))
 }
@@ -237,7 +237,7 @@ fn a_document_that_does_not_fit_changes_nothing() {
     );
 
     // Once the arrangement changed, a document from before is refused.
-    c.send(Request::Action(subline_ipc::Action::MoveTileRight));
+    c.send(Request::action(subline_ipc::Action::MoveTileRight));
     c.wait_still();
     refused_after_change(&c, before.revision, a, b);
 }

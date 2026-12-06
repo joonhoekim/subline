@@ -184,7 +184,7 @@ fn inhibits_go_with_the_connection_and_monitors_hear_the_lock() {
         bool::try_from(&state["screensaver-active"]).unwrap()
     };
     assert!(!heard(), "told at once");
-    c.send(Request::Action(subline_ipc::Action::Lock));
+    c.send(Request::action(subline_ipc::Action::Lock));
     assert!(heard(), "locked");
     c.send(Request::Power(PowerHook::Unlock));
     assert!(!heard(), "let go");
