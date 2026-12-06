@@ -41,6 +41,9 @@ pub struct Launched {
     pub comings: Vec<Coming>,
     /// Where launched commands that failed are told from their threads.
     exits: Option<smithay::reexports::calloop::channel::Sender<Exit>>,
+    /// Per program with tiles still to start, the timer that starts them once its windows stop
+    /// coming.
+    reopening: std::collections::HashMap<String, smithay::reexports::calloop::RegistrationToken>,
 }
 
 /// A command with no card, waited for from home.
@@ -523,11 +526,15 @@ impl Subline {
         }
     }
 
-    /// A window came into the tile kept for app `awaited`'s: the next window of its program
-    /// still awaited starts a while from now, unless the program brings it back itself
-    /// meanwhile.
+    /// A window came into the tile kept for app `awaited`'s. Once no window of its program has
+    /// come for `session.reopen_wait`, the program has brought back what it brings back itself,
+    /// and every window of it still awaited starts at once: the program runs, so each start
+    /// goes to it and none races another for its profile.
     fn coming_came(&mut self, awaited: &Awaited) {
         let program = subline_layout::session::program(&awaited.command).to_owned();
+        if let Some(token) = self.launched.reopening.remove(&program) {
+            self.loop_handle.remove(token);
+        }
         if !self
             .launched
             .comings
@@ -537,18 +544,28 @@ impl Subline {
             return;
         }
         let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
-        let _ = self
-            .loop_handle
-            .insert_source(Timer::from_duration(wait), move |_, _, state| {
-                let next = state.launched.comings.iter().find_map(|c| {
-                    let command = c.start.later_of(&program).filter(|_| !c.filled())?;
-                    Some((c.id, command.to_owned()))
+        let key = program.clone();
+        let token =
+            self.loop_handle
+                .insert_source(Timer::from_duration(wait), move |_, _, state| {
+                    state.launched.reopening.remove(&program);
+                    let later: Vec<(u64, String)> = state
+                        .launched
+                        .comings
+                        .iter()
+                        .filter_map(|c| {
+                            let command = c.start.later_of(&program).filter(|_| !c.filled())?;
+                            Some((c.id, command.to_owned()))
+                        })
+                        .collect();
+                    for (id, command) in later {
+                        state.coming_start(id, &command);
+                    }
+                    TimeoutAction::Drop
                 });
-                if let Some((id, command)) = next {
-                    state.coming_start(id, &command);
-                }
-                TimeoutAction::Drop
-            });
+        if let Ok(token) = token {
+            self.launched.reopening.insert(key, token);
+        }
     }
 
     /// The tile kept as `id` stops waiting without its window: the next tile of its program

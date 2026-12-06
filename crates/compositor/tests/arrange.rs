@@ -316,3 +316,38 @@ fn a_window_to_open_has_its_tile_at_once_by_the_id_it_will_have() {
     drop((a, w));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A program with several windows to open starts once; when one window has come and no other
+/// follows for `session.reopen_wait`, it starts for all the rest at once, not one per wait.
+#[test]
+fn a_programs_other_windows_start_together_once_its_windows_stop_coming() {
+    let dir = std::env::temp_dir().join(format!("subline-arrange-reopen-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("started");
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[session]\nreopen_wait = 0.2\n")
+        .start();
+    let to_open = || ArrangedWindow {
+        app_id: Some("test.t".into()),
+        command: Some(format!("echo x >> '{}'", log.display())),
+        ..ArrangedWindow::default()
+    };
+    arrange(
+        &c,
+        Arrangement {
+            revision: None,
+            grids: vec![grid(
+                1,
+                vec![cell(5, vec![to_open(), to_open(), to_open()])],
+            )],
+        },
+    )
+    .unwrap();
+    let started = || fs::read_to_string(&log).map_or(0, |s| s.lines().count());
+    wait_for("the first start", || (started() == 1).then_some(()));
+    let w = TestWindow::open(&c.wayland, "test.t", 0xff303030);
+    wait_for("the other two started", || (started() == 3).then_some(()));
+    drop(w);
+    let _ = fs::remove_dir_all(&dir);
+}
