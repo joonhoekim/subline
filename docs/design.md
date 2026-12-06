@@ -40,6 +40,7 @@ subline은 터치 우선 리눅스 데스크톱 환경이다. 컴포지터, 창 
 **창**
 
 - [격자와 칸](design/grid.md): 타일, 이동, 상태 복원
+- [배치 문서](design/arrangement.md): 격자들의 배치를 문서로 읽고 한 번에 바꾸기
 - [여러 디스플레이](design/multi-display.md): 격자의 소유, 포커스, 배치, 모드, 배율, 회전
 - [서랍](design/drawer.md): 창 하나를 격자 밖에 담아 두고 엣지에서 꺼내 쓰기
 - [화면 속 화면](design/pip.md): 브라우저의 동영상 창을 구석에

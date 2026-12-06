@@ -22,6 +22,8 @@ const USAGE: &[Line] = &[
     Line { commands: &["perf on|off|status|reset|dump [file.jsonl]|overlay on|off"], about: "" },
     Line { commands: &["mem [--json]"], about: "where the compositor's memory is, now" },
     Line { commands: &["pad-log on|off|status|dump [file.jsonl]"], about: "the scrolls going on at the touchpad's edge" },
+    Line { commands: &["layout [--grid N]"], about: "the arrangement document of every grid or one, with its revision" },
+    Line { commands: &["arrange <file>|-"], about: "the grids a document holds laid out as it says, at once or not at all; TOML, or JSON from {" },
     Line { commands: &["preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>"], about: "grid arrangements kept by name" },
     Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "input-pad on|off"], about: "" },
     Line { commands: &["restart [binary]"], about: "waits until the restarted compositor answers; into another binary if given" },
@@ -130,6 +132,20 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
         [cmd, flag] if cmd == "help" && flag == "--json" => return Ok(Command::HelpJson),
         [cmd] if cmd == "version" => Request::Version,
         [cmd] if cmd == "state" => Request::State,
+        [cmd] if cmd == "layout" => Request::Layout { grid: None },
+        [cmd, flag, n] if cmd == "layout" && flag == "--grid" => Request::Layout {
+            grid: Some(n.parse()?),
+        },
+        [cmd, path] if cmd == "arrange" => {
+            let text = if path == "-" {
+                std::io::read_to_string(std::io::stdin())?
+            } else {
+                std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?
+            };
+            Request::Arrange(
+                subline_ipc::Arrangement::read(&text).map_err(|e| format!("{path}: {e}"))?,
+            )
+        }
         [cmd] if cmd == "bindings" => Request::Bindings,
         [cmd] if cmd == "events" => Request::EventStream,
         [cmd, flag, path] if cmd == "screenshot" && flag == "--shown" => Request::Screenshot {
@@ -358,6 +374,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         },
         Response::Handled => {}
         Response::State(state) => println!("{}", serde_json::to_string_pretty(&state)?),
+        Response::Layout(doc) => println!("{}", serde_json::to_string_pretty(&doc)?),
         Response::Perf(status) => match &request {
             Request::Perf(PerfCommand::Status) => print_perf(&status),
             Request::Perf(PerfCommand::Dump { path }) => {
@@ -1046,6 +1063,14 @@ mod tests {
             ("help --yaml", None),
             ("version", send(Request::Version)),
             ("state", send(Request::State)),
+            ("layout", send(Request::Layout { grid: None })),
+            ("layout --grid 2", send(Request::Layout { grid: Some(2) })),
+            ("layout --grid", None),
+            ("arrange", None),
+            (
+                "arrange /dev/null",
+                send(Request::Arrange(subline_ipc::Arrangement::default())),
+            ),
             ("bindings", send(Request::Bindings)),
             ("events", send(Request::EventStream)),
             ("outputs", send(Request::Outputs)),

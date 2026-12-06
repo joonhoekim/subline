@@ -2,6 +2,7 @@
 //! splits, and the form a session saves it in. Generic over the window, it knows no compositor
 //! and no backend.
 
+pub mod arrangement;
 pub mod bsp;
 pub mod main_tiles;
 pub mod preset;
@@ -540,6 +541,38 @@ impl<W: PartialEq + Clone> Layout<W> {
         self.remove_window(window);
         let cell = cell.min(self.cells.len() - 1);
         self.cells[cell].tile_add(window.clone());
+    }
+
+    /// `windows` (none for one that cannot be had) into cell `index` after what it holds: in
+    /// `shape`, its way of splitting the cell's own with `own`, with the `active`-th focused;
+    /// else each as a new window goes.
+    pub fn fill_cell(
+        &mut self,
+        index: usize,
+        windows: &[Option<W>],
+        shape: Option<&TileShape>,
+        active: usize,
+        own: bool,
+    ) {
+        for window in windows.iter().flatten() {
+            self.place(window, index);
+        }
+        if let Some(shape) = shape.filter(|_| windows.iter().any(Option::is_some)) {
+            self.restore_cell(index, shape, windows, active, own);
+        }
+    }
+
+    /// `window`, in cell `index`, is the one the cell shows focused; the grid's view stays.
+    pub fn set_cell_active(&mut self, index: usize, window: &W) -> bool {
+        let Some(at) = self
+            .cells
+            .get(index)
+            .and_then(|c| c.windows.iter().position(|w| w == window))
+        else {
+            return false;
+        };
+        self.cells[index].set_active(at);
+        true
     }
 
     /// Cell `index`'s tiles laid out again as `shape`, filled with `windows` in order; those not

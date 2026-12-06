@@ -2,7 +2,7 @@
 
 [← 설계](../design.md)
 
-AI 에이전트가 subline을 다루는 방법이다. 에이전트는 사용자가 쓰는 CLI(`subline msg`)로 상태를 읽고 셸을 움직인다. 명령의 형식은 [IPC](ipc.md)에 있다. 창을 고르고 놓는 요청은 [로드맵](roadmap.md#에이전트가-창을-다루는-모델)에 있다.
+AI 에이전트가 subline을 다루는 방법이다. 에이전트는 사용자가 쓰는 CLI(`subline msg`)로 상태를 읽고 셸을 움직인다. 명령의 형식은 [IPC](ipc.md)에, 창을 격자와 칸에 놓는 문서는 [배치 문서](arrangement.md)에 있다. 아직 만들지 않은 요청은 [로드맵](roadmap.md#에이전트가-창을-다루는-모델)에 있다.
 
 ## 원칙
 
@@ -18,7 +18,18 @@ AI 에이전트가 subline을 다루는 방법이다. 에이전트는 사용자�
 | --- | --- |
 | 쓸 수 있는 요청과 동작 | `subline msg help --json` |
 | 셸과 창의 상태 | `subline msg state` |
+| 격자와 칸의 창, 나눔 | `subline msg layout [--grid N]` |
 | 화면에 보이는 것 | `subline msg shot display [이름] <파일>`, `shot window [id] <파일>` |
 | 창이 열리고 닫히는 것 | `subline msg events` |
 
-`shot`에는 파일을 준다. 주지 않으면 사용자의 사진 폴더에 남는다.
+- `shot`에는 파일을 준다. 주지 않으면 사용자의 사진 폴더에 남는다.
+- `shot window`는 창이 마지막으로 그린 모습을 찍는다. 보이지 않는 창(보이지 않는 격자, 닫힌 서랍)은 그 뒤로 그리지 않았을 수 있다.
+
+## 에이전트가 바꾸는 것
+
+| 하고 싶은 것 | 명령 |
+| --- | --- |
+| 창을 격자와 칸에 놓기, 앱을 열어 놓기 | `subline msg arrange <파일 또는 ->` |
+| 키로 하는 일 | `subline msg perform <바인딩>` |
+
+`arrange`에는 `layout`이 낸 판을 함께 보낸다. 그 사이에 사용자가 배치를 바꿨으면 거절되므로, 사용자가 손댄 것을 덮어쓰지 않는다.

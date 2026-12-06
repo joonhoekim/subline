@@ -1011,20 +1011,33 @@ impl Subline {
     /// of the display showing it spring from where they were drawn to their new places (their
     /// sizes are the apps' to redraw).
     pub fn tiles_change<T>(&mut self, grid: usize, change: impl FnOnce(&mut Self) -> T) -> T {
-        let display = self.display_of_grid(grid);
-        let before = display.map(|i| {
-            self.with_display_at(i, |s| {
-                let lifted = s.lifted().cloned();
-                let mut before = s.drawn_tiles();
-                before.retain(|(w, ..)| Some(w) != lifted.as_ref());
-                before
+        let displays: Vec<usize> = self.display_of_grid(grid).into_iter().collect();
+        self.tiles_change_on(&displays, change)
+    }
+
+    /// As `tiles_change`, for the grids every display shows.
+    pub fn tiles_change_everywhere<T>(&mut self, change: impl FnOnce(&mut Self) -> T) -> T {
+        let displays: Vec<usize> = (0..self.displays.list.len()).collect();
+        self.tiles_change_on(&displays, change)
+    }
+
+    fn tiles_change_on<T>(&mut self, displays: &[usize], change: impl FnOnce(&mut Self) -> T) -> T {
+        let before: Vec<_> = displays
+            .iter()
+            .map(|&i| {
+                self.with_display_at(i, |s| {
+                    let lifted = s.lifted().cloned();
+                    let mut before = s.drawn_tiles();
+                    before.retain(|(w, ..)| Some(w) != lifted.as_ref());
+                    before
+                })
             })
-        });
+            .collect();
         let out = change(self);
-        if let (Some(i), Some(before)) = (display, before)
-            && i < self.displays.list.len()
-        {
-            self.with_display_at(i, |s| s.tiles_spring_from(before));
+        for (&i, before) in displays.iter().zip(before) {
+            if i < self.displays.list.len() {
+                self.with_display_at(i, |s| s.tiles_spring_from(before));
+            }
         }
         out
     }

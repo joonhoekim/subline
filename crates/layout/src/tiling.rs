@@ -84,6 +84,20 @@ pub enum TileShape {
 }
 
 impl TileShape {
+    /// How many windows it holds; none for a main tile and its side, which hold any.
+    pub fn holds(&self) -> Option<usize> {
+        fn leaves(shape: &Shape) -> usize {
+            match shape {
+                Shape::Leaf => 1,
+                Shape::Split { first, second, .. } => leaves(first) + leaves(second),
+            }
+        }
+        match self {
+            Self::Main(_) => None,
+            Self::Bsp(shape) => Some(leaves(shape)),
+        }
+    }
+
     pub fn mode(&self) -> TileMode {
         match self {
             Self::Main(_) => TileMode::Main,

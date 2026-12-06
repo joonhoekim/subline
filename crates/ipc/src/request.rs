@@ -22,6 +22,14 @@ pub enum Request {
     /// What a key bound to this does (`drawer:terminal`, `terminal:htop`, `grid:2`, an action's
     /// name).
     Perform(String),
+    /// The arrangement of grid `grid`, else of every grid, with its revision.
+    Layout {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grid: Option<usize>,
+    },
+    /// The grids the document holds laid out as it says, all at once or not at all; answered
+    /// with their arrangement then, the windows opened by their tiles' ids.
+    Arrange(crate::Arrangement),
     /// What a button of the open drawer's bar does: "take-out", "maximize", "hide" or "close".
     DrawerButton {
         drawer: usize,

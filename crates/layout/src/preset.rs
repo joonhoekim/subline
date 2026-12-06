@@ -71,7 +71,7 @@ pub fn quoted(word: &str) -> String {
 }
 
 /// `command` run in `dir`, for `sh -c`.
-pub(crate) fn in_dir(command: &str, dir: Option<&str>) -> String {
+pub fn in_dir(command: &str, dir: Option<&str>) -> String {
     match dir {
         Some(dir) => format!("cd {} && {command}", quoted(dir)),
         None => command.to_owned(),

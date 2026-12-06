@@ -94,7 +94,8 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::AppShortcuts { .. }
         | Request::Shaders { .. }
         | Request::ClipboardList { .. }
-        | Request::Mem => Kind::Question,
+        | Request::Mem
+        | Request::Layout { .. } => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
         Request::Backlight(None) => Kind::Question,
         Request::Backlight(Some(_)) => Kind::Other,
@@ -110,6 +111,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::SendToGrid { .. }
         | Request::Drawer(_)
         | Request::Perform(_)
+        | Request::Arrange(_)
         | Request::DrawerButton { .. }
         | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
@@ -476,6 +478,8 @@ impl Subline {
                 .map(|id| id.map_or(Response::Handled, Response::Timer)),
             Request::PadLog(command) => self.pad_log_request(command).map(Response::PadLog),
             Request::Preset(command) => self.preset_request(command).map(Response::Presets),
+            Request::Layout { grid } => self.layout_doc(grid).map(Response::Layout),
+            Request::Arrange(doc) => self.arrange(doc).map(Response::Layout),
             Request::Restart => {
                 self.restart();
                 Ok(Response::Handled)

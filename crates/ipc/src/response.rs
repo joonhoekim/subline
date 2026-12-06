@@ -51,6 +51,7 @@ pub enum Response {
         protocols: Vec<String>,
     },
     State(ShellState),
+    Layout(crate::Arrangement),
     Bindings(Vec<KeyBinding>),
     Handled,
     Perf(PerfStatus),

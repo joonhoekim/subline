@@ -1,6 +1,7 @@
 mod accent;
 mod access;
 mod action;
+mod arrange;
 mod attention;
 mod backend;
 mod bake;

@@ -646,6 +646,15 @@ impl Subline {
         self.launched.comings.iter().any(|c| !c.filled())
     }
 
+    /// The app tile `id` waits for, and what starts it when it awaits one in particular.
+    pub fn coming_app(&self, id: u64) -> Option<(String, Option<String>)> {
+        let coming = self.coming(id)?;
+        Some(match &coming.awaited {
+            Some(awaited) => (awaited.app_id.clone(), Some(awaited.command.clone())),
+            None => (coming.card.app.clone(), None),
+        })
+    }
+
     /// The card of tile `id`, while it has one.
     pub fn coming(&self, id: u64) -> Option<&Coming> {
         self.launched.comings.iter().find(|c| c.id == id)

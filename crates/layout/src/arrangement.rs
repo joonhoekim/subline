@@ -1,0 +1,230 @@
+//! The arrangement document: grids, their cells, and each cell's windows in order with the shape
+//! of its tiles. `layout` gives it, `arrange` takes it; a preset is one kept by name and the
+//! session one kept for the next login. Grids, cells and a cell's windows count from 1.
+
+use std::hash::{Hash, Hasher};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Layout, TileMode, TileShape};
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Arrangement {
+    /// What the grids it holds were when `layout` gave it: `arrange` refuses it once they have
+    /// changed. None to arrange whatever they are now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grids: Vec<ArrangedGrid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ArrangedGrid {
+    pub number: usize,
+    /// Rows and columns; none for the size the grid has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[usize; 2]>,
+    /// The cell it is on. `layout` tells it; `arrange` does not move a grid's view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<usize>,
+    /// The cells with windows, or a way of splitting of their own; any other is empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cells: Vec<ArrangedCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ArrangedCell {
+    pub number: usize,
+    /// The way of splitting chosen for the cell; none for one that follows `tiles.mode`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<TileMode>,
+    /// The tiles, filled with the windows in order; none to add them as new windows come.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiles: Option<TileShape>,
+    /// The window the cell shows focused, by its place in `windows`. `layout` tells it;
+    /// `arrange` takes it only for a cell whose windows are all new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<ArrangedWindow>,
+}
+
+/// A window there is, by its id, or one to open: its app, by its own command or else its
+/// desktop entry, in its directory.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ArrangedWindow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// Which of its app's windows it is, for one to open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// The directory `command` runs in; none for the home directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Its process. `layout` tells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    /// A tile waiting for its app's window. `layout` tells it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coming: bool,
+    /// It covers its display while its cell shows. `layout` tells it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fullscreen: bool,
+}
+
+impl Arrangement {
+    /// What its grids hold, for `revision`: the places, not what `layout` only tells.
+    pub fn placement(&self) -> u64 {
+        let grids: Vec<ArrangedGrid> = self
+            .grids
+            .iter()
+            .map(|g| ArrangedGrid {
+                current: None,
+                cells: g
+                    .cells
+                    .iter()
+                    .map(|c| ArrangedCell {
+                        active: None,
+                        windows: c
+                            .windows
+                            .iter()
+                            .map(|w| ArrangedWindow {
+                                id: w.id,
+                                ..ArrangedWindow::default()
+                            })
+                            .collect(),
+                        ..c.clone()
+                    })
+                    .collect(),
+                ..g.clone()
+            })
+            .collect();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_string(&grids)
+            .unwrap_or_default()
+            .hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// Read from TOML, or JSON when it starts with `{`.
+    pub fn read(text: &str) -> Result<Self, String> {
+        if text.trim_start().starts_with('{') {
+            serde_json::from_str(text).map_err(|e| e.to_string())
+        } else {
+            toml::from_str(text).map_err(|e| e.message().to_owned())
+        }
+    }
+}
+
+/// Grid `number` (from 1) as `layout` tells it, each window as `window` tells it.
+pub fn describe<W: PartialEq + Clone>(
+    number: usize,
+    layout: &Layout<W>,
+    window: impl Fn(&W) -> ArrangedWindow,
+) -> ArrangedGrid {
+    let (rows, columns) = layout.grid();
+    let cells = layout
+        .cells()
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !c.windows().is_empty() || c.own_mode().is_some())
+        .map(|(i, c)| ArrangedCell {
+            number: i + 1,
+            mode: c.own_mode(),
+            tiles: c.tiles().shape(),
+            active: (!c.windows().is_empty()).then(|| c.active_tile() + 1),
+            windows: c.windows().iter().map(&window).collect(),
+        })
+        .collect();
+    ArrangedGrid {
+        number,
+        size: Some([rows, columns]),
+        current: Some(layout.current_cell() + 1),
+        cells,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grid() -> Layout<u32> {
+        let mut layout = Layout::default();
+        layout.set_grid(2, 2);
+        layout.go_to_cell(0);
+        layout.place(&7, 1);
+        layout.place(&8, 1);
+        layout.go_to_cell(3);
+        layout
+    }
+
+    fn by_id(w: &u32) -> ArrangedWindow {
+        ArrangedWindow {
+            id: Some(u64::from(*w)),
+            title: Some(format!("title {w}")),
+            ..ArrangedWindow::default()
+        }
+    }
+
+    #[test]
+    fn a_grid_is_told_by_its_cells_with_windows_counted_from_one() {
+        let doc = describe(2, &grid(), by_id);
+        assert_eq!(doc.number, 2);
+        assert_eq!(doc.size, Some([2, 2]));
+        assert_eq!(doc.current, Some(4));
+        assert_eq!(doc.cells.len(), 1, "the empty cells are left out");
+        let cell = &doc.cells[0];
+        assert_eq!(cell.number, 2);
+        let ids: Vec<Option<u64>> = cell.windows.iter().map(|w| w.id).collect();
+        assert_eq!(ids, [Some(7), Some(8)]);
+        assert!(cell.active.is_some_and(|a| (1..=2).contains(&a)));
+        assert!(cell.tiles.is_some());
+    }
+
+    #[test]
+    fn the_revision_follows_the_places_and_not_the_titles_or_the_focus() {
+        let mut layout = grid();
+        let doc = |l: &Layout<u32>, title: &str| Arrangement {
+            revision: None,
+            grids: vec![describe(1, l, |w| ArrangedWindow {
+                title: Some(title.to_owned()),
+                ..by_id(w)
+            })],
+        };
+        let before = doc(&layout, "a").placement();
+        assert_eq!(doc(&layout, "b").placement(), before, "a title is no place");
+        layout.go_to_cell(0);
+        assert_eq!(doc(&layout, "a").placement(), before, "nor the view");
+        layout.place(&8, 0);
+        assert_ne!(doc(&layout, "a").placement(), before);
+    }
+
+    #[test]
+    fn the_document_reads_from_toml_and_json_alike() {
+        let toml = r#"
+            [[grids]]
+            number = 2
+            size = [1, 3]
+
+            [[grids.cells]]
+            number = 3
+            tiles = "leaf"
+
+            [[grids.cells.windows]]
+            app_id = "org.gnome.Console"
+            cwd = "/tmp"
+        "#;
+        let doc = Arrangement::read(toml).unwrap();
+        let json = serde_json::to_string(&doc).unwrap();
+        assert_eq!(Arrangement::read(&json).unwrap(), doc);
+        assert_eq!(
+            doc.grids[0].cells[0].windows[0].cwd.as_deref(),
+            Some("/tmp")
+        );
+        assert!(Arrangement::read("[[grids]]\nnumber = \"x\"").is_err());
+    }
+}

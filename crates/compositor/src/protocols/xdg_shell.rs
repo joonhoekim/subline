@@ -33,11 +33,7 @@ impl XdgShellHandler for Subline {
         add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| {
             sub.window_surface_gone(surface)
         });
-        let pid = smithay::reexports::wayland_server::Resource::client(
-            window.toplevel().unwrap().wl_surface(),
-        )
-        .and_then(|c| c.get_credentials(&self.display_handle).ok())
-        .map(|c| c.pid as u32);
+        let pid = self.window_pid(&window);
         self.unplaced.push((window, pid));
     }
 

@@ -78,6 +78,10 @@ impl TileLayout {
             .replace_window(&Tile::Coming(id), Tile::Window(window))
     }
 
+    pub fn remove_tile(&mut self, tile: &Tile) -> bool {
+        self.0.remove_window(tile)
+    }
+
     pub fn remove_coming(&mut self, id: u64) -> bool {
         self.0.remove_window(&Tile::Coming(id))
     }

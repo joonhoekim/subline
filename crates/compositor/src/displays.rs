@@ -660,7 +660,7 @@ impl Subline {
     }
 
     /// Whether grid `grid` is there, made on display `i` if it can be.
-    fn grid_or_make(&mut self, grid: usize, i: usize) -> bool {
+    pub fn grid_or_make(&mut self, grid: usize, i: usize) -> bool {
         if !self.grid_exists(grid) {
             if grid >= MAX_GRIDS || self.display_of_grid(grid).is_some() {
                 return false;

@@ -404,14 +404,9 @@ pub fn restore<W: PartialEq + Clone>(
                 })
                 .collect();
             let shape = cell.tiles.as_ref().filter(|_| same);
-            lay(
-                grids.get_mut(g),
-                at,
-                &tiles,
-                shape,
-                cell.active,
-                cell.mode.is_some(),
-            );
+            grids
+                .get_mut(g)
+                .fill_cell(at, &tiles, shape, cell.active, cell.mode.is_some());
         }
         grids.get_mut(g).go_to_cell(current);
     }
@@ -448,7 +443,7 @@ pub fn spread<W: PartialEq + Clone>(
             })
             .collect();
         let shape = cell.tiles.as_ref().filter(|_| same);
-        lay(grid, at, &tiles, shape, cell.active, true);
+        grid.fill_cell(at, &tiles, shape, cell.active, true);
     }
     grid.go_to_cell(current);
 }
@@ -462,24 +457,6 @@ fn target<W: PartialEq + Clone>(
 ) -> usize {
     Grid::from(grids.get(g).grid())
         .cell_from(w, was.map(|[rows, columns]| Grid::new(rows, columns)))
-}
-
-/// `tiles` (those kept; none for a window that cannot be started) into cell `at`: in `shape`
-/// with the `active`-th focused, else each as a new window is.
-fn lay<W: PartialEq + Clone>(
-    grid: &mut Layout<W>,
-    at: usize,
-    tiles: &[Option<W>],
-    shape: Option<&TileShape>,
-    active: usize,
-    own: bool,
-) {
-    for tile in tiles.iter().flatten() {
-        grid.place(tile, at);
-    }
-    if let Some(shape) = shape.filter(|_| tiles.iter().any(Option::is_some)) {
-        grid.restore_cell(at, shape, tiles, active, own);
-    }
 }
 
 /// Which of `commands` start at once: the first of each program. A program's later windows (a

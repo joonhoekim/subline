@@ -31,6 +31,7 @@ pub use state::{
     PickerRow, PickerState, PipState, PowerState, Settling, ShellState, Switcher, TextInputState,
     TileState, TopBarGrid, TrayItem, TrayRow, TrayState, TutorialState, View, Window,
 };
+pub use subline_layout::arrangement::{ArrangedCell, ArrangedGrid, ArrangedWindow, Arrangement};
 
 #[cfg(test)]
 mod tests {

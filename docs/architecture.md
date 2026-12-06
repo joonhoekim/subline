@@ -53,7 +53,7 @@ graph LR
 | `subline-hangul` | 두벌식 오토마타 |
 | `subline-sysinfo` | /proc·sysfs 읽기 |
 | `subline-i18n` | 언어 고르기, Fluent 카탈로그, `tr!` |
-| `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`: 이분할 `bsp`, 주 타일 `main_tiles`), 설정이 주는 나눔 정책 `Policy`, 세션 저장 형식과 복원 규칙 |
+| `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`: 이분할 `bsp`, 주 타일 `main_tiles`), 설정이 주는 나눔 정책 `Policy`, 세션 저장 형식과 복원 규칙, 배치 문서 |
 | `subline-geom` | 점·크기·사각형·여백·`Rotation` |
 | `subline-grid` | 격자의 위상: 칸의 이웃, 모양이 바뀔 때 가운데 맞추기, 방향으로 타일 고르기 |
 | `subline-motion` | 움직임(`Motion`, `Slide`, `Scroller`, `Reveal`, `Camera`), 시간 곡선, 움직임 줄이기 |
@@ -249,6 +249,7 @@ classDiagram
 - **서랍**의 열기·닫기는 `Reveal`의 목표를 바꾸는 것뿐이고, 넣기·꺼내기가 창을 격자에서 빼고 더한다. 줄은 셸의 것, 몸은 앱의 것이라 표면 표에 두 줄이다.
 - **창이 오고 갈 때**: `Subline.window_fades`가 나타나는 창, 닫힌 창의 유령, morph를 든다. 유령은 표면의 렌더러 상태를 통째로 가져와 텍스처가 남는다. 클라이언트가 한꺼번에 끊기면 wl_surface가 toplevel보다 먼저 없어지므로 표면에 먼저 단 훅이 그 앞에서 가져다 둔다. CPU로 그리는 headless는 텍스처가 클라이언트의 메모리를 읽으므로 그때 픽셀을 복사한다. 유령은 공간에 없어 입력과 프레임 콜백을 받지 않는다.
 - **이동 보이기**: 칸 이동의 지도, 격자 바꾸기의 흐림, 끝의 빛은 디스플레이마다 `Desk.moves`다. 지도의 밝은 칸은 지금 칸에서 보기의 움직임을 뺀 곳이라 따로 움직이지 않는다. 물러남은 남은 거리로 `subline_motion::dip`을 카메라에 주고, 물러나지 않을 것(오버뷰 목록, 화면 속 화면)은 `Camera::view_zoom`을 읽는다. 더 갈 칸이 없는 이동은 키든 손가락이든 `move_blocked` 하나로 간다.
+- **배치 문서**: 형식과 격자 하나를 문서로 적는 `describe`, 판은 `subline-layout`의 `arrangement`다. `arrange.rs`가 `layout`과 `arrange`를 한다: 문서 전체를 `Plan`으로 확인한 뒤에만 바꾸고, 바꾸는 동안 타일은 `tiles_change_everywhere`로 모든 디스플레이에서 스프링으로 간다.
 - **격자 프리셋**의 앱마다 규칙(터미널의 세션과 디렉터리, 편집기의 폴더)은 `preset.rs`의 `app_rule` 한 곳이다.
 
 ### 포커스와 표면
@@ -500,6 +501,7 @@ graph TB
 | 칸을 나눠 가진 자리 하나 | **Tile** (`Window`나 `Coming`). 창을 말할 때만 window. 배치 모델의 `windows()`는 타일을 뜻한다 |
 | 열린 앱의 창이 올 타일 | **Coming**, 그 위의 그림은 card |
 | 격자 안의 배치 모델 | **Layout** (`Layout<W>`, `TileLayout`). 창을 다시 놓기는 `relayout` |
+| 격자들의 배치를 적은 문서 | **Arrangement**, 배치 문서 (`ArrangedGrid`, `ArrangedCell`, `ArrangedWindow`; 요청 `layout`, `arrange`). 배치 모델이 칸에 사각형을 주는 `Layout::arrange`와 다른 것이다 |
 | 칸 하나의 타일을 나눈 것 | **Tiling** (`Tiling<W>`). 나누는 방식에 따라 다른 것(사각형, 경계, 더하고 빼기, 몫, 변에 놓을 자리)은 이것이 답한다 |
 | 칸이 타일을 나누는 방식 | **나눔 방식**, tile mode (`TileMode`: `bsp`, `main`; 설정 `tiles.mode`, 동작 `cycle-tile-mode`). 격자 전체의 배치(Layout)와 다른 것이다 |
 | 제 몫을 지키는 타일, 남은 곳을 고르게 나누는 타일들 | **주 타일**(main tile), **나머지**(rest) |

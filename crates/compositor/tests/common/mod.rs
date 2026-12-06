@@ -426,10 +426,14 @@ impl Compositor {
     }
 
     pub fn send(&self, request: Request) -> Response {
+        self.reply(request).unwrap()
+    }
+
+    /// The answer, or the error the compositor gave.
+    pub fn reply(&self, request: Request) -> Result<Response, String> {
         Socket::connect_to(&self.ipc)
             .unwrap()
             .send(&request)
-            .unwrap()
             .unwrap()
     }
 
