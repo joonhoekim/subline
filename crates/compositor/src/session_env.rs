@@ -129,12 +129,32 @@ pub fn start(manager: Manager, socket: &OsStr, x11: Option<&str>) {
 
 const TARGET: &str = "subline-session.target";
 
-/// The session is over (not restarted): graphical-session.target and what is part of it stop.
-pub fn stop(manager: Manager) {
-    if manager == Manager::Own {
-        let _ = Command::new("systemctl")
-            .args(["--user", "stop", TARGET])
-            .status();
+/// A restart waits this long for the session's services to stop, the last frame still shown.
+const RESTART_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The session is over, or restarts: graphical-session.target and what is part of it stop
+/// while their display is still there, so none is left half alive on a display that went.
+/// A restart goes on past `RESTART_STOP_WAIT`; the image after it stops what is left.
+pub fn stop(manager: Manager, restarts: bool) {
+    if manager != Manager::Own {
+        return;
+    }
+    let mut stop = Command::new("systemctl");
+    stop.args(["--user", "stop", TARGET]);
+    if !restarts {
+        let _ = stop.status();
+        return;
+    }
+    let Ok(mut stop) = stop.spawn() else {
+        return;
+    };
+    let deadline = std::time::Instant::now() + RESTART_STOP_WAIT;
+    while matches!(stop.try_wait(), Ok(None)) {
+        if std::time::Instant::now() > deadline {
+            tracing::warn!("restart: {TARGET} still stops; going on");
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
 

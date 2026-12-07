@@ -283,10 +283,8 @@ fn run(
         state.redraw_queued();
         state.loop_turned();
     })?;
-    if !state.restart_requested
-        && let Some(manager) = manager
-    {
-        session_env::stop(manager);
+    if let Some(manager) = manager {
+        session_env::stop(manager, state.restart_requested);
     }
     if state.restart_requested {
         let socket = state.socket_name.clone();
