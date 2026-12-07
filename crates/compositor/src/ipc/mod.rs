@@ -6,7 +6,7 @@ use std::{
     collections::VecDeque,
     io::{self, ErrorKind, Read, Write},
     net::Shutdown,
-    os::unix::net::{UnixListener, UnixStream},
+    os::unix::net::UnixStream,
     path::PathBuf,
     rc::Rc,
 };
@@ -21,7 +21,10 @@ use subline_ipc::{
     Action, Event, PerfCommand, PresetCommand, Reply, Request, Response, SCHEMA_VERSION,
 };
 
-use crate::state::{State, Subline, window_id};
+use crate::{
+    listening::{Kept, Listening},
+    state::{State, Subline, window_id},
+};
 
 mod requests;
 mod shell_state;
@@ -31,14 +34,9 @@ const BEHIND: usize = 64;
 
 pub struct IpcServer {
     pub path: PathBuf,
+    listening: Listening,
     handle: LoopHandle<'static, State>,
     subscribers: Vec<Rc<RefCell<Conn>>>,
-}
-
-impl Drop for IpcServer {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
 }
 
 /// Where the IPC socket of the compositor on Wayland display `wayland` is.
@@ -70,37 +68,39 @@ impl IpcServer {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
-        let name = name_for(wayland_socket);
-        let path = dir.join(&name);
-        // Bound under another name and renamed once listening: whoever sees the name can connect.
-        let bound = dir.join(format!(".{name}"));
-        let _ = std::fs::remove_file(&bound);
-        let listener = UnixListener::bind(&bound)?;
-        std::fs::rename(&bound, &path)?;
-        listener.set_nonblocking(true)?;
+        let path = dir.join(name_for(wayland_socket));
+        let listening = Listening::at(path.clone(), crate::restart::passed_ipc())?;
 
         let client_handle = handle.clone();
         handle
-            .insert_source(
-                Generic::new(listener, Interest::READ, Mode::Level),
-                move |_, listener, _| {
-                    loop {
-                        match listener.accept() {
-                            Ok((stream, _)) => accept(&client_handle, stream),
-                            Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                            Err(e) => tracing::warn!(%e, "ipc accept"),
-                        }
+            .insert_source(listening.source()?, move |_, listener, _| {
+                loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => accept(&client_handle, stream),
+                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                        Err(e) => tracing::warn!(%e, "ipc accept"),
                     }
-                    Ok(PostAction::Continue)
-                },
-            )
+                }
+                Ok(PostAction::Continue)
+            })
             .map_err(|e| e.error)?;
 
         Ok(Self {
             path,
+            listening,
             handle: handle.clone(),
             subscribers: Vec::new(),
         })
+    }
+
+    /// It listens on the socket the image before passed on.
+    pub fn passed(&self) -> bool {
+        self.listening.passed
+    }
+
+    /// The socket for the image after this one, its file left where it is.
+    pub fn keep(self) -> Option<Kept> {
+        self.listening.keep()
     }
 
     /// Someone listens to the events.

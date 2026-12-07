@@ -20,12 +20,12 @@ use smithay::{
         wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, Rectangle, Size},
-    wayland::{shell::wlr_layer::Layer, socket::ListeningSocketSource},
+    wayland::shell::wlr_layer::Layer,
 };
 
 use subline_gesture::Recognizer;
 
-use crate::{bsp::Rect, geom::ToSmithay, ipc::IpcServer};
+use crate::{bsp::Rect, geom::ToSmithay, ipc::IpcServer, listening::Listening};
 
 pub use subline_geom::Insets;
 
@@ -53,6 +53,8 @@ impl std::ops::DerefMut for State {
 pub struct Subline {
     pub start_time: Instant,
     pub socket_name: OsString,
+    /// The Wayland display's socket; a restart takes it to pass it on.
+    pub listening: Option<Listening>,
     pub display_handle: DisplayHandle,
     pub loop_signal: LoopSignal,
     pub loop_handle: LoopHandle<'static, State>,
@@ -177,7 +179,7 @@ impl Subline {
     pub fn new(
         event_loop: &mut EventLoop<'static, State>,
         display: Display<Self>,
-        listening: ListeningSocketSource,
+        listening: Listening,
     ) -> Self {
         let dh = display.handle();
 
@@ -197,11 +199,12 @@ impl Subline {
         seat.add_pointer();
         seat.add_touch();
 
-        let socket_name = Self::init_wayland_listener(display, listening, event_loop);
+        let socket_name = Self::init_wayland_listener(display, &listening, event_loop);
 
         let mut state = Self {
             start_time: Instant::now(),
             socket_name,
+            listening: Some(listening),
             display_handle: dh,
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
@@ -294,39 +297,51 @@ impl Subline {
     }
 
     /// The Wayland display's socket, listening before anything runs so its name can go in the
-    /// environment. A restart takes the name back, so the session's environment still holds;
-    /// the error is why it could not.
-    pub fn listen() -> std::io::Result<(ListeningSocketSource, Option<String>)> {
+    /// environment. A restart takes the name back, on the socket the image before passed on
+    /// if it did, so the session's environment still holds; the error is why it could not.
+    pub fn listen() -> std::io::Result<(Listening, Option<String>)> {
         let again = crate::restart::restarted().map(|name| {
-            ListeningSocketSource::with_name(&name)
+            Listening::display_named(&name, crate::restart::passed_display())
                 .map_err(|err| format!("restart: the display name {name} is taken: {err}"))
         });
         match again {
             Some(Ok(listening)) => Ok((listening, None)),
-            again => Ok((
-                ListeningSocketSource::new_auto().map_err(std::io::Error::other)?,
-                again.and_then(Result::err),
-            )),
+            again => Ok((Listening::display_auto()?, again.and_then(Result::err))),
         }
     }
 
     fn init_wayland_listener(
         display: Display<Self>,
-        listening_socket: ListeningSocketSource,
+        listening: &Listening,
         event_loop: &mut EventLoop<State>,
     ) -> OsString {
-        let socket_name = listening_socket.socket_name().to_os_string();
+        let socket_name = listening.name().to_os_string();
         let handle = event_loop.handle();
 
         handle
-            .insert_source(listening_socket, |stream, _, state| {
-                if let Err(err) = state
-                    .display_handle
-                    .insert_client(stream, Arc::new(crate::protocols::ClientState::default()))
-                {
-                    tracing::warn!(%err, "a client not taken");
-                }
-            })
+            .insert_source(
+                listening.source().expect("wayland listening socket"),
+                |_, listener, state| {
+                    loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => {
+                                if let Err(err) = state.display_handle.insert_client(
+                                    stream,
+                                    Arc::new(crate::protocols::ClientState::default()),
+                                ) {
+                                    tracing::warn!(%err, "a client not taken");
+                                }
+                            }
+                            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,
+                            Err(err) => {
+                                tracing::warn!(%err, "wayland accept");
+                                break;
+                            }
+                        }
+                    }
+                    Ok(PostAction::Continue)
+                },
+            )
             .expect("wayland listening socket");
 
         handle

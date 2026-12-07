@@ -1,19 +1,28 @@
 //! Restarting in place: the compositor execs its binary again in the same process, so the PID,
 //! and with it the login session, its scope and greetd's child, stay. The new image gets the
 //! command line and environment the first one started with, plus the Wayland display name to
-//! take again. Clients lose their connection; session restore opens the apps again.
+//! take again and the display's and the IPC's sockets, still listening. Clients lose their
+//! connection; session restore opens the apps again.
 
 use std::{
     ffi::OsString,
-    os::unix::{fs::MetadataExt, process::CommandExt},
+    os::{
+        fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd},
+        unix::{fs::MetadataExt, process::CommandExt},
+    },
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
+use crate::listening::{Kept, Passed};
+
 /// Set for the new image only: the Wayland display it takes again.
 const RESTARTED: &str = "SUBLINE_RESTARTED";
+/// Set for the new image only: the sockets passed on listening, the display's then the IPC's,
+/// each `<descriptor>:<device>:<inode of its file>` or `-`.
+const RESTARTED_SOCKETS: &str = "SUBLINE_RESTARTED_SOCKETS";
 /// Set for the new image only: the one before was locked, so this one starts locked.
 const RESTARTED_LOCKED: &str = "SUBLINE_RESTARTED_LOCKED";
 /// A drop that hangs must not keep the screen black: exec anyway past this.
@@ -27,6 +36,15 @@ struct Start {
     locked: bool,
     /// Descriptors the starter passed on, by number, device and inode: passed on again.
     inherited: Vec<(i32, u64, u64)>,
+    /// The sockets the image before passed on, each until it is taken.
+    display: Mutex<Option<Passed>>,
+    ipc: Mutex<Option<Passed>>,
+}
+
+/// The sockets a restart passes on.
+pub struct Sockets {
+    pub display: Option<Kept>,
+    pub ipc: Option<Kept>,
 }
 
 static START: OnceLock<Start> = OnceLock::new();
@@ -40,12 +58,21 @@ static INTO: Mutex<Option<PathBuf>> = Mutex::new(None);
 pub unsafe fn remember() {
     let restarted = std::env::var_os(RESTARTED);
     let locked = std::env::var_os(RESTARTED_LOCKED).is_some();
+    let sockets = std::env::var(RESTARTED_SOCKETS).unwrap_or_default();
     unsafe {
         std::env::remove_var(RESTARTED);
+        std::env::remove_var(RESTARTED_SOCKETS);
         std::env::remove_var(RESTARTED_LOCKED);
     }
+    let mut told = sockets.split(',').filter(|_| restarted.is_some());
+    let display = told.next().and_then(|socket| passed(socket, None));
+    let ipc = told
+        .next()
+        .and_then(|socket| passed(socket, display.as_ref().map(|d| d.fd.as_raw_fd())));
+    let ours = [&display, &ipc].map(|p| p.as_ref().map(|p| p.fd.as_raw_fd()));
     let inherited = open_fds()
         .into_iter()
+        .filter(|fd| !ours.contains(&Some(*fd)))
         .filter_map(|fd| Some((fd, identity(fd)?)))
         .map(|(fd, (dev, ino))| (fd, dev, ino))
         .collect();
@@ -55,8 +82,45 @@ pub unsafe fn remember() {
         restarted,
         locked,
         inherited,
+        display: Mutex::new(display),
+        ipc: Mutex::new(ipc),
     };
     let _ = START.set(start);
+}
+
+/// One socket of `RESTARTED_SOCKETS`, owned from here on and closed on exec like any other;
+/// not the descriptor `taken`, which is owned already.
+fn passed(socket: &str, taken: Option<i32>) -> Option<Passed> {
+    let mut parts = socket.split(':');
+    let fd: i32 = parts.next()?.parse().ok()?;
+    if taken == Some(fd) {
+        return None;
+    }
+    let file = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // Safety: `stat` is valid to write; a number that is no descriptor fails.
+    let socket = fd > 2
+        && unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0
+        && unsafe { stat.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFSOCK;
+    if !socket {
+        return None;
+    }
+    // Safety: an open socket nothing else in this image owns: it starts with none.
+    let fd = unsafe {
+        libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        OwnedFd::from_raw_fd(fd)
+    };
+    Some(Passed { fd, file })
+}
+
+/// The Wayland display's socket the image before passed on, once.
+pub fn passed_display() -> Option<Passed> {
+    START.get()?.display.lock().ok()?.take()
+}
+
+/// The IPC socket the image before passed on, once.
+pub fn passed_ipc() -> Option<Passed> {
+    START.get()?.ipc.lock().ok()?.take()
 }
 
 /// The Wayland display the image before had, when this one is a restart.
@@ -169,14 +233,17 @@ fn identity(fd: i32) -> Option<(u64, u64)> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     (unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0).then(|| {
         let stat = unsafe { stat.assume_init() };
-        (stat.st_dev as u64, stat.st_ino as u64)
+        (stat.st_dev, stat.st_ino)
     })
 }
 
-/// Every descriptor of this image closes on exec (the seat, DRM, input, sockets, pipes); stdio
-/// and what the starter passed stay as they came.
-fn close_on_exec(inherited: &[(i32, u64, u64)]) {
+/// Every descriptor of this image closes on exec (the seat, DRM, input, sockets, pipes); stdio,
+/// what the starter passed and the sockets on their way (`passing`) stay as they came.
+fn close_on_exec(inherited: &[(i32, u64, u64)], passing: &[i32]) {
     for fd in open_fds() {
+        if passing.contains(&fd) {
+            continue;
+        }
         if identity(fd).is_some_and(|(dev, ino)| inherited.contains(&(fd, dev, ino))) {
             continue;
         }
@@ -189,13 +256,56 @@ fn close_on_exec(inherited: &[(i32, u64, u64)]) {
     }
 }
 
-fn exec(socket: &OsString, locked: bool) -> ! {
+/// Sockets on their way through an exec: their descriptors and what tells the new image of them.
+#[derive(Clone)]
+struct Passing {
+    fds: Vec<i32>,
+    paths: Vec<PathBuf>,
+    told: String,
+    /// The Wayland display's lock, let go by the exec.
+    _lock: Option<std::sync::Arc<std::fs::File>>,
+}
+
+impl Passing {
+    fn new(sockets: Sockets) -> Self {
+        let mut passing = Self {
+            fds: Vec::new(),
+            paths: Vec::new(),
+            told: String::new(),
+            _lock: None,
+        };
+        let told: Vec<String> = [sockets.display, sockets.ipc]
+            .into_iter()
+            .map(|kept| match kept {
+                Some(kept) => {
+                    if let Some(lock) = kept.lock {
+                        passing.paths.push(kept.path.with_extension("lock"));
+                        passing._lock = Some(std::sync::Arc::new(lock));
+                    }
+                    let fd = kept.fd.into_raw_fd();
+                    passing.fds.push(fd);
+                    passing.paths.push(kept.path);
+                    format!("{fd}:{}:{}", kept.file.0, kept.file.1)
+                }
+                None => "-".into(),
+            })
+            .collect();
+        passing.told = told.join(",");
+        passing
+    }
+}
+
+fn exec(socket: &OsString, locked: bool, passing: &Passing) -> ! {
     let Some(start) = START.get() else {
         tracing::error!("restart: the start was not remembered");
         crate::log::flush();
         std::process::exit(1);
     };
-    close_on_exec(&start.inherited);
+    close_on_exec(&start.inherited, &passing.fds);
+    for &fd in &passing.fds {
+        // Safety: a descriptor this owns; only its close-on-exec flag changes.
+        unsafe { libc::fcntl(fd, libc::F_SETFD, 0) };
+    }
     let binary = binary();
     tracing::info!(binary = %binary.display(), "restart: exec");
     let mut command = Command::new(&binary);
@@ -206,32 +316,37 @@ fn exec(socket: &OsString, locked: bool) -> ! {
         .args(start.args.iter().skip(1))
         .env_clear()
         .envs(start.env.iter().cloned())
-        .env(RESTARTED, socket);
+        .env(RESTARTED, socket)
+        .env(RESTARTED_SOCKETS, &passing.told);
     if locked {
         command.env(RESTARTED_LOCKED, "1");
     }
     crate::log::flush();
     let err = command.exec();
     tracing::error!(%err, binary = %binary.display(), "restart: exec failed");
+    for path in &passing.paths {
+        let _ = std::fs::remove_file(path);
+    }
     crate::log::flush();
     std::process::exit(1);
 }
 
 /// After the loop stopped for a restart: helpers stop, everything else is dropped as at logout
-/// (the seat is released, DRM master dropped, sockets removed), then the binary execs again.
-pub fn run<T>(socket: OsString, locked: bool, teardown: T) -> !
+/// (the seat is released, DRM master dropped), then the binary execs again with `sockets`.
+pub fn run<T>(socket: OsString, locked: bool, sockets: Sockets, teardown: T) -> !
 where
     T: FnOnce(),
 {
     stop_helpers();
-    let late = socket.clone();
+    let passing = Passing::new(sockets);
+    let late = (socket.clone(), passing.clone());
     std::thread::spawn(move || {
         std::thread::sleep(TEARDOWN_WAIT);
         tracing::error!("restart: teardown hangs; exec anyway");
-        exec(&late, locked);
+        exec(&late.0, locked, &late.1);
     });
     teardown();
-    exec(&socket, locked);
+    exec(&socket, locked, &passing);
 }
 
 /// Children of the image before (apps it launched) are this one's now, with nobody waiting on

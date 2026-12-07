@@ -25,7 +25,9 @@ struct Instance {
 impl Instance {
     fn start(dir: &Path) -> Self {
         let bin = dir.join("bin/subline");
-        install(&bin);
+        // Held until the child runs: see `WRITING`.
+        let writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        copy_in(&bin);
         let log = fs::File::create(dir.join("log.txt")).unwrap();
         let child = Command::new(&bin)
             .args(["--headless=952x1520,1280x720", "--session"])
@@ -42,6 +44,7 @@ impl Instance {
             .stderr(log)
             .spawn()
             .unwrap();
+        drop(writing);
         let mut instance = Self {
             child,
             dir: dir.to_owned(),
@@ -169,8 +172,17 @@ impl Drop for Instance {
     }
 }
 
+/// One test writes a binary or starts one at a time: a child forked while another test's copy
+/// is open for writing holds that file open until it execs, and the copy cannot be run then.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A new file in place, as `install` puts one: the running image's link then reads "(deleted)".
 fn install(bin: &Path) {
+    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    copy_in(bin);
+}
+
+fn copy_in(bin: &Path) {
     fs::create_dir_all(bin.parent().unwrap()).unwrap();
     let _ = fs::remove_file(bin);
     fs::copy(env!("CARGO_BIN_EXE_subline"), bin).unwrap();
@@ -288,6 +300,108 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
         fds,
         sl.fds()
     );
+}
+
+/// The file a path names.
+fn file(path: &Path) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::symlink_metadata(path).unwrap();
+    (meta.dev(), meta.ino())
+}
+
+#[test]
+fn a_restart_passes_its_sockets_on_listening() {
+    use std::{
+        io::{BufRead, BufReader, ErrorKind, Write},
+        os::{
+            fd::AsRawFd,
+            unix::{fs::OpenOptionsExt, net::UnixStream},
+        },
+    };
+
+    let dir = PathBuf::from(format!("/tmp/sl-restart-sockets-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
+    let mut sl = Instance::start(&dir);
+    let (wayland, ipc) = (sl.wayland.clone(), sl.ipc.clone());
+    let files = [file(&wayland), file(&ipc)];
+    // What a container that mounted the socket has: the file, whatever its name comes to mean.
+    let held = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_PATH)
+        .open(&wayland)
+        .unwrap();
+    // Held too, so that a socket bound again could not come to the same inode.
+    let _ipc_held = fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_PATH)
+        .open(&ipc)
+        .unwrap();
+    let mounted = PathBuf::from(format!(
+        "/proc/{}/fd/{}",
+        std::process::id(),
+        held.as_raw_fd()
+    ));
+
+    assert_eq!(
+        sl.try_send(&Request::Restart),
+        Some(Response::Handled),
+        "answered before it goes"
+    );
+    // Whoever connects from here on waits for the new image: nobody is refused, and nobody is
+    // taken by the image that goes.
+    let early = TestWindow::open(&wayland, "test.early", 0xff303030);
+    let mut asked = UnixStream::connect(&ipc).expect("the IPC socket listens through the restart");
+    let mut line = serde_json::to_string(&Request::Version).unwrap();
+    line.push('\n');
+    asked.write_all(line.as_bytes()).unwrap();
+    asked
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    let mut answers = BufReader::new(asked);
+    let mut answer = String::new();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "no answer after the restart:\n{}",
+            sl.log()
+        );
+        match answers.read_line(&mut answer) {
+            Ok(0) => panic!(
+                "the first connection after the restart was dropped:\n{}",
+                sl.log()
+            ),
+            Ok(_) => break,
+            Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                assert!(
+                    sl.child.try_wait().unwrap().is_none(),
+                    "subline exited on restart:\n{}",
+                    sl.log()
+                );
+            }
+            Err(err) => panic!("{err}:\n{}", sl.log()),
+        }
+    }
+    assert!(answer.contains("compositor"), "{answer}");
+    wait_for("the window that came during the restart", || {
+        (early.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
+
+    assert_eq!([file(&wayland), file(&ipc)], files, "the same files");
+    let through = TestWindow::open(&mounted, "test.mounted", 0xff303030);
+    wait_for("a window through the file held since before", || {
+        (through.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
+
+    // Again: the new image passes on what it was passed.
+    sl.restart();
+    assert_eq!([file(&wayland), file(&ipc)], files, "the same files twice");
+    let again = TestWindow::open(&mounted, "test.again", 0xff303030);
+    wait_for("a window through the held file after two restarts", || {
+        (again.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
 }
 
 #[test]

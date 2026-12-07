@@ -50,6 +50,7 @@ mod latency;
 mod launch;
 mod launches;
 mod layers;
+mod listening;
 mod lock;
 mod log;
 mod looks;
@@ -174,7 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse(args)?;
     let (listening, taken) = Subline::listen()?;
     // Safety: no other thread yet; the log's is the first.
-    let x11 = unsafe { export_env(&args, &listening.socket_name().to_string_lossy()) };
+    let x11 = unsafe { export_env(&args, &listening.name().to_string_lossy()) };
 
     log::init();
     if let Some(err) = taken {
@@ -211,11 +212,11 @@ unsafe fn export_env(args: &Args, wayland: &str) -> Option<String> {
 
 fn run(
     args: Args,
-    listening: smithay::wayland::socket::ListeningSocketSource,
+    listening: listening::Listening,
     x11: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(socket) = restart::restarted() {
-        tracing::info!(socket, "restarted");
+        tracing::info!(socket, passed = listening.passed, "restarted");
         restart::adopt();
     }
 
@@ -291,7 +292,11 @@ fn run(
         let socket = state.socket_name.clone();
         let seat = state.backend.seat_source();
         let locked = state.lock.locked();
-        restart::run(socket, locked, move || {
+        let kept = restart::Sockets {
+            display: state.listening.take().and_then(listening::Listening::keep),
+            ipc: state.ipc.take().and_then(IpcServer::keep),
+        };
+        restart::run(socket, locked, kept, move || {
             drop(state);
             // Sources that hold the loop's handle keep it alive: the seat is let go by hand.
             if let Some(token) = seat {
@@ -328,7 +333,7 @@ fn start_shell(
     }
 
     let ipc = IpcServer::start(&handle, &state.socket_name.to_string_lossy())?;
-    tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");
+    tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), passed = ipc.passed(), "listening");
     state.ipc = Some(ipc);
     if (args.drm || args.notifications) && !args.greeter {
         state.notes.bus.serve = true;
