@@ -44,6 +44,15 @@ pub struct Launched {
     /// Per program with tiles still to start, the timer that starts them once its windows stop
     /// coming.
     reopening: std::collections::HashMap<String, smithay::reexports::calloop::RegistrationToken>,
+    /// After a restart, until the clients that waited for it are let in: whose windows are
+    /// started again and whose come back by themselves is not known before.
+    returning: Option<Returning>,
+}
+
+/// The windows the image before a restart had, and the processes connected to this one so far.
+struct Returning {
+    windows: Vec<crate::restart::CarriedWindow>,
+    connected: std::collections::HashSet<u32>,
 }
 
 /// A command with no card, waited for from home.
@@ -74,6 +83,8 @@ enum Start {
     Process(u32),
     /// To start once a window of its program has come.
     Later(String),
+    /// To start unless the process that had its window before the restart connected again.
+    Held(String),
     /// It did not start; the tile waits out its wait for a window all the same.
     Failed,
 }
@@ -92,7 +103,7 @@ impl Start {
             Start::Later(command) if subline_layout::session::program(command) == program => {
                 Some(command)
             }
-            Start::Later(_) | Start::Process(_) | Start::Failed => None,
+            Start::Later(_) | Start::Held(_) | Start::Process(_) | Start::Failed => None,
         }
     }
 }
@@ -460,27 +471,23 @@ impl Subline {
     /// Tiles laid out already for `awaited` windows (`Tile::Coming(id)`) wait `wait` for them.
     /// The apps get no activation token: with one, a window would ask to come forward and be
     /// gone to. Each command starts now, or, after the first of its program, once a window of
-    /// that program has come.
+    /// that program has come. Right after a restart they are held until the clients that
+    /// waited for it are let in (`comings_returned`).
     pub fn comings_keep(&mut self, awaited: Vec<(u64, Awaited)>, wait: Duration) {
         if awaited.is_empty() {
             return;
         }
         self.session_returning(wait);
-        let commands: Vec<&str> = awaited.iter().map(|(_, a)| a.command.as_str()).collect();
-        let first = subline_layout::session::first_starts(&commands);
         let now = Instant::now();
-        for ((id, awaited), first) in awaited.into_iter().zip(first) {
+        let mut held = Vec::new();
+        for (id, awaited) in awaited {
             let card = self.app_card(&awaited.app_id);
-            let command = awaited.command.clone();
+            held.push((id, awaited.command.clone()));
             self.launched.comings.push(Coming {
                 id,
                 started: now,
                 wait,
-                start: if first {
-                    Start::Failed
-                } else {
-                    Start::Later(command.clone())
-                },
+                start: Start::Held(awaited.command.clone()),
                 token: None,
                 awaited: Some(awaited),
                 card,
@@ -488,11 +495,100 @@ impl Subline {
                 buffer: None,
                 grow: None,
             });
-            if first {
-                self.coming_start(id, &command);
-            }
+        }
+        if self.launched.returning.is_none() {
+            self.comings_start(held);
         }
         self.coming_timer(wait);
+    }
+
+    /// The tiles `held`, each with its command: the first of each program starts now, the
+    /// others once a window of their program has come.
+    fn comings_start(&mut self, held: Vec<(u64, String)>) {
+        let commands: Vec<&str> = held.iter().map(|(_, c)| c.as_str()).collect();
+        let first = subline_layout::session::first_starts(&commands);
+        for ((id, command), first) in held.into_iter().zip(first) {
+            if first {
+                self.coming_start(id, &command);
+            } else if let Some(coming) = self.launched.comings.iter_mut().find(|c| c.id == id) {
+                coming.start = Start::Later(command);
+            }
+        }
+    }
+
+    /// The windows the image before a restart had: until `comings_returned`, the tiles kept
+    /// for windows to come are held, and the processes that connect are noted.
+    pub fn comings_carried(&mut self, windows: Vec<crate::restart::CarriedWindow>) {
+        if crate::restart::restarted().is_none() {
+            return;
+        }
+        self.launched.returning = Some(Returning {
+            windows,
+            connected: std::collections::HashSet::new(),
+        });
+        self.loop_handle
+            .insert_idle(|state| state.comings_returned());
+    }
+
+    /// A client connected, as process `pid`.
+    pub fn coming_connected(&mut self, pid: u32) {
+        if let Some(returning) = &mut self.launched.returning {
+            returning.connected.insert(pid);
+        }
+    }
+
+    /// The clients that waited for the restart are let in. A process that had windows and is
+    /// among them connected again by itself and brings its windows back: the tiles of its app,
+    /// as many as it had windows, wait for it and start nothing. The other tiles start.
+    fn comings_returned(&mut self) {
+        let Some(returning) = self.launched.returning.take() else {
+            return;
+        };
+        let back = returning
+            .windows
+            .into_iter()
+            .filter(|w| returning.connected.contains(&w.pid));
+        for window in back {
+            // The tile saved with the title the window had: a process that did not come back
+            // may have had windows of the same app.
+            let tile = self
+                .launched
+                .comings
+                .iter_mut()
+                .filter(|c| !c.filled() && matches!(c.start, Start::Held(_)))
+                .filter(|c| {
+                    c.awaited
+                        .as_ref()
+                        .is_some_and(|a| a.app_id == window.app_id)
+                })
+                .rev()
+                .max_by_key(|c| {
+                    let saved = c.awaited.as_ref().and_then(|a| a.title.as_deref());
+                    saved
+                        .zip(window.title.as_deref())
+                        .map_or(0, |(saved, had)| {
+                            subline_layout::session::likeness(had, saved)
+                        })
+                });
+            if let Some(coming) = tile {
+                tracing::info!(
+                    app_id = window.app_id,
+                    pid = window.pid,
+                    "restore: its process came back"
+                );
+                coming.start = Start::Process(window.pid);
+            }
+        }
+        let held = self
+            .launched
+            .comings
+            .iter()
+            .filter_map(|c| match &c.start {
+                Start::Held(command) => Some((c.id, command.clone())),
+                Start::Later(_) | Start::Process(_) | Start::Failed => None,
+            })
+            .collect();
+        self.comings_start(held);
     }
 
     /// The card of app `app_id`: its icon and name where it is one of the apps.
@@ -858,7 +954,7 @@ impl Subline {
             .iter()
             .filter(|c| {
                 !c.filled()
-                    && !matches!(c.start, Start::Later(_))
+                    && !matches!(c.start, Start::Later(_) | Start::Held(_))
                     && now.duration_since(c.started) > c.wait
             })
             .map(|c| c.id)

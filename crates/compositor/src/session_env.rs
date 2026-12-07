@@ -45,6 +45,7 @@ pub unsafe fn export() -> Option<String> {
     let x11 = crate::xwayland::display();
     unsafe {
         std::env::set_var("XDG_CURRENT_DESKTOP", "subline");
+        std::env::set_var(RECONNECT, "1");
         if let Some(x) = &x11 {
             std::env::set_var("DISPLAY", x);
         }
@@ -58,6 +59,7 @@ pub fn start(manager: Manager, socket: &OsStr, x11: Option<&str>) {
         format!("WAYLAND_DISPLAY={}", socket.to_string_lossy()),
         "XDG_CURRENT_DESKTOP=subline".into(),
         "XDG_SESSION_DESKTOP=subline".into(),
+        format!("{RECONNECT}=1"),
     ];
     if let Some(x) = x11.filter(|x| crate::xwayland::start(x)) {
         env.push(format!("DISPLAY={x}"));
@@ -128,6 +130,9 @@ pub fn start(manager: Manager, socket: &OsStr, x11: Option<&str>) {
 }
 
 const TARGET: &str = "subline-session.target";
+/// Qt apps connect again when the compositor restarts instead of ending: the display's socket
+/// stays, and the restore waits for the windows of a process that came back.
+const RECONNECT: &str = "QT_WAYLAND_RECONNECT";
 
 /// A restart waits this long for the session's services to stop, the last frame still shown.
 const RESTART_STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(5);

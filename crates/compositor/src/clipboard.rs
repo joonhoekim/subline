@@ -85,6 +85,24 @@ pub struct Clipboard {
     shown: Option<(String, Vec<usize>)>,
 }
 
+/// The history as a restart carries it to the image after it.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Carried {
+    /// Newest first.
+    entries: Vec<CarriedEntry>,
+    /// The newest entry is what the clipboard holds.
+    on: bool,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct CarriedEntry {
+    text: String,
+    app: Option<String>,
+    /// Seconds since it was copied.
+    age: f64,
+}
+
 /// What the panel shows of the history.
 #[derive(Debug, Clone, Default)]
 pub struct ClipFacts {
@@ -292,6 +310,57 @@ impl Subline {
         self.clipboard_set(text);
         self.clipboard_close();
         Ok(())
+    }
+
+    /// The history for the image after a restart, and whether its newest entry is on the
+    /// clipboard to be put back: the shell's own, or an app's where `clipboard.keep` puts back
+    /// what an app that goes held.
+    pub fn clipboard_carry(&self) -> Carried {
+        let now = Instant::now();
+        let top = self.clipboard.entries.first().map(|e| e.text.as_str());
+        let own = match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
+            Some(crate::field::ShellSelection::Text(text)) => Some(text.as_str()) == top,
+            Some(crate::field::ShellSelection::Png(_) | crate::field::ShellSelection::Files(_))
+            | None => false,
+        };
+        Carried {
+            entries: self
+                .clipboard
+                .entries
+                .iter()
+                .map(|e| CarriedEntry {
+                    text: e.text.clone(),
+                    app: e.app.clone(),
+                    age: now.saturating_duration_since(e.at).as_secs_f64(),
+                })
+                .collect(),
+            on: top.is_some()
+                && (own || self.clipboard.held && self.settings.flag("clipboard.keep")),
+        }
+    }
+
+    /// The history the image before a restart had; its newest entry back on the clipboard if
+    /// it was there: every app that held anything went with the restart.
+    pub fn clipboard_carried(&mut self, carried: Carried) {
+        let now = Instant::now();
+        self.clipboard.entries = carried
+            .entries
+            .into_iter()
+            .take(self.clipboard_cap())
+            .map(|e| {
+                let at = Duration::try_from_secs_f64(e.age)
+                    .ok()
+                    .and_then(|age| now.checked_sub(age))
+                    .unwrap_or(now);
+                Entry::new(e.text, e.app, at)
+            })
+            .collect();
+        self.clipboard.changed();
+        if carried.on
+            && let Some(entry) = self.clipboard.entries.first()
+        {
+            self.clipboard_set(entry.text.clone());
+        }
     }
 
     pub fn clipboard_clear(&mut self) {

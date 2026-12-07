@@ -325,11 +325,18 @@ impl Subline {
                     loop {
                         match listener.accept() {
                             Ok((stream, _)) => {
-                                if let Err(err) = state.display_handle.insert_client(
+                                match state.display_handle.insert_client(
                                     stream,
                                     Arc::new(crate::protocols::ClientState::default()),
                                 ) {
-                                    tracing::warn!(%err, "a client not taken");
+                                    Ok(client) => {
+                                        if let Ok(of) =
+                                            client.get_credentials(&state.display_handle)
+                                        {
+                                            state.coming_connected(of.pid as u32);
+                                        }
+                                    }
+                                    Err(err) => tracing::warn!(%err, "a client not taken"),
                                 }
                             }
                             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => break,

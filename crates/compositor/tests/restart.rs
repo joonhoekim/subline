@@ -78,16 +78,21 @@ impl Instance {
         }
     }
 
+    /// Its sockets, once both are there: a start among others under load may take long.
     fn sockets(&mut self) -> (PathBuf, PathBuf) {
-        let dir = self.dir.clone();
-        wait_for("sockets", || {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
             assert!(
                 self.child.try_wait().unwrap().is_none(),
                 "subline exited:\n{}",
                 self.log()
             );
-            common::sockets(&dir)
-        })
+            if let Some(sockets) = common::sockets(&self.dir) {
+                return sockets;
+            }
+            assert!(Instant::now() < deadline, "no sockets:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn log(&self) -> String {
@@ -402,6 +407,100 @@ fn a_restart_passes_its_sockets_on_listening() {
     wait_for("a window through the held file after two restarts", || {
         (again.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
     });
+}
+
+#[test]
+fn a_process_that_connects_again_brings_its_window_back_and_is_not_started() {
+    let dir = PathBuf::from(format!("/tmp/sl-restart-back-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
+    let started = dir.join("started");
+    fs::write(
+        dir.join("applications/test.a.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=T\nExec=touch {}\n",
+            started.display()
+        ),
+    )
+    .unwrap();
+    let mut sl = Instance::start(&dir);
+    let wayland = sl.wayland.clone();
+    let before = TestWindow::open(&wayland, "test.a", 0xff303030);
+    wait_for("test.a", || (sl.apps().concat().len() == 1).then_some(()));
+
+    assert_eq!(
+        sl.try_send(&Request::Restart),
+        Some(Response::Handled),
+        "answered before it goes"
+    );
+    // This process had the window and connects again before the new image lets anyone in, as
+    // an app that reconnects does: its window is waited for, and its command is not run.
+    let again = TestWindow::open(&wayland, "test.a", 0xff303030);
+    wait_for("the window back in its tile", || {
+        sl.child.try_wait().unwrap().is_none().then_some(())?;
+        let state = sl.try_send(&Request::State)?;
+        let Response::State(state) = state else {
+            return None;
+        };
+        let tiles: Vec<_> = state.cells.iter().flat_map(|c| &c.tiles).collect();
+        (tiles.len() == 1 && !tiles[0].coming).then_some(())
+    });
+    wait_for("drawn again", || {
+        (again.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
+    let log = sl.log();
+    assert!(log.contains("restore: its process came back"), "{log}");
+    assert!(!started.exists(), "the app was started again:\n{log}");
+    drop(before);
+}
+
+#[test]
+fn the_clipboard_and_its_history_go_through_a_restart() {
+    let on_path = |tool: &str| {
+        std::env::var_os("PATH")
+            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(tool).is_file()))
+    };
+    if !on_path("wl-copy") || !on_path("wl-paste") {
+        common::skipped("no wl-copy and wl-paste");
+        return;
+    }
+    let dir = PathBuf::from(format!("/tmp/sl-restart-clip-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
+    let mut sl = Instance::start(&dir);
+    let texts = |sl: &Instance| match sl.try_send(&Request::ClipboardList) {
+        Some(Response::Clipboard(entries)) => {
+            Some(entries.into_iter().map(|e| e.text).collect::<Vec<_>>())
+        }
+        _ => None,
+    };
+    let copy = |text: &str| {
+        let status = Command::new("wl-copy")
+            .arg(text)
+            .env("WAYLAND_DISPLAY", &sl.wayland)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    copy("older");
+    wait_for("older", || (texts(&sl)? == ["older"]).then_some(()));
+    copy("newer");
+    wait_for("newer", || {
+        (texts(&sl)? == ["newer", "older"]).then_some(())
+    });
+
+    sl.restart();
+    assert_eq!(texts(&sl).unwrap(), ["newer", "older"]);
+    // wl-copy, which held it, went with the restart: the shell holds it now.
+    let pasted = Command::new("wl-paste")
+        .arg("--no-newline")
+        .env("WAYLAND_DISPLAY", &sl.wayland)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&pasted.stdout), "newer");
 }
 
 #[test]

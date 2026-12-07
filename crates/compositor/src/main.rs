@@ -294,7 +294,8 @@ fn run(
             display: state.listening.take().and_then(listening::Listening::keep),
             ipc: state.ipc.take().and_then(IpcServer::keep),
         };
-        restart::run(socket, locked, kept, move || {
+        let carried = state.carried();
+        restart::run(socket, locked, kept, &carried, move || {
             drop(state);
             // Sources that hold the loop's handle keep it alive: the seat is let go by hand.
             if let Some(token) = seat {
@@ -370,8 +371,13 @@ fn start_shell(
         session_env::start(manager, &state.socket_name, x11);
     }
 
+    let carried = restart::carried();
+    if !args.greeter {
+        state.clipboard_carried(carried.clipboard);
+    }
     if (args.drm || args.session) && !args.greeter {
         let restore = state.settings.flag("session.restore");
+        state.comings_carried(carried.windows);
         state.session_start(restore);
     }
     if !args.greeter {

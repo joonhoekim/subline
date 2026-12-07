@@ -16,6 +16,8 @@ subline 세션은 `XDG_CURRENT_DESKTOP=subline`이다. `--drm` 세션에서 바�
 
 프로세스 안의 `XDG_CURRENT_DESKTOP`·`DISPLAY`와 xwayland-satellite는 세 경우가 같다.
 
+`--drm` 세션은 `QT_WAYLAND_RECONNECT=1`도 내보낸다. Qt 앱은 컴포지터와의 연결이 끊기면 끝나는 대신 같은 소켓에 다시 연결한다. [제자리 다시 시작](../testing.md#제자리-다시-시작)이 소켓을 듣는 채로 넘기므로 그 앱은 살아남아 창을 다시 내고, [배치 복원](grid.md)은 그 앱을 다시 실행하지 않는다.
+
 ### 디스플레이에 딸린 서비스
 
 디스플레이가 있어야 도는 사용자 서비스는 `graphical-session.target`에 건다(`PartOf=`). subline은 그 타깃을 로그아웃할 때 멈추고, [제자리 다시 시작](../testing.md#제자리-다시-시작) 때는 멈췄다가 새 이미지에서 다시 시작한다.

@@ -259,10 +259,10 @@ NixOS에서는 `install.sh --flake <dir>`이 전환한 뒤 세션을 그 시스�
 1. 요청에 먼저 답하고 루프를 멈춘다. 배치(`session.json`)를 바로 쓴다.
 2. `subline-session.target`을 멈추고 5초까지 기다린다. `graphical-session.target`에 딸린 서비스가 디스플레이가 있는 동안 끝난다. 새 이미지가 타깃을 다시 시작한다.
 3. 도우미(xwayland-satellite)를 SIGTERM으로 끝내고 1초까지 기다린다. exec는 죽음이 아니라서 그대로 두면 둘이 된다.
-4. Wayland 소켓과 IPC 소켓은 듣는 채로 떼어 둔다. 나머지 상태는 로그아웃처럼 버린다: DRM을 시작 전으로 되돌리고(콘솔이 잠깐 보일 수 있다) 시트를 닫는다(logind 백엔드는 `ReleaseControl`을 기다려 받는다).
-5. 물려받은 것과 두 소켓 밖의 디스크립터를 close-on-exec로 하고, 처음의 명령줄과 환경에 `SUBLINE_RESTARTED=<Wayland 이름>`과 `SUBLINE_RESTARTED_SOCKETS`(두 소켓의 디스크립터와 파일)를 더해 `/proc/self/exe`가 가리키던 경로를 exec한다. 설치가 파일을 바꿨으면 새 파일이다. 버리기가 5초를 넘으면 다른 스레드가 그냥 exec한다.
+4. Wayland 소켓과 IPC 소켓은 듣는 채로 떼어 두고, 넘길 상태(클립보드 기록, 창마다 그 클라이언트의 프로세스)를 파일 이름이 없는 메모리(memfd)에 적는다. 나머지 상태는 로그아웃처럼 버린다: DRM을 시작 전으로 되돌리고(콘솔이 잠깐 보일 수 있다) 시트를 닫는다(logind 백엔드는 `ReleaseControl`을 기다려 받는다).
+5. 물려받은 것과 두 소켓 밖의 디스크립터를 close-on-exec로 하고, 처음의 명령줄과 환경에 `SUBLINE_RESTARTED=<Wayland 이름>`과 `SUBLINE_RESTARTED_SOCKETS`(두 소켓의 디스크립터와 파일), `SUBLINE_RESTARTED_CARRIED`(그 메모리의 디스크립터)를 더해 `/proc/self/exe`가 가리키던 경로를 exec한다. 설치가 파일을 바꿨으면 새 파일이다. 버리기가 5초를 넘으면 다른 스레드가 그냥 exec한다.
 6. 새 이미지는 넘겨받은 두 소켓에서 그대로 듣는다. 시트 열기를 10초까지 다시 해 보고, 활성 세션인데 15초 안에 pageflip이 없으면 끝나 검은 화면 대신 로그인 화면이 뜬다.
-7. 연결되어 있던 클라이언트는 끊긴다. 배치 복원이 앱을 다시 띄우고, 새 로그인이 아니므로 `grid.start`와 상관없이 보이던 격자·칸·포커스로 돌아온다.
+7. 연결되어 있던 클라이언트는 끊긴다. 배치 복원이 앱을 다시 띄우고(스스로 다시 연결한 프로세스의 앱은 빼고), 새 로그인이 아니므로 `grid.start`와 상관없이 보이던 격자·칸·포커스로 돌아온다.
 
 소켓을 넘기는 이유는 둘이다.
 
