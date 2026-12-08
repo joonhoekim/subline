@@ -6,7 +6,10 @@ use subline_config::Label;
 use subline_i18n::tr;
 use subline_ipc::{Action, ActionGroup, SettingsEntry};
 
-use crate::state::Subline;
+use crate::{
+    state::Subline,
+    typed::{Layouts, keys_in},
+};
 
 const WINDOWS: usize = 5;
 const SETTINGS: usize = 4;
@@ -71,13 +74,34 @@ pub struct FoundSources {
     terminal: Option<bool>,
 }
 
-/// A query's words, lowercased: every one has to be found.
-fn words(query: &str) -> Vec<String> {
-    query.split_whitespace().map(str::to_lowercase).collect()
+/// A word of a query, lowercased, and the keys that type it.
+struct Word {
+    text: String,
+    keys: String,
 }
 
-fn has_words(words: &[String], text: &str) -> bool {
-    !words.is_empty() && words.iter().all(|w| text.contains(w.as_str()))
+/// A query's words: every one has to be found.
+fn words(query: &str, layouts: &Layouts) -> Vec<Word> {
+    query
+        .split_whitespace()
+        .map(|word| Word {
+            text: word.to_lowercase(),
+            keys: layouts.keys(word),
+        })
+        .collect()
+}
+
+/// Every word is in `text` (lowercased), as it is or as the keys that type it.
+fn has_words(words: &[Word], text: &str, layouts: &Layouts) -> bool {
+    let mut text_keys = None;
+    !words.is_empty()
+        && words.iter().all(|word| {
+            text.contains(word.text.as_str())
+                || keys_in(
+                    &word.keys,
+                    text_keys.get_or_insert_with(|| layouts.keys(text)),
+                )
+        })
 }
 
 impl Subline {
@@ -105,7 +129,7 @@ impl Subline {
                 icon: Some("accessories-calculator-symbolic".to_owned()),
             });
         }
-        let words = words(query);
+        let words = words(query, &self.home.layouts);
         found.extend(self.found_windows(&words));
         self.settings_index_load();
         let settings_icon = self
@@ -117,7 +141,7 @@ impl Subline {
             self.found_sources
                 .settings
                 .iter()
-                .filter(|e| has_words(&words, &e.words))
+                .filter(|e| has_words(&words, &e.words, &self.home.layouts))
                 .take(SETTINGS)
                 .map(|e| Found {
                     kind: FoundKind::Setting {
@@ -137,8 +161,10 @@ impl Subline {
     /// One's own commands and the shell's actions with every word of `rest`, all of them for
     /// none; then `rest` itself to run.
     fn palette(&mut self, rest: &str) -> Vec<Found> {
-        let words = words(rest);
-        let keeps = |text: String| words.is_empty() || has_words(&words, &text.to_lowercase());
+        let words = words(rest, &self.home.layouts);
+        let keeps = |text: String| {
+            words.is_empty() || has_words(&words, &text.to_lowercase(), &self.home.layouts)
+        };
         let mut found: Vec<Found> = self
             .settings
             .commands
@@ -225,7 +251,7 @@ impl Subline {
     }
 
     /// Open windows whose title or app has every word, the most recently used first.
-    fn found_windows(&mut self, words: &[String]) -> Vec<Found> {
+    fn found_windows(&mut self, words: &[Word]) -> Vec<Found> {
         let all: Vec<Window> = self
             .grids
             .windows()
@@ -248,7 +274,8 @@ impl Subline {
                 )
             });
             let title = info.title.unwrap_or_default();
-            if !has_words(words, &format!("{title}\n{name}\n{app_id}").to_lowercase()) {
+            let text = format!("{title}\n{name}\n{app_id}").to_lowercase();
+            if !has_words(words, &text, &self.home.layouts) {
                 continue;
             }
             let title = if title.is_empty() {
@@ -367,9 +394,24 @@ mod tests {
 
     #[test]
     fn every_word_is_needed() {
-        let w = words("Wi FI");
-        assert!(has_words(&w, "wi-fi\nwifi"));
-        assert!(!has_words(&w, "wireless"));
-        assert!(!has_words(&[], "anything"), "no words find nothing");
+        let layouts = Layouts::default();
+        let w = words("Wi FI", &layouts);
+        assert!(has_words(&w, "wi-fi\nwifi", &layouts));
+        assert!(!has_words(&w, "wireless", &layouts));
+        assert!(
+            !has_words(&[], "anything", &layouts),
+            "no words find nothing"
+        );
+    }
+
+    #[test]
+    fn a_word_typed_with_the_other_layout_on_is_found() {
+        let layouts = Layouts::default();
+        let has = |query: &str, text: &str| has_words(&words(query, &layouts), text, &layouts);
+        assert!(has("ㅠㄱㅁㅍㄷ", "brave browser"));
+        assert!(has("alffldmltjwo", "밀리의서재"));
+        assert!(has("ghk", "화면 밝기"), "part of a syllable");
+        assert!(!has("a", "밀리"), "one key is too little");
+        assert!(!has("ㅠㄱㅁㅍㄷ", "firefox"));
     }
 }

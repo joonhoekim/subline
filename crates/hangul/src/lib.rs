@@ -162,6 +162,67 @@ fn compat(c: u32) -> char {
     char::from_u32(code).unwrap()
 }
 
+/// The keys of the 2-bul layout that type `text`: a syllable or a lone jamo becomes its keys
+/// (shifted ones as capitals), anything else stays. "밀리" is "alfl", and "ㅠㄱㅁㅍㄷ" is what
+/// "brave" becomes when typed with Hangul on.
+pub fn keys(text: &str) -> String {
+    let mut keys = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c as u32 {
+            syllable @ 0xac00..=0xd7a3 => {
+                let s = syllable - 0xac00;
+                jamo_keys(0x1100 + s / 588, &mut keys);
+                jamo_keys(0x1161 + s % 588 / 28, &mut keys);
+                if s % 28 > 0 {
+                    jamo_keys(0x11a7 + s % 28, &mut keys);
+                }
+            }
+            vowel @ 0x314f..=0x3163 => jamo_keys(0x1161 + (vowel - 0x314f), &mut keys),
+            0x3131..=0x314e => {
+                let jamo = (0x1100..=0x1112)
+                    .chain(0x11a8..=0x11c2)
+                    .find(|&j| compat(j) == c);
+                match jamo {
+                    Some(jamo) => jamo_keys(jamo, &mut keys),
+                    None => keys.push(c),
+                }
+            }
+            _ => keys.push(c),
+        }
+    }
+    keys
+}
+
+/// The keys of one conjoining jamo: its own, or those of the two it is combined from.
+fn jamo_keys(jamo: u32, keys: &mut String) {
+    let typed = if is_jong(jamo) {
+        jong_to_cho(jamo)
+    } else {
+        jamo
+    };
+    if let Some(key) = ('a'..='z')
+        .chain('A'..='Z')
+        .find(|&key| keymap(key) == Some(typed))
+    {
+        keys.push(key);
+        return;
+    }
+    let parts = if is_jong(jamo) {
+        0x11a8..=0x11c2
+    } else {
+        0x1161..=0x1175
+    };
+    for first in parts.clone() {
+        for second in parts.clone() {
+            if combine(first, second) == jamo {
+                jamo_keys(first, keys);
+                jamo_keys(second, keys);
+                return;
+            }
+        }
+    }
+}
+
 impl Automaton {
     pub fn new() -> Self {
         Self::default()
@@ -333,6 +394,28 @@ impl Automaton {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_becomes_the_keys_that_type_it() {
+        assert_eq!(keys("ㅠㄱㅁㅍㄷ"), "brave");
+        assert_eq!(keys("밀리의서재"), "alffldmltjwo");
+        assert_eq!(keys("초개ㅡㄷ"), "chrome");
+        assert_eq!(keys("꿀 값 뷁 ㅄ ㅒ"), "Rnf rkqt qnpfr qt O");
+        assert_eq!(keys("Brave 1.2"), "Brave 1.2");
+    }
+
+    #[test]
+    fn the_keys_of_every_syllable_type_it_again() {
+        for syllable in (0xac00..=0xd7a3).filter_map(char::from_u32) {
+            let mut a = Automaton::new();
+            let mut typed = String::new();
+            for key in keys(&syllable.to_string()).chars() {
+                typed.push_str(&a.key(key).commit);
+            }
+            typed.push_str(&a.flush());
+            assert_eq!(typed, syllable.to_string());
+        }
+    }
 
     fn typed(keys: &str) -> (String, String) {
         let mut a = Automaton::new();

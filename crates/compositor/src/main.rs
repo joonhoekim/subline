@@ -100,6 +100,7 @@ mod touch;
 mod tour;
 mod transform;
 mod turn;
+mod typed;
 mod udev;
 mod user_shader;
 mod wallpaper;

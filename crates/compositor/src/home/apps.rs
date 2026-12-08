@@ -140,14 +140,16 @@ impl Home {
     }
 
     /// The apps matching `query` (every one when it is empty): names that start with it first,
-    /// then names with it inside, then generic names and keywords, each by name.
+    /// then names with it inside, then generic names and keywords, then names the query's keys
+    /// type with the other layout on, each by name.
     pub(super) fn shown(&mut self, query: &str) -> Vec<usize> {
         let query = query.trim().to_lowercase();
+        let keys = self.layouts.keys(&query);
         self.apps();
         if query.starts_with('>') {
             return Vec::new();
         }
-        let hidden = &self.hidden;
+        let (hidden, layouts) = (&self.hidden, &self.layouts);
         let mut found: Vec<(u8, usize)> = self
             .apps
             .as_deref()
@@ -164,6 +166,8 @@ impl Home {
                         1
                     } else if a.terms.contains(&query) {
                         2
+                    } else if crate::typed::keys_in(&keys, &layouts.keys(name)) {
+                        3
                     } else {
                         return None;
                     };
@@ -449,5 +453,32 @@ mod tests {
             Some(0),
             "still found for its windows"
         );
+    }
+
+    #[test]
+    fn a_name_typed_with_the_other_layout_on_is_found_last() {
+        let entry = |name: &str| {
+            Entry::parse(&format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nExec=n\n"
+            ))
+        };
+        let names = ["Brave", "밀리의서재", "Alfred", "Files"];
+        let mut home = Home {
+            apps: Some(
+                names
+                    .iter()
+                    .map(|name| app(name, &entry(name), "en_US").unwrap())
+                    .collect(),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(home.shown("ㅠㄱㅁㅍㄷ"), [0], "brave with Hangul on");
+        assert_eq!(
+            home.shown("alffldmltjwo"),
+            [1],
+            "밀리의서재 with Hangul off"
+        );
+        assert_eq!(home.shown("alf"), [2, 1], "a name as it is comes first");
+        assert_eq!(home.shown("f"), [3, 2], "one key is too little");
     }
 }
