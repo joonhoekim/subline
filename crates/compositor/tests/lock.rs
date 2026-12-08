@@ -178,6 +178,46 @@ fn the_power_menu_in_the_corner_sleeps_and_powers_off_when_held() {
 }
 
 #[test]
+fn the_rotation_lock_is_set_from_the_lock_screen() {
+    let c = start(&[], None);
+    assert_eq!(c.state().lock_rotation, None, "not before it is locked");
+    locked(&c);
+    let button = |c: &Compositor| {
+        let r = wait_for("the rotation lock's button", || c.state().lock_rotation);
+        c.at_px((
+            r[0] as f64 + r[2] as f64 / 2.0,
+            r[1] as f64 + r[3] as f64 / 2.0,
+        ))
+    };
+    let power = c.state().lock_power.unwrap()[0].rect;
+    let beside = c.state().lock_rotation.unwrap();
+    assert!(
+        beside[0] + beside[2] < power[0] && beside[1] == power[1],
+        "left of the power button: {beside:?} {power:?}"
+    );
+    assert!(!c.state().rotation_lock, "unlocked until set");
+    c.tap(button(&c));
+    wait_for("rotation locked by a tap", || {
+        c.state().rotation_lock.then_some(())
+    });
+    assert_eq!(
+        unlock(&c.state()),
+        "locked",
+        "the button's finger is not the unlock panel's"
+    );
+    c.tap(button(&c));
+    wait_for("and unlocked by the next", || {
+        (!c.state().rotation_lock).then_some(())
+    });
+    assert!(c.state().locked);
+
+    // Without the power menu it takes the menu's button's place.
+    let c = start(&[], Some("version = 1\n[lock]\npower_menu = false\n"));
+    locked(&c);
+    assert_eq!(wait_for("the button", || c.state().lock_rotation), power);
+}
+
+#[test]
 fn a_physical_keyboard_types_without_the_on_screen_one() {
     let c = start(&["--physical-keyboard"], None);
     locked(&c);

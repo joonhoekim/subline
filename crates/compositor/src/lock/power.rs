@@ -1,5 +1,7 @@
-//! The own lock's power menu: a button in the corner, and under it sleep, restart and power
-//! off, each held to do it. A locked tablet is put to sleep or turned off without its password.
+//! The own lock's corner. The power menu: a button, and under it sleep, restart and power off,
+//! each held to do it; a locked tablet is put to sleep or turned off without its password.
+//! Beside it the rotation lock, the session's own: a tablet picked up locked is turned, or kept
+//! from turning, before it is unlocked.
 
 use std::time::Instant;
 
@@ -45,6 +47,8 @@ pub struct PowerMenu {
     open: bool,
     /// The finger on it: nothing else of the lock follows that finger.
     finger: Option<Finger>,
+    /// The finger on the rotation lock's button.
+    turn: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -110,6 +114,87 @@ fn layout(view: Rectangle<i32, Logical>) -> Layout {
         (w, 2 * pad + ACTS.len() as i32 * (row_h + pad) - pad).into(),
     );
     Layout { button, card, rows }
+}
+
+/// The rotation lock's button: left of the power menu's, or in its place when that is off.
+fn turn_button(view: Rectangle<i32, Logical>, beside_power: bool) -> Rectangle<i32, Logical> {
+    let power = layout(view).button;
+    let gap = px(2.0 * unit(view)).max(8);
+    let x = power.loc.x - i32::from(beside_power) * (power.size.w + gap);
+    Rectangle::new((x, power.loc.y).into(), power.size)
+}
+
+/// The rotation lock's button: a screen with a padlock when locked, with the arrows of its
+/// turning when not.
+pub fn turn_items(rect: Rectangle<i32, Logical>, locked: bool, alpha: f32) -> Items {
+    let s = rect.size.w as f64;
+    let at = |x: f64, y: f64| format!("{:.2} {:.2}", x * s, y * s);
+    let mut glyph = format!(
+        r#"<rect x="{x:.2}" y="{y:.2}" width="{w:.2}" height="{h:.2}" rx="{r:.2}"/>"#,
+        x = 0.37 * s,
+        y = 0.3 * s,
+        w = 0.26 * s,
+        h = 0.4 * s,
+        r = 0.045 * s,
+    );
+    if locked {
+        glyph += &format!(
+            r#"<path d="M{a}V{top:.2}A{r:.2} {r:.2} 0 0 1 {b}V{base:.2}"/><path d="M{c}H{right:.2}V{bottom:.2}H{left:.2}Z" fill="rgb(235,235,235)"/>"#,
+            a = at(0.46, 0.5),
+            top = 0.46 * s,
+            r = 0.04 * s,
+            b = at(0.54, 0.46),
+            base = 0.5 * s,
+            c = at(0.43, 0.5),
+            right = 0.57 * s,
+            bottom = 0.6 * s,
+            left = 0.43 * s,
+        );
+    } else {
+        // An arc on each side of the screen, each ending in an arrowhead, clockwise.
+        for from in [195.0_f64, 15.0] {
+            let on = |degrees: f64| {
+                let a = degrees.to_radians();
+                (0.5 + 0.31 * a.cos(), 0.5 + 0.31 * a.sin())
+            };
+            let (start, end) = (on(from), on(from + 60.0));
+            let along = (from + 60.0 + 90.0).to_radians();
+            let barb = |turn: f64| {
+                let a = along + std::f64::consts::PI + turn.to_radians();
+                at(end.0 + 0.09 * a.cos(), end.1 + 0.09 * a.sin())
+            };
+            glyph += &format!(
+                r#"<path d="M{start}A{r:.2} {r:.2} 0 0 1 {end}M{a}L{end}L{b}"/>"#,
+                start = at(start.0, start.1),
+                r = 0.31 * s,
+                end = at(end.0, end.1),
+                a = barb(35.0),
+                b = barb(-35.0),
+            );
+        }
+    }
+    let glyph = format!(
+        r#"<g fill="none" stroke="rgb(235,235,235)" stroke-width="{w:.2}" stroke-linecap="round" stroke-linejoin="round">{glyph}</g>"#,
+        w = s * 0.06,
+    );
+    vec![
+        (
+            Item::Picture {
+                rect,
+                svg: svg(rect.size, &glyph),
+                detail: 1.0,
+            },
+            alpha,
+        ),
+        (
+            Item::Round {
+                rect,
+                radius: rect.size.w / 2,
+                color: if locked { ACCENT } else { FIELD },
+            },
+            alpha * 0.85,
+        ),
+    ]
 }
 
 /// The button and, open, the menu, in front of what the style drew.
@@ -213,8 +298,51 @@ impl Subline {
         self.settings.flag("lock.power_menu") && self.lock.own()
     }
 
-    /// The menu's and its button's fingers; whether the event was theirs.
-    pub(super) fn lock_power_touch(&mut self, here: &Here, event: TouchEvent) -> bool {
+    /// Where the rotation lock's button is on `view`: on the own lock of a device whose panel
+    /// turns.
+    pub(super) fn lock_turn_button(
+        &self,
+        view: Rectangle<i32, Logical>,
+    ) -> Option<Rectangle<i32, Logical>> {
+        (self.lock.own() && self.displays.list.iter().any(|d| d.builtin))
+            .then(|| turn_button(view, self.lock_power_menu_on()))
+    }
+
+    /// The rotation lock's button is pressed as it is touched; whether the event was its finger's.
+    fn lock_turn_touch(&mut self, here: &Here, event: TouchEvent) -> bool {
+        let held = self.lock.power.turn;
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                let on = self
+                    .lock_turn_button(here.viewport)
+                    .is_some_and(|button| button.to_f64().contains(here.at(x, y)));
+                if !on || held.is_some() {
+                    return false;
+                }
+                self.lock.power.turn = Some(slot);
+                self.toggle_rotation_lock();
+                self.cue(crate::feedback::Cue::Tick);
+                tracing::info!(lock = self.rotation.lock, "the lock's rotation lock");
+            }
+            TouchEvent::Motion { slot, .. } if held == Some(slot) => return true,
+            TouchEvent::Up { slot } if held == Some(slot) => self.lock.power.turn = None,
+            TouchEvent::Cancel => {
+                self.lock.power.turn = None;
+                return false;
+            }
+            TouchEvent::Motion { .. } | TouchEvent::Up { .. } | TouchEvent::Frame => return false,
+        }
+        self.request_redraw();
+        true
+    }
+
+    /// The corner's fingers: the rotation lock's button, the power menu and its button; whether
+    /// the event was theirs.
+    pub(super) fn lock_corner_touch(&mut self, here: &Here, event: TouchEvent) -> bool {
+        self.lock_turn_touch(here, event) || self.lock_power_touch(here, event)
+    }
+
+    fn lock_power_touch(&mut self, here: &Here, event: TouchEvent) -> bool {
         if !self.lock_power_menu_on() {
             return false;
         }
@@ -318,6 +446,18 @@ impl Subline {
         }
         Some(hits)
     }
+
+    /// The rotation lock's button on the display at hand, for IPC.
+    pub fn lock_rotation_state(&self) -> Option<[i32; 4]> {
+        let view = self.viewport().filter(|_| self.lock.locked())?;
+        let button = self.lock_turn_button(view)?;
+        Some([
+            button.loc.x - view.loc.x,
+            button.loc.y - view.loc.y,
+            button.size.w,
+            button.size.h,
+        ])
+    }
 }
 
 #[cfg(test)]
@@ -345,6 +485,24 @@ mod tests {
                 "under the button"
             );
             assert_eq!(l.rows.iter().map(|(a, _)| *a).collect::<Vec<_>>(), ACTS);
+        }
+    }
+
+    #[test]
+    fn the_rotation_lock_is_beside_the_power_button_or_in_its_place() {
+        for (w, h) in [(952, 1520), (1520, 952), (800, 480), (360, 640)] {
+            let view = Rectangle::new((0, 0).into(), (w, h).into());
+            let power = layout(view).button;
+            let beside = turn_button(view, true);
+            assert!(
+                view.contains_rect(beside) && beside.size == power.size,
+                "{w}x{h}"
+            );
+            assert!(
+                beside.loc.y == power.loc.y && beside.loc.x + beside.size.w < power.loc.x,
+                "{w}x{h}: {beside:?} left of {power:?}"
+            );
+            assert_eq!(turn_button(view, false), power, "{w}x{h}");
         }
     }
 }

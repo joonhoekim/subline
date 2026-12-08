@@ -194,6 +194,11 @@ impl Subline {
             menu.append(&mut items);
             items = menu;
         }
+        if let Some(button) = self.lock_turn_button(view) {
+            let mut turn = super::power::turn_items(button, self.rotation.lock, 1.0);
+            turn.append(&mut items);
+            items = turn;
+        }
         let items = items
             .into_iter()
             .map(|(item, a)| (item, a * alpha))
@@ -295,7 +300,7 @@ impl Subline {
 
     fn lock_own_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         self.lock_panel_touched();
-        if self.lock_power_touch(here, event) {
+        if self.lock_corner_touch(here, event) {
             return;
         }
         let now = Instant::now();
