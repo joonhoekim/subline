@@ -91,17 +91,29 @@ fn words(query: &str, layouts: &Layouts) -> Vec<Word> {
         .collect()
 }
 
-/// Every word is in `text` (lowercased), as it is or as the keys that type it.
-fn has_words(words: &[Word], text: &str, layouts: &Layouts) -> bool {
+/// How a text has a query's words. As written comes before by keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Has {
+    AsWritten,
+    /// Some word only as the keys that type it.
+    ByKeys,
+}
+
+/// Whether every word is in `text` (lowercased), as it is or as the keys that type it.
+fn has_words(words: &[Word], text: &str, layouts: &Layouts) -> Option<Has> {
     let mut text_keys = None;
-    !words.is_empty()
-        && words.iter().all(|word| {
-            text.contains(word.text.as_str())
-                || keys_in(
-                    &word.keys,
-                    text_keys.get_or_insert_with(|| layouts.keys(text)),
-                )
-        })
+    let mut has = (!words.is_empty()).then_some(Has::AsWritten)?;
+    for word in words {
+        if text.contains(word.text.as_str()) {
+            continue;
+        }
+        let text_keys = text_keys.get_or_insert_with(|| layouts.keys(text));
+        if !keys_in(&word.keys, text_keys) {
+            return None;
+        }
+        has = Has::ByKeys;
+    }
+    Some(has)
 }
 
 impl Subline {
@@ -129,7 +141,7 @@ impl Subline {
                 icon: Some("accessories-calculator-symbolic".to_owned()),
             });
         }
-        let words = words(query, &self.home.layouts);
+        let words = words(query, self.home.layouts());
         found.extend(self.found_windows(&words));
         self.settings_index_load();
         let settings_icon = self
@@ -137,33 +149,36 @@ impl Subline {
             .find("subline-settings")
             .and_then(|i| self.home.app(i))
             .and_then(|a| a.icon.clone());
-        found.extend(
-            self.found_sources
-                .settings
-                .iter()
-                .filter(|e| has_words(&words, &e.words, &self.home.layouts))
-                .take(SETTINGS)
-                .map(|e| Found {
-                    kind: FoundKind::Setting {
-                        page: e.page.clone(),
-                        key: e.key.clone(),
-                    },
-                    title: e.title.clone(),
-                    note: e.place.clone(),
-                    icon: Some(e.icon.clone())
-                        .filter(|i| !i.is_empty())
-                        .or(settings_icon.clone()),
-                }),
-        );
+        let mut settings: Vec<(Has, &SettingsEntry)> = self
+            .found_sources
+            .settings
+            .iter()
+            .filter_map(|e| Some((has_words(&words, &e.words, self.home.layouts())?, e)))
+            .collect();
+        settings.sort_by_key(|(has, _)| *has);
+        found.extend(settings.into_iter().take(SETTINGS).map(|(_, e)| {
+            Found {
+                kind: FoundKind::Setting {
+                    page: e.page.clone(),
+                    key: e.key.clone(),
+                },
+                title: e.title.clone(),
+                note: e.place.clone(),
+                icon: Some(e.icon.clone())
+                    .filter(|i| !i.is_empty())
+                    .or(settings_icon.clone()),
+            }
+        }));
         found
     }
 
     /// One's own commands and the shell's actions with every word of `rest`, all of them for
     /// none; then `rest` itself to run.
     fn palette(&mut self, rest: &str) -> Vec<Found> {
-        let words = words(rest, &self.home.layouts);
+        let words = words(rest, self.home.layouts());
         let keeps = |text: String| {
-            words.is_empty() || has_words(&words, &text.to_lowercase(), &self.home.layouts)
+            words.is_empty()
+                || has_words(&words, &text.to_lowercase(), self.home.layouts()).is_some()
         };
         let mut found: Vec<Found> = self
             .settings
@@ -275,25 +290,30 @@ impl Subline {
             });
             let title = info.title.unwrap_or_default();
             let text = format!("{title}\n{name}\n{app_id}").to_lowercase();
-            if !has_words(words, &text, &self.home.layouts) {
+            let Some(has) = has_words(words, &text, self.home.layouts()) else {
                 continue;
-            }
+            };
             let title = if title.is_empty() {
                 name.clone()
             } else {
                 title
             };
-            found.push(Found {
-                kind: FoundKind::Window(info.id),
-                title,
-                note: name,
-                icon,
-            });
-            if found.len() == WINDOWS {
-                break;
-            }
+            found.push((
+                has,
+                Found {
+                    kind: FoundKind::Window(info.id),
+                    title,
+                    note: name,
+                    icon,
+                },
+            ));
         }
+        found.sort_by_key(|(has, _)| *has);
         found
+            .into_iter()
+            .take(WINDOWS)
+            .map(|(_, found)| found)
+            .collect()
     }
 
     /// Reads the index in the words in use, unless it is read or being read.
@@ -396,22 +416,33 @@ mod tests {
     fn every_word_is_needed() {
         let layouts = Layouts::default();
         let w = words("Wi FI", &layouts);
-        assert!(has_words(&w, "wi-fi\nwifi", &layouts));
-        assert!(!has_words(&w, "wireless", &layouts));
-        assert!(
-            !has_words(&[], "anything", &layouts),
+        assert_eq!(has_words(&w, "wi-fi\nwifi", &layouts), Some(Has::AsWritten));
+        assert_eq!(has_words(&w, "wireless", &layouts), None);
+        assert_eq!(
+            has_words(&[], "anything", &layouts),
+            None,
             "no words find nothing"
         );
     }
 
     #[test]
-    fn a_word_typed_with_the_other_layout_on_is_found() {
+    fn a_word_typed_with_the_other_layout_on_is_found_after_those_as_written() {
         let layouts = Layouts::default();
         let has = |query: &str, text: &str| has_words(&words(query, &layouts), text, &layouts);
-        assert!(has("ㅠㄱㅁㅍㄷ", "brave browser"));
-        assert!(has("alffldmltjwo", "밀리의서재"));
-        assert!(has("ghk", "화면 밝기"), "part of a syllable");
-        assert!(!has("a", "밀리"), "one key is too little");
-        assert!(!has("ㅠㄱㅁㅍㄷ", "firefox"));
+        assert_eq!(has("ㅠㄱㅁㅍㄷ", "brave browser"), Some(Has::ByKeys));
+        assert_eq!(has("alffldmltjwo", "밀리의서재"), Some(Has::ByKeys));
+        assert_eq!(
+            has("ghk", "화면 밝기"),
+            Some(Has::ByKeys),
+            "part of a syllable"
+        );
+        assert_eq!(
+            has("화면 qkfr", "화면 밝기"),
+            Some(Has::ByKeys),
+            "one word of two"
+        );
+        assert_eq!(has("a", "밀리"), None, "one key is too little");
+        assert_eq!(has("ㅠㄱㅁㅍㄷ", "firefox"), None);
+        assert!(Has::AsWritten < Has::ByKeys);
     }
 }

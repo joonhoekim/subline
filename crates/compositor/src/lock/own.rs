@@ -189,7 +189,7 @@ impl Subline {
         }
         let mut items = self.lock.style.layout(&m, view);
         self.lock.texts = draw::texts(&items);
-        if self.lock_power_menu_shown() {
+        if self.lock_power_menu_on() {
             let mut menu = super::power::items(&self.lock.power, view, self.frame, 1.0);
             menu.append(&mut items);
             items = menu;
@@ -586,11 +586,6 @@ impl Subline {
             Phase::Leaving(_) => true,
             Phase::Unlocked => false,
         }
-    }
-
-    /// The power menu is drawn on the lock that still holds, not on one fading away.
-    fn lock_power_menu_shown(&self) -> bool {
-        self.lock.own() && self.settings.flag("lock.power_menu")
     }
 
     /// The person is at the panel: `lock.panel_idle` counts again, a timer waits to see it out.

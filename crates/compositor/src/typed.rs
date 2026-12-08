@@ -1,22 +1,36 @@
 //! Text as the keys that type it, so that a search finds what was typed with another of the
 //! session's layouts on: "ㅠㄱㅁㅍㄷ" finds "brave", "alffl" finds "밀리", and with the layouts
 //! `us,ru` "ghbdtn" finds "привет". Hangul is composed by key position; the rest are xkb's
-//! layouts. What an input method outside subline composes is not known here.
+//! layouts, as far as their characters differ: of two layouts that share a letter on different
+//! keys (us and de) only the first is told. What an input method outside subline composes is
+//! not known here.
 
 use std::collections::HashMap;
 
 use smithay::input::keyboard::{Keycode, xkb};
 
-/// For each character the session's layouts type, the US layout's character on that key.
+/// The session's xkb layouts, and for each character they type the US layout's character on
+/// that key: read when first asked for.
 #[derive(Default)]
 pub struct Layouts {
-    keys: HashMap<char, char>,
+    layout: String,
+    variant: String,
+    keys: std::cell::OnceCell<HashMap<char, char>>,
 }
 
 impl Layouts {
-    /// Of `keyboard.xkb_layout` and `keyboard.xkb_variant`. A character that two layouts have
-    /// on different keys is on the earlier layout's.
-    pub fn read(layout: &str, variant: &str) -> Self {
+    /// Of `keyboard.xkb_layout` and `keyboard.xkb_variant`; empty is xkb's own default.
+    pub fn of(layout: &str, variant: &str) -> Self {
+        Self {
+            layout: layout.to_owned(),
+            variant: variant.to_owned(),
+            keys: Default::default(),
+        }
+    }
+
+    /// A character that two layouts have on different keys is on the earlier layout's: what is
+    /// typed with the later one on is then not found by it.
+    fn read(&self) -> HashMap<char, char> {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let named = |layout: &str, variant: &str| {
             xkb::Keymap::new_from_names(
@@ -29,8 +43,8 @@ impl Layouts {
                 xkb::KEYMAP_COMPILE_NO_FLAGS,
             )
         };
-        let (Some(us), Some(map)) = (named("us", ""), named(layout, variant)) else {
-            return Self::default();
+        let (Some(us), Some(map)) = (named("us", ""), named(&self.layout, &self.variant)) else {
+            return HashMap::new();
         };
         let mut keys = HashMap::new();
         for layout in 0..map.num_layouts() {
@@ -45,18 +59,19 @@ impl Layouts {
                 }
             }
         }
-        Self { keys }
+        keys
     }
 
     /// The keys that type `text`, with no shift.
     pub fn keys(&self, text: &str) -> String {
+        let at = self.keys.get_or_init(|| self.read());
         let mut keys = String::with_capacity(text.len());
         for c in text.chars() {
             match c {
                 '\u{ac00}'..='\u{d7a3}' | '\u{3131}'..='\u{3163}' => {
                     keys.push_str(&subline_hangul::keys(c.encode_utf8(&mut [0; 4])));
                 }
-                _ => keys.push(*self.keys.get(&c).unwrap_or(&c)),
+                _ => keys.push(*at.get(&c).unwrap_or(&c)),
             }
         }
         keys.to_lowercase()
@@ -88,12 +103,17 @@ mod tests {
 
     #[test]
     fn a_layout_of_the_session_is_its_keys() {
-        let layouts = Layouts::read("us,ru", "");
+        let layouts = Layouts::of("us,ru", "");
         assert_eq!(layouts.keys("Привет"), "ghbdtn");
         assert_eq!(layouts.keys("brave, 밀리"), "brave, alffl");
-        let german = Layouts::read("de", "");
+        let german = Layouts::of("de", "");
         assert_eq!(german.keys("zoom"), "yoom", "by where the key is");
-        assert_eq!(Layouts::read("nowhere", "").keys("zoom"), "zoom");
+        assert_eq!(
+            Layouts::of("us,de", "").keys("zoom"),
+            "zoom",
+            "a letter both have is the first one's"
+        );
+        assert_eq!(Layouts::of("nowhere", "").keys("zoom"), "zoom");
     }
 
     #[test]

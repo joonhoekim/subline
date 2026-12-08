@@ -134,7 +134,8 @@ impl Subline {
             Ok(()) => {
                 tracing::info!(layout, variant, options, "keymap");
                 self.osk_follow_keymap(layout, variant, options);
-                self.home.layouts = crate::typed::Layouts::read(layout, variant);
+                self.home
+                    .set_layouts(crate::typed::Layouts::of(layout, variant));
                 self.input.keys.xkb = xkb;
             }
             Err(err) => tracing::warn!(

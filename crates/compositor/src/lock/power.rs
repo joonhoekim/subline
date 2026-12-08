@@ -294,7 +294,8 @@ pub fn items(menu: &PowerMenu, view: Rectangle<i32, Logical>, now: Instant, alph
 }
 
 impl Subline {
-    fn lock_power_menu_on(&self) -> bool {
+    /// The power menu is there on the lock that still holds, not on one fading away.
+    pub(super) fn lock_power_menu_on(&self) -> bool {
         self.settings.flag("lock.power_menu") && self.lock.own()
     }
 

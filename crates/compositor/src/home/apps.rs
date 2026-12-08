@@ -19,6 +19,9 @@ pub struct App {
     wm_class: Option<String>,
     pub name: String,
     lower: String,
+    /// The keys that type the name in the session's layouts, kept by `Home`: the grid is
+    /// worked out every frame.
+    keys: String,
     terms: String,
     pub icon: Option<String>,
     exec: String,
@@ -74,7 +77,24 @@ impl Home {
     }
 
     fn apps(&mut self) -> &[App] {
-        self.apps.get_or_insert_with(load_apps)
+        let layouts = &self.layouts;
+        self.apps.get_or_insert_with(|| {
+            let mut apps = load_apps();
+            name_keys(&mut apps, layouts);
+            apps
+        })
+    }
+
+    pub fn layouts(&self) -> &crate::typed::Layouts {
+        &self.layouts
+    }
+
+    /// The session's keyboard layouts changed.
+    pub fn set_layouts(&mut self, layouts: crate::typed::Layouts) {
+        self.layouts = layouts;
+        if let Some(apps) = &mut self.apps {
+            name_keys(apps, &self.layouts);
+        }
     }
 
     pub fn app(&mut self, index: usize) -> Option<&App> {
@@ -149,7 +169,7 @@ impl Home {
         if query.starts_with('>') {
             return Vec::new();
         }
-        let (hidden, layouts) = (&self.hidden, &self.layouts);
+        let hidden = &self.hidden;
         let mut found: Vec<(u8, usize)> = self
             .apps
             .as_deref()
@@ -166,7 +186,7 @@ impl Home {
                         1
                     } else if a.terms.contains(&query) {
                         2
-                    } else if crate::typed::keys_in(&keys, &layouts.keys(name)) {
+                    } else if crate::typed::keys_in(&keys, &a.keys) {
                         3
                     } else {
                         return None;
@@ -176,6 +196,12 @@ impl Home {
             .collect();
         found.sort();
         found.into_iter().map(|(_, i)| i).collect()
+    }
+}
+
+fn name_keys(apps: &mut [App], layouts: &crate::typed::Layouts) {
+    for app in apps {
+        app.keys = layouts.keys(&app.lower);
     }
 }
 
@@ -315,6 +341,7 @@ fn app(id: &str, entry: &Entry, lang: &str) -> Option<App> {
         id_lower: id.to_lowercase(),
         wm_class: entry.get("StartupWMClass").map(str::to_lowercase),
         lower: name.to_lowercase(),
+        keys: String::new(),
         terms,
         name,
         icon: entry.get("Icon").map(str::to_owned),
@@ -472,6 +499,7 @@ mod tests {
             ),
             ..Default::default()
         };
+        home.set_layouts(Default::default());
         assert_eq!(home.shown("ㅠㄱㅁㅍㄷ"), [0], "brave with Hangul on");
         assert_eq!(
             home.shown("alffldmltjwo"),

@@ -54,7 +54,7 @@ pub struct Home {
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
     /// The session's keyboard layouts, for a query typed with another of them on.
-    pub layouts: crate::typed::Layouts,
+    layouts: crate::typed::Layouts,
     /// `home.hidden`, lowercased: apps the grid and the search leave out, the dock still finds.
     hidden: Vec<String>,
     /// Counts the changes to `hidden`, for the pictures to follow.
