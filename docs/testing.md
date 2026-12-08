@@ -307,6 +307,7 @@ user = "<사용자>"
 
 - `~/.config/subline/rust_log`의 첫 줄(예: `subline=debug`)이 기기 세션의 `RUST_LOG`다. 만들거나 지운 뒤 다시 로그인한다. 설치된 스크립트는 고치지 않는다.
 - 세션 로그는 `~/.local/state/subline/session.log`다. 로그는 제 스레드가 쓰므로 저널이 늦어도 프레임이 멈추지 않고, 큐가 차면 `log: N lines left out`을 남긴다.
+- 세션이 실행한 앱의 출력은 세션 로그가 아니라 저널에 있다: `journalctl --user -t <프로그램>`([실행한 앱의 출력](design/session.md#실행한-앱의-출력)).
 - 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
 
 ## 성능 기준선

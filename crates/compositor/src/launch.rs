@@ -47,6 +47,63 @@ pub struct Launched {
     /// After a restart, until the clients that waited for it are let in: whose windows are
     /// started again and whose come back by themselves is not known before.
     returning: Option<Returning>,
+    pub output: Output,
+}
+
+/// Where what subline starts writes its output.
+#[derive(Default, Clone, Copy)]
+pub enum Output {
+    /// Where subline's own goes: a test reads it beside the test's.
+    #[default]
+    Ours,
+    /// The journal, which bounds how fast and how much an app writes. The session's log is a
+    /// file with no bound: an app that writes without end would fill the disk.
+    Journal,
+}
+
+/// journald's stream socket: a connection's lines are logged under the name sent first.
+const JOURNAL: &str = "/run/systemd/journal/stdout";
+
+impl Output {
+    /// `command`'s output goes there, as `name`'s; nowhere when the journal is not there.
+    pub fn of<'a>(self, command: &'a mut Command, name: &str) -> &'a mut Command {
+        match self {
+            Output::Ours => command,
+            Output::Journal => match journal_stream(JOURNAL.as_ref(), name) {
+                Ok((out, err)) => command.stdout(out).stderr(err),
+                Err(err) => {
+                    tracing::debug!(%err, "no journal: the output is dropped");
+                    command
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                }
+            },
+        }
+    }
+
+    /// `command` through the shell, its output there as its program's.
+    pub fn shell(self, command: &str) -> Command {
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command);
+        self.of(&mut child, subline_layout::session::program(command));
+        child
+    }
+}
+
+/// A connection to the journal's socket at `path` for a process's stdout and stderr, its lines
+/// logged as `name`'s.
+fn journal_stream(
+    path: &std::path::Path,
+    name: &str,
+) -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use std::io::Write;
+    let mut journal = std::os::unix::net::UnixStream::connect(path)?;
+    let name = name.replace('\n', " ");
+    // After the name: the unit (none), the level (info), levels read from the lines (no), and
+    // forwarding to syslog, kmsg and the console (no).
+    journal.write_all(format!("{name}\n\n6\n0\n0\n0\n0\n").as_bytes())?;
+    let out = std::os::fd::OwnedFd::from(journal);
+    Ok((out.try_clone()?, out))
 }
 
 /// The windows the image before a restart had, and the processes connected to this one so far.
@@ -280,8 +337,7 @@ impl Subline {
     /// The id of the tile kept for the command's window, when it is launched with a card.
     pub fn launch(&mut self, command: &str, card: Option<Card>) -> Option<u64> {
         tracing::info!(command, "launch");
-        let mut child = Command::new("sh");
-        child.arg("-c").arg(command);
+        let child = self.launched.output.shell(command);
         self.launch_command(child, card, Raise::AsSet)
     }
 
@@ -290,8 +346,7 @@ impl Subline {
     /// forward and be gone to.
     pub fn launch_into(&mut self, command: &str, target: Target) -> Option<u64> {
         tracing::info!(command, "launch: open");
-        let mut child = Command::new("sh");
-        child.arg("-c").arg(command);
+        let child = self.launched.output.shell(command);
         let id = crate::state::tile_id();
         let raise = match target {
             Target::AtHand => Raise::AsSet,
@@ -336,8 +391,7 @@ impl Subline {
     /// window would ask to come forward and be gone to, bringing its drawer out.
     pub fn launch_restored(&mut self, command: &str) {
         tracing::info!(command, "launch: restore");
-        let mut child = Command::new("sh");
-        child.arg("-c").arg(command);
+        let child = self.launched.output.shell(command);
         self.launch_command(child, None, Raise::Never);
     }
 
@@ -346,6 +400,7 @@ impl Subline {
         tracing::info!(program, ?args, "launch");
         let mut child = Command::new(program);
         child.args(args);
+        self.launched.output.of(&mut child, program);
         self.launch_command(child, None, Raise::AsSet);
     }
 
@@ -608,8 +663,7 @@ impl Subline {
     /// The command of the tile kept as `id` starts, and the tile's wait with it.
     fn coming_start(&mut self, id: u64, command: &str) {
         tracing::info!(command, "launch: awaited");
-        let mut child = Command::new("sh");
-        child.arg("-c").arg(command);
+        let child = self.launched.output.shell(command);
         let start = match self.spawn(child, Some(id), Raise::Never) {
             Some(Spawned { pid, .. }) => Start::Process(pid),
             None => Start::Failed,
@@ -1130,5 +1184,35 @@ impl Subline {
             elements.push(ShellElement::Solid(backdrop));
         }
         elements
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::journal_stream;
+    use std::{io::Read, os::unix::net::UnixListener, process::Command};
+
+    #[test]
+    fn what_an_app_writes_reaches_the_journal_under_its_name() {
+        let path = std::env::temp_dir().join(format!("subline-journal-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let journal = UnixListener::bind(&path).unwrap();
+        let (out, err) = journal_stream(&path, "an-app").unwrap();
+        let status = Command::new("sh")
+            .args(["-c", "echo out; echo err >&2"])
+            .stdout(out)
+            .stderr(err)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let mut heard = String::new();
+        journal
+            .accept()
+            .unwrap()
+            .0
+            .read_to_string(&mut heard)
+            .unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(heard, "an-app\n\n6\n0\n0\n0\n0\nout\nerr\n");
     }
 }

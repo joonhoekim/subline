@@ -261,6 +261,9 @@ fn run(
         );
     }
     let mut state = State { backend, sub };
+    if args.drm && args.place.seat.is_none() {
+        state.sub.launched.output = launch::Output::Journal;
+    }
     match &args.headless {
         Some(outputs) => headless::start(&mut state, outputs, args.scale.unwrap_or(1.0)),
         None => udev::start(&mut state)?,
@@ -268,11 +271,7 @@ fn run(
     let manager = start_shell(&mut state, &event_loop, &args, x11.as_deref())?;
 
     for command in &args.commands {
-        if let Err(err) = std::process::Command::new("sh")
-            .arg("-c")
-            .arg(command)
-            .spawn()
-        {
+        if let Err(err) = state.sub.launched.output.shell(command).spawn() {
             tracing::warn!(%command, %err, "spawn failed");
         }
     }

@@ -239,11 +239,7 @@ impl Subline {
         } else {
             tracing::info!(command, "session locked: waiting for the lock client");
             self.lock.hold_by(Holder::Waiting);
-            match std::process::Command::new("sh")
-                .arg("-c")
-                .arg(&command)
-                .spawn()
-            {
+            match self.launched.output.shell(&command).spawn() {
                 Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
                 Err(err) => tracing::warn!(%err, command, "lock.command"),
             }
