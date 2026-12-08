@@ -425,8 +425,7 @@ pub struct ShellState {
     /// The own lock's power menu while locked: its button, and open, "suspend", "restart", "poweroff".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_power: Option<Vec<ControlHit>>,
-    /// The own lock's rotation lock button while locked, on a device whose panel turns: its
-    /// rectangle on the display.
+    /// The own lock's rotation lock button while locked: its rectangle on the display.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock_rotation: Option<[i32; 4]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

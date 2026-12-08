@@ -195,7 +195,7 @@ impl Subline {
             items = menu;
         }
         if let Some(button) = self.lock_turn_button(view) {
-            let mut turn = super::power::turn_items(button, self.rotation.lock, 1.0);
+            let mut turn = super::power::turn_items(button, self.lock_turn(), 1.0);
             turn.append(&mut items);
             items = turn;
         }

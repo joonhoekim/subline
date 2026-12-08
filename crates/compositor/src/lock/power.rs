@@ -124,9 +124,23 @@ fn turn_button(view: Rectangle<i32, Logical>, beside_power: bool) -> Rectangle<i
     Rectangle::new((x, power.loc.y).into(), power.size)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// Nothing here turns: the button is shown, dimmed, and does nothing.
+    Off,
+    Free,
+    Locked,
+}
+
 /// The rotation lock's button: a screen with a padlock when locked, with the arrows of its
 /// turning when not.
-pub fn turn_items(rect: Rectangle<i32, Logical>, locked: bool, alpha: f32) -> Items {
+pub fn turn_items(rect: Rectangle<i32, Logical>, turn: Turn, alpha: f32) -> Items {
+    let locked = turn == Turn::Locked;
+    let alpha = if turn == Turn::Off {
+        alpha * 0.4
+    } else {
+        alpha
+    };
     let s = rect.size.w as f64;
     let at = |x: f64, y: f64| format!("{:.2} {:.2}", x * s, y * s);
     let mut glyph = format!(
@@ -299,14 +313,22 @@ impl Subline {
         self.settings.flag("lock.power_menu") && self.lock.own()
     }
 
-    /// Where the rotation lock's button is on `view`: on the own lock of a device whose panel
-    /// turns.
+    /// Where the rotation lock's button is on `view`: on the own lock.
     pub(super) fn lock_turn_button(
         &self,
         view: Rectangle<i32, Logical>,
     ) -> Option<Rectangle<i32, Logical>> {
-        (self.lock.own() && self.displays.list.iter().any(|d| d.builtin))
+        self.lock
+            .own()
             .then(|| turn_button(view, self.lock_power_menu_on()))
+    }
+
+    pub(super) fn lock_turn(&self) -> Turn {
+        match (self.rotation_can_turn(), self.rotation.lock) {
+            (false, _) => Turn::Off,
+            (true, false) => Turn::Free,
+            (true, true) => Turn::Locked,
+        }
     }
 
     /// The rotation lock's button is pressed as it is touched; whether the event was its finger's.
@@ -321,9 +343,11 @@ impl Subline {
                     return false;
                 }
                 self.lock.power.turn = Some(slot);
-                self.toggle_rotation_lock();
-                self.cue(crate::feedback::Cue::Tick);
-                tracing::info!(lock = self.rotation.lock, "the lock's rotation lock");
+                if self.rotation_can_turn() {
+                    self.toggle_rotation_lock();
+                    self.cue(crate::feedback::Cue::Tick);
+                    tracing::info!(lock = self.rotation.lock, "the lock's rotation lock");
+                }
             }
             TouchEvent::Motion { slot, .. } if held == Some(slot) => return true,
             TouchEvent::Up { slot } if held == Some(slot) => self.lock.power.turn = None,

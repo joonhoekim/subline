@@ -42,6 +42,8 @@ pub struct Turning {
     pub current: Rotation,
     pub lock: bool,
     pub sensor: Option<Rotation>,
+    /// An accelerometer is there: the proxy said so, or a reading came.
+    pub sensed: bool,
     /// Rotations turn on screen (the backend can, and the setting says so): `set_rotation`
     /// leaves the turn to the frame.
     pub animate: bool,
@@ -61,8 +63,10 @@ pub struct Turning {
 pub fn watch(
     handle: &LoopHandle<'static, State>,
 ) -> std::sync::mpsc::Sender<crate::providers::accel::Command> {
-    let tx = crate::state::to_loop(handle, |state, rotation| {
-        state.sensor_rotation(rotation);
+    use crate::providers::accel::Reading;
+    let tx = crate::state::to_loop(handle, |state, reading| match reading {
+        Reading::There(there) => state.rotation_sensed(there),
+        Reading::Turned(rotation) => state.sensor_rotation(rotation),
     });
     crate::providers::accel::start(tx)
 }
@@ -91,6 +95,17 @@ impl Subline {
         }
     }
 
+    /// Whether the rotation lock holds anything: a built-in panel, and an accelerometer to turn it.
+    pub fn rotation_can_turn(&self) -> bool {
+        self.rotation.sensed && self.displays.list.iter().any(|d| d.builtin)
+    }
+
+    fn rotation_sensed(&mut self, there: bool) {
+        if std::mem::replace(&mut self.rotation.sensed, there) != there {
+            self.request_redraw();
+        }
+    }
+
     /// Whether the accelerometer turns the built-in panel: unlocked, and as `display.auto_rotate`
     /// has it. A device with no tablet-mode switch cannot tell a keyboard to type on from one
     /// folded away, and is taken for a tablet.
@@ -116,6 +131,7 @@ impl Subline {
     /// A reading that comes while the sensor is not followed (the claim let go a moment late, a
     /// check's hook) is dropped: followed again, the claim's own first reading turns the screen.
     pub fn sensor_rotation(&mut self, rotation: Rotation) {
+        self.rotation_sensed(true);
         let follows = self.rotation_follows();
         tracing::debug!(?rotation, follows, "accelerometer");
         if follows {

@@ -25,7 +25,14 @@ const FRESH_AFTER: Duration = Duration::from_millis(900);
 
 pub use super::light::Command;
 
-pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// Whether the proxy has an accelerometer, as it starts and at each claim.
+    There(bool),
+    Turned(Rotation),
+}
+
+pub fn start(out: channel::Sender<Reading>) -> mpsc::Sender<Command> {
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("accel".into())
@@ -38,6 +45,12 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
             let Ok(proxy) = Proxy::new(&conn, NAME, PATH, NAME) else {
                 return;
             };
+            let has = || {
+                proxy
+                    .get_property::<bool>("HasAccelerometer")
+                    .unwrap_or(false)
+            };
+            let _ = out.send(Reading::There(has()));
             let mut listening = false;
             let mut claimed = false;
             let mut read_at: Option<Instant> = None;
@@ -55,7 +68,7 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
                             .ok()
                             .and_then(|o| Rotation::from_sensor(&o))
                         {
-                            let _ = out.send(rotation);
+                            let _ = out.send(Reading::Turned(rotation));
                         }
                         continue;
                     }
@@ -63,10 +76,9 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
                 };
                 match command {
                     Command::Claim if !claimed => {
-                        if !proxy
-                            .get_property::<bool>("HasAccelerometer")
-                            .unwrap_or(false)
-                        {
+                        let has = has();
+                        let _ = out.send(Reading::There(has));
+                        if !has {
                             tracing::info!(
                                 "accelerometer: none (iio-sensor-proxy); auto-rotate is off"
                             );
@@ -104,7 +116,7 @@ pub fn start(out: channel::Sender<Rotation>) -> mpsc::Sender<Command> {
 }
 
 /// Each orientation the proxy tells, sent on.
-fn listen(conn: &Connection, out: channel::Sender<Rotation>) {
+fn listen(conn: &Connection, out: channel::Sender<Reading>) {
     let conn = conn.clone();
     let spawned = std::thread::Builder::new()
         .name("accel-orientation".into())
@@ -133,7 +145,7 @@ fn listen(conn: &Connection, out: channel::Sender<Rotation>) {
                 else {
                     continue;
                 };
-                if out.send(rotation).is_err() {
+                if out.send(Reading::Turned(rotation)).is_err() {
                     return;
                 }
             }

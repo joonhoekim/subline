@@ -197,6 +197,12 @@ fn the_rotation_lock_is_set_from_the_lock_screen() {
     );
     assert!(!c.state().rotation_lock, "unlocked until set");
     c.tap(button(&c));
+    assert!(
+        !c.state().rotation_lock && unlock(&c.state()) == "locked",
+        "with no accelerometer the button is there and does nothing"
+    );
+    c.send(Request::Sensor("normal".into()));
+    c.tap(button(&c));
     wait_for("rotation locked by a tap", || {
         c.state().rotation_lock.then_some(())
     });
