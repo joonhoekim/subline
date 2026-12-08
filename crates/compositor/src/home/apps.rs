@@ -89,9 +89,16 @@ impl Home {
         &self.layouts
     }
 
+    /// `home.search_one_key` as it is now.
+    pub fn set_one_key(&mut self, one_key: bool) {
+        self.layouts.one_key = one_key;
+    }
+
     /// The session's keyboard layouts changed.
     pub fn set_layouts(&mut self, layouts: crate::typed::Layouts) {
+        let one_key = self.layouts.one_key;
         self.layouts = layouts;
+        self.layouts.one_key = one_key;
         if let Some(apps) = &mut self.apps {
             name_keys(apps, &self.layouts);
         }
@@ -164,7 +171,7 @@ impl Home {
     /// type with the other layout on, each by name.
     pub(super) fn shown(&mut self, query: &str) -> Vec<usize> {
         let query = query.trim().to_lowercase();
-        let keys = self.layouts.keys(&query);
+        let keys = self.layouts.query(&query);
         self.apps();
         if query.starts_with('>') {
             return Vec::new();
@@ -507,6 +514,12 @@ mod tests {
             "밀리의서재 with Hangul off"
         );
         assert_eq!(home.shown("alf"), [2, 1], "a name as it is comes first");
-        assert_eq!(home.shown("f"), [3, 2], "one key is too little");
+        assert_eq!(
+            home.shown("f"),
+            [3, 2],
+            "one key is not looked for by its key"
+        );
+        home.set_one_key(true);
+        assert_eq!(home.shown("ㅠ"), [0], "unless the setting has it");
     }
 }

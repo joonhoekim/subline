@@ -86,7 +86,7 @@ fn words(query: &str, layouts: &Layouts) -> Vec<Word> {
         .split_whitespace()
         .map(|word| Word {
             text: word.to_lowercase(),
-            keys: layouts.keys(word),
+            keys: layouts.query(word),
         })
         .collect()
 }

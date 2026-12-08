@@ -456,6 +456,7 @@ pub static KNOBS: &[Knob] = &[
     flag("launch.raise", || tr!("setting-launch-raise"), true, || tr!("setting-launch-raise-about")),
     text("launch.terminal", || tr!("setting-launch-terminal"), "", || tr!("setting-launch-terminal-about")),
     flag("home.frequent", || tr!("setting-home-frequent"), true, || tr!("setting-home-frequent-about")),
+    flag("home.search_one_key", || tr!("setting-home-search-one-key"), true, || tr!("setting-home-search-one-key-about")),
     flag("home.categorize", || tr!("setting-home-categorize"), true, || tr!("setting-home-categorize-about")),
     choice("home.style", || tr!("setting-home-style"), &["full", "window"], "full", || tr!("setting-home-style-about")),
     number("home.window_width", || tr!("setting-home-window-width"), 0.6, 0.3, 1.0, Unit::Fraction, || tr!("setting-home-window-width-about")),

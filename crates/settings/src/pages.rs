@@ -734,7 +734,7 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group {
                 title: String::new,
-                keys: &["home.frequent"],
+                keys: &["home.frequent", "home.search_one_key"],
             },
             Group {
                 title: || tr!("apps-categories"),

@@ -15,6 +15,8 @@ use smithay::input::keyboard::{Keycode, xkb};
 pub struct Layouts {
     layout: String,
     variant: String,
+    /// `home.search_one_key`: a query of one key is looked for by its key too.
+    pub one_key: bool,
     keys: std::cell::OnceCell<HashMap<char, char>>,
 }
 
@@ -24,6 +26,7 @@ impl Layouts {
         Self {
             layout: layout.to_owned(),
             variant: variant.to_owned(),
+            one_key: false,
             keys: Default::default(),
         }
     }
@@ -62,6 +65,17 @@ impl Layouts {
         keys
     }
 
+    /// The keys to look for a query's `word` by: none for one key where that is not wanted, as
+    /// every Hangul name has "a" in it once it is keys.
+    pub fn query(&self, word: &str) -> String {
+        let keys = self.keys(word);
+        if self.one_key || keys.chars().nth(1).is_some() {
+            keys
+        } else {
+            String::new()
+        }
+    }
+
     /// The keys that type `text`, with no shift.
     pub fn keys(&self, text: &str) -> String {
         let at = self.keys.get_or_init(|| self.read());
@@ -83,10 +97,9 @@ fn typed(map: &xkb::Keymap, code: Keycode, layout: u32, level: u32) -> Option<ch
     char::from_u32(xkb::keysym_to_utf32(sym)).filter(|c| *c != '\0' && !c.is_control())
 }
 
-/// Whether a query's `keys` are among a text's. One key is too little to go by: every Hangul
-/// name has "a" in it once it is keys.
+/// Whether a query's `keys` (`Layouts::query`) are among a text's.
 pub fn keys_in(keys: &str, text_keys: &str) -> bool {
-    keys.chars().nth(1).is_some() && text_keys.contains(keys)
+    !keys.is_empty() && text_keys.contains(keys)
 }
 
 #[cfg(test)]
@@ -117,7 +130,14 @@ mod tests {
     }
 
     #[test]
-    fn one_key_finds_nothing() {
-        assert!(keys_in("al", "alfl") && !keys_in("a", "alfl") && !keys_in("", "alfl"));
+    fn one_key_is_looked_for_only_where_wanted() {
+        let mut layouts = Layouts::default();
+        assert_eq!(
+            (layouts.query("ㅠ"), layouts.query("ㅠㄱ")),
+            ("".into(), "br".into())
+        );
+        layouts.one_key = true;
+        assert_eq!(layouts.query("ㅠ"), "b");
+        assert!(keys_in("al", "alfl") && keys_in("a", "alfl") && !keys_in("", "alfl"));
     }
 }

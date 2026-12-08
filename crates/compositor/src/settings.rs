@@ -276,6 +276,8 @@ impl Subline {
         self.look_share();
         self.access_apply();
         self.fonts_apply();
+        self.home
+            .set_one_key(self.settings.flag("home.search_one_key"));
         if self.home.set_hidden(&self.settings.home_hidden)
             | self.home.set_categories(&self.settings.home_categories)
         {
