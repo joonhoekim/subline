@@ -26,6 +26,22 @@ A user service that needs a display to run is tied to `graphical-session.target`
 - An app that has a window does not need to be tied. It exits when the connection is cut, and arrangement restore launches it again.
 - subline does nothing separately for each service. Any cleanup needed goes in that service's unit (`ExecStop=`).
 
+## Output of launched apps
+
+The standard output and standard error of apps the session launched go to the journal. The session log is a file with no limit on its size, so one app that prints errors without end can fill the disk. The journal limits the rate of writing and the total size.
+
+| What | Behavior |
+| --- | --- |
+| Covered | Apps opened from home and the dock, commands run by shortcuts and `open`, apps arrangement restore launches again, commands given at startup, `lock.command` |
+| Name | The command's program name is the journal's identifier: `journalctl --user -t <program>` |
+| A system without a journal | The output is discarded. It does not fall back to the session log |
+| subline itself and the tools it runs (xwayland-satellite, the screen recorder) | Write to the session log as before |
+| Headless instances and those on a separate seat | Keep what they launched next to their own output. Tests read that output, and it is not written to the developer's journal |
+
+- An app starts connected directly to the journal's stream socket. subline does not pass the output on, so it is not cut by a [restart in place](../testing.en.md#restart-in-place).
+- Programs run from a terminal have their output taken by the terminal, apps started by D-Bus or systemd by those.
+- An app's standard output and standard error are a socket, not a file. As with systemd services, a script that opens `/dev/stderr` or `/dev/stdout` again by path (`echo … >/dev/stderr`) fails on that line. Use `>&2`.
+
 ## The shell is inside the compositor
 
 What handles the pixels of windows (home, overview, picture-in-picture, rotation) and what follows a finger 1:1 would be one frame late across a process boundary and could not see window textures. So the shell is kept inside the compositor, and for outside shells (such as quickshell and Waybar) the door is left open with layer-shell and the shell composition.
@@ -68,5 +84,6 @@ Paths and distribution-specific commands are not hard-coded: things are found th
 | Users | NSS (`getpwent`) |
 | The last place for icons | `pixmaps` in `$XDG_DATA_DIRS` |
 | Time zone names | `$TZDIR` → `/usr/share/zoneinfo` → `/etc/zoneinfo` |
+| Journal | journald's stream socket `/run/systemd/journal/stdout` (the place systemd defines). Without it, the [output of launched apps](#output-of-launched-apps) is discarded |
 | Outside tools (xwayland-satellite, pw-play, gsettings, wpctl) | PATH. Without one, only that feature is missing |
 | Sensors (accelerometer, ambient light) | iio-sensor-proxy over the system bus |

@@ -67,7 +67,7 @@ They are what decides when decisions conflict.
 
 - [Power](design/power.en.md): the state machine of screen, lock and sleep, power saver
 - [Lock and login screen](design/lock.en.md)
-- [Session](design/session.en.md): the session environment, not relying on the distribution
+- [Session](design/session.en.md): the session environment, the output of launched apps, not relying on the distribution
 
 **Exchanging with the outside**
 

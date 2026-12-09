@@ -41,6 +41,7 @@ The rules while an outside lock client has locked (input, screen copy, when the 
 - Esc or a swipe down lowers the panel and clears what was typed. When the screen turns off the panel is lowered and cleared too. If `lock.panel_idle` is not 0, a panel left untouched for that long is lowered and cleared too.
 - While an outside client has locked, dragging the bottom edge also brings up the OSK in the same way, and the keys go to the lock surface. This is because a passphrase has to be enterable on a touch-only device too. The other edges and the shortcuts do not work.
 - The power button of the lock screen is the power menu in [Power](power.en.md).
+- Left of the power button is a **rotation lock** button (in the power button's place when the power menu is off). A tablet picked up locked is turned, or kept from turning, without unlocking it. It is the same value as the session's [rotation lock](multi-display.en.md#rotation), so it changes with the control center tile and stays as it is after unlocking. It is only on subline's own lock screen. On a device with nothing to turn (no built-in panel or no accelerometer) it is dimmed and pressing it changes nothing: it is not hidden, so that the feature can be seen to exist.
 
 ## Password
 

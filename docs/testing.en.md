@@ -307,6 +307,7 @@ If it is enabled, the agent ends the session (`loginctl terminate-session <id>`)
 
 - The first line of `~/.config/subline/rust_log` (for example `subline=debug`) is the device session's `RUST_LOG`. After creating or deleting it, log in again. The installed scripts are not edited.
 - The session log is `~/.local/state/subline/session.log`. The log is written by its own thread, so frames do not stop when the journal is slow, and when the queue fills it leaves `log: N lines left out`.
+- The output of apps the session launched is in the journal, not in the session log: `journalctl --user -t <program>` ([Output of launched apps](design/session.en.md#output-of-launched-apps)).
 - The arrangement restore state is `~/.local/state/subline/session.json`. If apps keep reopening during tests, delete this file or set `session.restore = false`.
 
 ## Performance baseline

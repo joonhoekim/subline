@@ -133,6 +133,13 @@ The search box is below the clock and the date.
 - Tapping it puts input from the on-screen keyboard (OSK) and the physical keyboard into the shell's text field, and filtering is immediate, including the character being composed.
 - Home has nowhere else to type, so typing a character on the physical keyboard starts a search without tapping the box. The OSK does not come up then.
 - Apps are searched by name, `GenericName` and `Keywords`, and ordered: apps whose name starts with the search text, apps whose name contains it, then the others.
+- **Search text typed with another layout on** is found too. The search text and the names are compared as the keys that type them: `ㅠㄱㅁㅍㄷ` typed with Hangul on finds `brave`, and `alffldmltjwo` typed with Hangul off finds `밀리의서재`.
+  - Hangul is turned into the key positions of the 2-set layout, other characters into the key they are on in the session's xkb layouts (`keyboard.xkb_layout`, for example `us,ru`). A Russian name typed without switching the layout is found the same way.
+  - When two layouts have the same character on different keys (y and z in `us,de`), only the earlier layout's position is known. It is useful between layouts whose characters differ (Hangul, Cyrillic, Greek).
+  - Shift is not told apart.
+  - Search text of one key is looked for too (`ㅠ` finds `brave`). One character matches many names (`a` matches every Hangul name with ㅁ) and makes the list long, so with `home.search_one_key` off the search starts from two keys.
+  - What matches as written comes first, and what matches only by keys comes after. Apps, windows and settings each do so. The command palette does not reorder and only filters.
+  - Characters an outside input method (Japanese, Chinese) composed cannot be told by the keys that typed them, and are found only as written.
 - The app grid ends above the keyboard, and the dock goes down behind the keyboard as far as the keyboard comes up.
 - Tapping an empty place ends the search, and leaving home clears the search text.
 - Esc first closes the app menu, then ends the search, and when not searching leaves home (a home raised over an empty cell is lowered). No app has focus in home, so Esc is not passed to an app ([Common interaction](interaction.en.md)).
