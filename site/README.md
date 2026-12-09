@@ -11,6 +11,7 @@ for GitHub Pages. Like the rest of the repository, the site code and the page te
 | `README.md` (English) | `/docs/` (overview) |
 | `README.ko.md` | `/docs/ko/` |
 | `docs/<path>.md`, every file, picked up automatically | `/docs/<path>/` |
+| `docs/<path>.en.md`, the English of `docs/<path>.md` | `/docs/en/<path>/` |
 | `AGENTS.md` | `/docs/repo/agents/` |
 | `<dir>/README.md` and `<dir>/<NAME>.md` outside `docs/` | `/docs/repo/<dir>/`, `/docs/repo/<dir>/<name>/` |
 
@@ -18,13 +19,18 @@ The landing page `/` is written in [`app/page.tsx`](app/page.tsx) in English: a 
 gestures, one program) with their figures from `docs/figures/` (see [`tools/figures/gen.py`](../tools/figures/gen.py)), and a short English
 version of the principles in `docs/design.md`. When those change, change the page too.
 
-Which files exist is asked of git (tracked files and new files that are not ignored). The documents are in Korean; their
-pages say so (`lang="ko"`), the site's own frame (header, footer, buttons) is English.
+Which files exist is asked of git (tracked files and new files that are not ignored). The documents under `docs/` are
+written in Korean (`x.md`) with their English beside them (`x.en.md`); a page says which it is (`lang`), and the header's
+language switch goes to the same page in the other language, at the heading the address names. A page puts its own
+header first for that; one without a translation has no switch. The navigation of a page lists the documents in that page's language, and a document without a
+translation (`AGENTS.md`) in the one it has. The site's own frame (header, footer, buttons) is English; the header's links go to
+the documents in the language of the page.
 
 [`lib/docs.ts`](lib/docs.ts) holds the navigation groups and order. The design documents (`docs/design/*.md`) are
 grouped and ordered by the map in `docs/design.md` (its `## 설계 문서` section: a bold line names a group, the links
 under it are its documents, the link text is the label in the navigation), so a new design document needs no change
-here: put it in that map. One missing from the map is still rendered, under a group of its own, with a warning in the
+here: put it in that map. The English navigation is read the same way from `docs/design.en.md` (`## Design documents`),
+and the two maps hold the same groups in the same order. One missing from the map is still rendered, under a group of its own, with a warning in the
 build. The build stops when the map's section is gone or holds no groups.
 
 Relative links between rendered files become site routes (anchors kept, GitHub-style heading ids); links to any other
@@ -49,7 +55,7 @@ pnpm run typecheck
 
 ```sh
 PAGES_BASE_PATH=/subline pnpm run build    # static site in site/out/
-PAGES_BASE_PATH=/subline pnpm run check    # every document has a page; links, anchors, images resolve
+PAGES_BASE_PATH=/subline pnpm run check    # every document has a page and its English; links, anchors, images resolve
 ```
 
 `check` also verifies that links to repository files on GitHub name paths that exist. Other build-time variables:

@@ -232,8 +232,22 @@ img {
   font-size: 0.85rem;
   cursor: pointer;
 }
-.theme-toggle:hover {
+.theme-toggle:hover,
+.lang-switch:hover {
   border-color: var(--border-strong);
+}
+.lang-switch {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.85rem;
+  line-height: inherit;
+  white-space: nowrap;
+  text-decoration: none;
 }
 
 .site-footer {
@@ -1081,6 +1095,9 @@ html[data-nav-hidden][data-toc-hidden] .doc {
   }
   .theme-toggle {
     padding: 0.35rem;
+  }
+  .lang-switch {
+    padding: 0.3rem 0.5rem;
   }
   .hero {
     padding-top: 2rem;

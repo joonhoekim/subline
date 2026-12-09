@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Joonhoe Kim
 import type { Metadata, Viewport } from "next";
-import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from "@/lib/config";
 import "./globals.css";
@@ -25,6 +24,7 @@ export const viewport: Viewport = {
 // Also the docs panel choices (components/PanelToggles.tsx).
 const themeScript = `try{var d=document.documentElement,t=localStorage.getItem("theme");if(t==="light"||t==="dark")d.dataset.theme=t;if(localStorage.getItem("hide-nav"))d.dataset.navHidden="";if(localStorage.getItem("hide-toc"))d.dataset.tocHidden=""}catch(e){}`;
 
+// A page puts its own SiteHeader first: the header's language switch goes to that page in the other language.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
@@ -35,7 +35,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a href="#main" className="skip-link">
           Skip to content
         </a>
-        <SiteHeader />
         {children}
         <SiteFooter />
       </body>

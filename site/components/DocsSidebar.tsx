@@ -2,15 +2,15 @@
 // Copyright (C) 2026 Joonhoe Kim
 import Link from "next/link";
 import CurrentIntoView from "./CurrentIntoView";
-import { getDocs, getGroups } from "@/lib/docs";
+import { getGroups, getNav, type Lang } from "@/lib/docs";
 
-function NavList({ current }: { current: string }) {
-  const docs = getDocs();
+function NavList({ current, lang }: { current: string; lang: Lang }) {
+  const docs = getNav(lang);
   return (
     <>
-      {getGroups().map((g) => (
+      {getGroups(lang).map((g) => (
         <div className="nav-group" key={g.id}>
-          <h2 className="nav-group-title" lang="ko">
+          <h2 className="nav-group-title" lang={lang}>
             {g.label}
           </h2>
           <ul>
@@ -35,17 +35,17 @@ function NavList({ current }: { current: string }) {
   );
 }
 
-export default function DocsSidebar({ current }: { current: string }) {
+export default function DocsSidebar({ current, lang }: { current: string; lang: Lang }) {
   return (
     <aside className="docs-sidebar">
       {/* wide screens: always open; narrow screens: a disclosure */}
       <nav aria-label="Documentation" className="docs-nav docs-nav-wide">
-        <NavList current={current} />
+        <NavList current={current} lang={lang} />
       </nav>
       <details className="docs-nav-narrow">
         <summary>Documentation pages</summary>
         <nav aria-label="Documentation (menu)" className="docs-nav">
-          <NavList current={current} />
+          <NavList current={current} lang={lang} />
         </nav>
       </details>
       <CurrentIntoView />

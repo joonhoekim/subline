@@ -3,6 +3,8 @@
 // Check the static export in out/ after `next build`:
 //
 //   - every Markdown file the site should render has a page, and the page has text;
+//   - every document under docs/ has its English beside it (x.md and x.en.md), with the same
+//     headings in number and level;
 //   - every link and image that points into the site resolves to a file of the export, and
 //     its #fragment to an element id of that page;
 //   - every link to a file or directory of the repository on GitHub names a path that exists
@@ -139,10 +141,36 @@ for (const line of expected) {
     if (info.proseText.length < Math.min(200, source / 3)) err(rel, `the page for ${file} is nearly empty (${info.proseText.length} characters from ${source})`);
   }
 }
+
+// Every document under docs/ and its English are a pair with the same outline.
+const outline = (file) => {
+  const levels = [];
+  let fence = false;
+  for (const line of fs.readFileSync(path.join(repo, file), "utf8").split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence && /^#{1,6}\s/.test(line)) levels.push(line.match(/^#+/)[0].length);
+  }
+  return levels.join("");
+};
+const files = new Set(expected.map((line) => line.split("\t")[1]));
+let translations = 0;
+for (const file of files) {
+  if (!file.startsWith("docs/")) continue;
+  if (file.endsWith(".en.md")) {
+    const original = file.slice(0, -".en.md".length) + ".md";
+    if (!files.has(original)) err(file, `the English of ${original}, which is not in the repository`);
+    continue;
+  }
+  const english = file.slice(0, -".md".length) + ".en.md";
+  if (!files.has(english)) err(file, `no English beside it (${english})`);
+  else if (outline(file) !== outline(english)) err(english, `its headings differ in number or level from ${file}`);
+  else translations++;
+}
+
 const landing = pages.get("index.html");
 if (!landing.ids.has("principles-title")) err("index.html", "the principles section is missing");
 
-console.log(`check-export: ${pages.size} pages (${docs} documents), ${internal} internal links, ${github} links to repository files, ${external} links to other sites`);
+console.log(`check-export: ${pages.size} pages (${docs} documents, ${translations} with their English), ${internal} internal links, ${github} links to repository files, ${external} links to other sites`);
 if (errors.length) {
   for (const e of errors) console.error(`  ${e}`);
   console.error(`check-export: ${errors.length} problem(s)`);

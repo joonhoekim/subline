@@ -219,23 +219,28 @@ export async function renderMarkdown(source: string, file: string, fallbackTitle
   return { title: meta.title || fallbackTitle, html: String(processed), toc };
 }
 
+/** The headings of a rendered doc in order, with the ids its page gives them (GitHub slugs, the leading H1 not counted). */
+export function headings(file: string): { id: string; text: string }[] {
+  const tree = unified().use(remarkParse).use(remarkGfm).parse(readDocSource(findDocByFile(file)!)) as MdRoot;
+  const slugger = new GithubSlugger();
+  const first = tree.children.findIndex((n) => n.type !== "html" && n.type !== "yaml");
+  const out: { id: string; text: string }[] = [];
+  visit(tree, "heading", (h, index, parent) => {
+    if (parent === tree && index === first && h.depth === 1) return;
+    const text = mdastToString(h).trim();
+    out.push({ id: slugger.slug(text), text });
+  });
+  return out;
+}
+
 /**
  * The route of a rendered doc with the fragment of its first heading that matches `heading`,
- * computed the way the page's ids are (GitHub slugs, the leading H1 not counted). Without a
+ * Without a
  * matching heading the route alone: a renamed section costs the fragment, not the build.
  */
 export function headingLink(file: string, heading: RegExp): string {
   const route = requireRoute(file);
-  const tree = unified().use(remarkParse).use(remarkGfm).parse(readDocSource(findDocByFile(file)!)) as MdRoot;
-  const slugger = new GithubSlugger();
-  const first = tree.children.findIndex((n) => n.type !== "html" && n.type !== "yaml");
-  let hit = "";
-  visit(tree, "heading", (h, index, parent) => {
-    if (parent === tree && index === first && h.depth === 1) return;
-    const text = mdastToString(h).trim();
-    const id = slugger.slug(text);
-    if (!hit && heading.test(text)) hit = id;
-  });
+  const hit = headings(file).find((h) => heading.test(h.text))?.id ?? "";
   if (!hit) console.warn(`site: ${file} has no heading matching ${heading}; linking to the page without a fragment`);
   return hit ? `${route}#${hit}` : route;
 }
