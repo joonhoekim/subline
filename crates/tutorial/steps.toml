@@ -221,8 +221,8 @@ en = "Come back to the first grid. Each grid has a number key of its own."
 id = "presets"
 figure = "grids"
 read = true
-ko = "오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭하면 그 격자의 메뉴가 열려요. 메뉴에서 그 격자의 배치를 프리셋으로 저장하고, 저장한 프리셋을 고르면 앱을 다시 실행해 같은 칸과 자리에 놓아요. 그 격자에 창이 있으면 빈 격자에 펼쳐요."
-en = "In the overview, hold a grid button or right-click it for that grid's menu. It saves the grid's arrangement as a preset, and picking a saved preset starts its apps again in the same cells and places, in an empty grid if that one has windows."
+ko = "오버뷰에서 격자 단추를 길게 누르거나 오른쪽 클릭하면 그 격자의 메뉴가 열려요. 맨 위의 숫자를 고르면 그 격자의 번호가 바뀌어요. 그 배치를 프리셋으로 저장하고, 저장한 프리셋을 고르면 앱을 다시 실행해 같은 칸과 자리에 놓아요. 그 격자에 창이 있으면 빈 격자에 펼쳐요."
+en = "In the overview, hold a grid button or right-click it for that grid's menu. A number at its top gives the grid that number. It saves the grid's arrangement as a preset, and picking a saved preset starts its apps again in the same cells and places, in an empty grid if that one has windows."
 
 [[chapter.step]]
 id = "display-focus"

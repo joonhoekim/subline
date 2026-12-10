@@ -118,6 +118,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Open { .. }
         | Request::MoveWindow { .. }
         | Request::Attention(_)
+        | Request::RenumberGrid { .. }
         | Request::DrawerButton { .. }
         | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
@@ -430,6 +431,12 @@ impl Subline {
             Request::Open { opens, place } => self.open(&opens, place).map(Response::Opened),
             Request::MoveWindow { id, place } => {
                 self.move_window(id, place).map(|()| Response::Handled)
+            }
+            Request::RenumberGrid { grid, to } => {
+                let (Some(grid), Some(to)) = (grid.checked_sub(1), to.checked_sub(1)) else {
+                    return Err("grids count from 1".into());
+                };
+                self.renumber_grid(grid, to).map(|()| Response::Handled)
             }
             Request::Attention(id) => {
                 let window = self

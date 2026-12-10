@@ -107,6 +107,15 @@ impl Grids {
         self.slots.get(grid)?.home.as_deref()
     }
 
+    /// Numbers `a` and `b` trade what they have: layout, owner, home, and the displays that
+    /// remember them.
+    pub fn swap(&mut self, a: usize, b: usize) {
+        self.slots.swap(a, b);
+        for (_, grid) in &mut self.remembered {
+            *grid = swapped(*grid, a, b);
+        }
+    }
+
     /// Every window in a grid.
     pub fn windows(&self) -> impl Iterator<Item = &Window> {
         self.slots.iter().flat_map(|s| s.layout.windows())
@@ -140,6 +149,15 @@ impl Grids {
 
     pub fn all_remembered(&self) -> &[(String, usize)] {
         &self.remembered
+    }
+}
+
+/// Number `grid` once `a` and `b` have traded.
+pub fn swapped(grid: usize, a: usize, b: usize) -> usize {
+    match grid {
+        g if g == a => b,
+        g if g == b => a,
+        g => g,
     }
 }
 

@@ -105,7 +105,7 @@ impl Subline {
             view.loc.x + SPACE_S,
             view.loc.x + view.size.w - SPACE_S - MENU_W,
         );
-        let choices = items.into_iter().map(|i| (i, i.label())).collect();
+        let choices: Vec<_> = items.into_iter().map(|i| (i, i.label())).collect();
         Some(PlacedMenu::over(
             x,
             rect.loc.y,

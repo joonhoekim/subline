@@ -136,6 +136,7 @@ Turning on `overview.list` (off by default) shows every cell, one row each, at t
 If `overview.esc` (on by default) is on, Esc leaves one stage at a time: from whole to the overview, and from the overview to the focused window (to that cell's home if it is an empty cell). With `overview.fit` on there is one stage, so it leaves at once.
 
 - Only then does the shell take Esc.
+- While a grid's menu is open, Esc only closes the menu.
 - When off, Esc goes to the focused app in the overview too. It is an option for users who use an app inside a large-zoom overview and want to send Esc to the app.
 - The Mod+O cycle is independent of Esc.
 
@@ -203,4 +204,5 @@ Below the cell list (if the list is off, upward from beside the dock at the bott
 - Changing the grid (a button, "+", Mod+number) does not leave the overview: the new grid is shown at the same stage. If it is another display's grid, the overview opens on that display.
 - Dropping a lifted tile on a button sends the window to that grid's current cell.
 - Dragging a button and dropping it on another display's row hands that grid over to that display. This is the only way to move a grid to another display ([Multiple displays](multi-display.en.md)).
-- A long press or a right click on a button opens that grid's menu: save the arrangement as a preset, and the five most recent presets ([Grid and cells](grid.en.md)). While the menu is open, touch in the overview belongs to the menu, and pressing outside only closes it.
+- A long press or a right click on a button opens that grid's menu: the numbers 1 to 9, save the arrangement as a preset, and the five most recent presets ([Grid and cells](grid.en.md)). While the menu is open, touch in the overview belongs to the menu, and pressing outside only closes it.
+- The numbers at the top of the menu are three rows of three, as Mod+number. This grid's number is bright, and numbers other grids have are in a raised color. Pressing one or typing its number key (the top row or the keypad) gives the grid that number ([renumbering](multi-display.en.md#the-overviews-grid-buttons)). Nine in one row across the menu's width would be too small to press with a finger.

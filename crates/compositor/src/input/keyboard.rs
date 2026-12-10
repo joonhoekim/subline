@@ -376,7 +376,7 @@ impl Subline {
     }
 
     /// The shell's own keys when no binding has the key: the open panel's, Esc putting home or
-    /// the overview away, and home's arrows and Enter.
+    /// the overview away, home's arrows and Enter, and an open grid menu's numbers.
     fn shell_key(&mut self, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
         let plain_esc =
             sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift);
@@ -385,6 +385,9 @@ impl Subline {
         }
         if self.home_key(sym, mods) {
             return Some(Press::Typed);
+        }
+        if self.grid_menu_key(mods, sym) {
+            return Some(Press::Taken);
         }
         if plain_esc
             && self.desk().shell.view == View::Overview

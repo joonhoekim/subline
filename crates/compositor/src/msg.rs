@@ -26,6 +26,7 @@ const USAGE: &[Line] = &[
     Line { commands: &["layout [--grid N]"], about: "the arrangement document of every grid or one, with its revision" },
     Line { commands: &["arrange <file>|-"], about: "the grids a document holds laid out as it says, at once or not at all; TOML, or JSON from {" },
     Line { commands: &["open <terminal[:command]|files|browser|spawn:command> [place]", "move-window <id> <place>", "attention <id>"], about: "place: --grid N [--cell X,Y] or --drawer <zone>, the middle cell 0,0 and y upward; open prints the window's id to be" },
+    Line { commands: &["renumber-grid <N> <to>"], about: "grid N takes number to, trading with a grid that had it; nothing moves" },
     Line { commands: &["preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>"], about: "grid arrangements kept by name" },
     Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "input-pad on|off"], about: "" },
     Line { commands: &["restart [binary]"], about: "waits until the restarted compositor answers; into another binary if given" },
@@ -244,6 +245,10 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
             place: place(rest).flatten().ok_or_else(usage)?,
         },
         [cmd, id] if cmd == "attention" => Request::Attention(id.parse()?),
+        [cmd, grid, to] if cmd == "renumber-grid" => Request::RenumberGrid {
+            grid: grid.parse()?,
+            to: to.parse()?,
+        },
         [cmd, n] if cmd == "drawer" => Request::Drawer(n.parse()?),
         [cmd, binding @ ..] if cmd == "perform" && !binding.is_empty() => {
             Request::Perform(binding.join(" "))
@@ -1173,6 +1178,11 @@ mod tests {
             ),
             ("move-window 12", None),
             ("attention 12", send(Request::Attention(12))),
+            (
+                "renumber-grid 1 5",
+                send(Request::RenumberGrid { grid: 1, to: 5 }),
+            ),
+            ("renumber-grid 1", None),
             ("arrange", None),
             (
                 "arrange /dev/null",

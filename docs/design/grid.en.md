@@ -300,5 +300,5 @@ The layout of a grid is kept under a name and laid out again later. A preset is 
 - When several unnamed saves are written at the same time, each gets a different number.
 - App rules ask other programs, so they run outside the compositor's event loop. A save answers after the file is written. `subline msg layout` fills in the same rules on the CLI side.
 - Where it is laid out: a preset of one grid goes to the chosen grid, otherwise to the current grid if it is empty, otherwise to a new grid. A preset that holds several grids goes to the grids of the numbers written in it. If a grid to lay out into has windows, it is not laid out. A preset that cannot be laid out is refused before the display is moved to that grid.
-- A long press or a right click on a grid button in the overview opens the grid menu: "Save as a preset" and the five most recent presets. Renaming and deleting are done in the settings app. Saving and failure are a one-line notification.
+- A long press or a right click on a grid button in the overview opens the grid menu: the numbers 1 to 9 ([renumbering](multi-display.en.md#the-overviews-grid-buttons)), "Save as a preset" and the five most recent presets. Renaming and deleting are done in the settings app. Saving and failure are a one-line notification.
 - Floating windows and keeping several displays at once are not handled.

@@ -10,7 +10,7 @@ Like Hyprland's workspaces, each grid belongs to one display, and a display show
 
 - Grids are numbered 1 to 9, and each grid has its own cells and current cell.
 - A display always has at least one grid. The same grid is never shown on two displays at once.
-- The size defaults to `grid.rows` and `grid.columns` and is set per grid with `grid.size_N` (`"COLUMNSxROWS"`, odd numbers only). The size follows the grid number, so it stays the same when the grid goes to another display.
+- The size defaults to `grid.rows` and `grid.columns` and is set per grid with `grid.size_N` (`"COLUMNSxROWS"`, odd numbers only). The size follows the grid number, so it stays the same when the grid goes to another display. Renumbering trades the sizes too (renumbering, below).
 - Splits inside a cell are remembered as ratios, so a grid is laid out again to fit the size and shape of the display that shows it, and the splits stay the same when it goes to another display.
 - There are at most 9 grids (there are nine number keys). With more than nine displays, the ones beyond get unnumbered grids that are handled only with the buttons of the overview.
 
@@ -56,6 +56,10 @@ Like Hyprland's workspaces, each grid belongs to one display, and a display show
 - Changing grids in the overview stays in the overview. Only actions that clearly go to a window or a cell leave the overview.
 - Dragging and dropping a tile on a button sends the window to the current cell of that grid. Dropping on "+" creates a new grid and puts it there.
 - **Handing over**: pressing a grid button and dragging and dropping it on the row of another display hands that grid over, and dragging a button of another display to this row brings it here. A grid that is handed over is shown at once on the display that received it, and the keyboard stays on the side that handed it over. The reason it is not handed over by dragging to the other display's screen: a pointer or finger that is pressing the shell does not leave that display.
+- **Renumbering**: picking one of 1 to 9 in the grid menu ([Overview](overview.en.md#grid-buttons)) gives the grid that number. If a grid has that number, the two trade numbers.
+  - Windows, cells, the display a grid belongs to and its original display, and the grid shown stay as they are; only the numbers change. Mod+N and the top bar follow the new numbers.
+  - The two `grid.size_N` settings are traded too, so that a grid meant only to get another number is not laid out again at the new number's size, moving windows between cells.
+  - The numbers written in preset files are not changed. A preset holding several grids goes to those numbers when it is opened.
 - **Opening on all displays together** (`overview.all_displays`, on by default): when the overview opens on one display, the other displays open it too, and when it is left they leave together. The stages between the overview and whole are followed together too. The focus is not moved.
 
 ## Main display

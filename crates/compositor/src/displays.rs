@@ -1028,6 +1028,47 @@ impl Subline {
         self.grids_settle(&[(i, grid)]);
     }
 
+    /// Grid `grid` takes number `to`, and a grid that had it takes `grid`'s. Nothing moves: each
+    /// display shows what it showed, and the grids' own sizes (`grid.size_N`) trade too.
+    pub fn renumber_grid(&mut self, grid: usize, to: usize) -> Result<(), String> {
+        if grid >= MAX_GRIDS || to >= MAX_GRIDS {
+            return Err(format!("grids are numbered 1 to {MAX_GRIDS}"));
+        }
+        if !self.grid_exists(grid) {
+            return Err(format!("no grid {}", grid + 1));
+        }
+        if grid == to {
+            return Ok(());
+        }
+        tracing::debug!(grid, to, "grid renumbered");
+        self.grids.swap(grid, to);
+        let swapped = |g| crate::grids::swapped(g, grid, to);
+        for display in &mut self.displays.list {
+            display.grid = swapped(display.grid);
+        }
+        self.displays.unplugged_grid = swapped(self.displays.unplugged_grid);
+        let own = |g: usize| self.settings.grid_sizes.get(&(g + 1)).copied();
+        let (a, b) = (own(grid), own(to));
+        if a != b {
+            let written = crate::settings::change(|text| {
+                subline_config::edit_grid_size(
+                    &subline_config::edit_grid_size(text, grid, b)?,
+                    to,
+                    a,
+                )
+            });
+            match written {
+                Ok(()) => self.settings_load(false),
+                Err(err) => tracing::warn!(%err, "grid sizes: not saved"),
+            }
+        }
+        self.relayout();
+        self.request_redraw();
+        self.session_changed();
+        self.verify_invariants();
+        Ok(())
+    }
+
     /// The focused window to grid `grid`, into its current cell as a new window there goes.
     /// When a display shows that grid the keyboard goes along; otherwise it stays here unless
     /// `grid.send_follows` brings the grid here after it.

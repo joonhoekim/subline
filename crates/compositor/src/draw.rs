@@ -7,7 +7,7 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
-use crate::theme::SPACE_S;
+use crate::theme::{ROW, SPACE_S, SPACE_XS};
 use crate::{
     home::Home,
     icons::{Icon, Icons},
@@ -226,55 +226,104 @@ pub const MENU_W: i32 = 220;
 pub const MENU_PAD: i32 = SPACE_S;
 const MENU_TITLE: i32 = 40;
 const MENU_ROW: i32 = 56;
+/// A pad's keys to a row.
+const MENU_KEYS_ACROSS: usize = 3;
 /// Between a menu and what it is for.
 pub const MENU_GAP: i32 = SPACE_S;
 
-/// A menu of `rows` finger-sized rows under its title, its panel `MENU_W` wide from `x`: above
-/// the line `y` when `up`, else below it. The panel and each row.
+/// What a menu offers: a pad of keys under its title, three to a row, then its rows.
+pub struct Choices<C> {
+    pub keys: Vec<(C, String, KeyLook)>,
+    pub rows: Vec<(C, String)>,
+}
+
+impl<C> From<Vec<(C, String)>> for Choices<C> {
+    fn from(rows: Vec<(C, String)>) -> Self {
+        Self {
+            keys: Vec::new(),
+            rows,
+        }
+    }
+}
+
+/// A pad's key: lit for what is chosen now, raised for what something else has, else plain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyLook {
+    Lit,
+    Taken,
+    Free,
+}
+
+/// A menu of a pad of `keys` and `rows` finger-sized rows under its title, its panel `MENU_W`
+/// wide from `x`: above the line `y` when `up`, else below it. The panel, and each key then
+/// each row.
 pub fn menu_place(
     x: i32,
     y: i32,
+    keys: usize,
     rows: usize,
     up: bool,
 ) -> (Rectangle<i32, Logical>, Vec<Rectangle<i32, Logical>>) {
-    let h = menu_height(rows);
+    let h = menu_height(keys, rows);
     let top = if up { y - MENU_GAP - h } else { y + MENU_GAP };
     let panel = Rectangle::new((x, top).into(), (MENU_W, h).into());
-    let rows = (0..rows as i32)
-        .map(|i| {
-            Rectangle::new(
-                (x + MENU_PAD, top + MENU_PAD + MENU_TITLE + i * MENU_ROW).into(),
-                (MENU_W - 2 * MENU_PAD, MENU_ROW).into(),
-            )
-        })
-        .collect();
-    (panel, rows)
+    let inner = MENU_W - 2 * MENU_PAD;
+    let key_w = inner / MENU_KEYS_ACROSS as i32;
+    let pad_top = top + MENU_PAD + MENU_TITLE;
+    let rows_top = pad_top + pad_height(keys);
+    let keys = (0..keys).map(|i| {
+        let (column, row) = ((i % MENU_KEYS_ACROSS) as i32, (i / MENU_KEYS_ACROSS) as i32);
+        Rectangle::new(
+            (x + MENU_PAD + column * key_w, pad_top + row * ROW).into(),
+            (key_w, ROW).into(),
+        )
+    });
+    let rows = (0..rows as i32).map(|i| {
+        Rectangle::new(
+            (x + MENU_PAD, rows_top + i * MENU_ROW).into(),
+            (inner, MENU_ROW).into(),
+        )
+    });
+    (panel, keys.chain(rows).collect())
 }
 
-fn menu_height(rows: usize) -> i32 {
-    2 * MENU_PAD + MENU_TITLE + rows as i32 * MENU_ROW
+fn pad_height(keys: usize) -> i32 {
+    keys.div_ceil(MENU_KEYS_ACROSS) as i32 * ROW
 }
 
-/// A row of a placed menu: where it is, the choice it makes and its words.
+fn menu_height(keys: usize, rows: usize) -> i32 {
+    2 * MENU_PAD + MENU_TITLE + pad_height(keys) + rows as i32 * MENU_ROW
+}
+
+/// A row of a placed menu, or a key of its pad: where it is, the choice it makes and its words.
 pub struct MenuRow<C> {
     pub rect: Rectangle<i32, Logical>,
     pub choice: C,
     pub text: String,
+    /// How it looks when it is a key of the pad.
+    pub key: Option<KeyLook>,
 }
 
-/// A menu placed by what it is for: its panel, title and rows, and the point on its edge nearest
-/// what it belongs to, which it grows from.
+/// A menu placed by what it is for: its panel, title, keys and rows, and the point on its edge
+/// nearest what it belongs to, which it grows from.
 pub struct PlacedMenu<C> {
     pub panel: Rectangle<i32, Logical>,
     pub title: String,
+    /// The pad's keys first, then the rows.
     pub rows: Vec<MenuRow<C>>,
     pub from: Point<i32, Logical>,
 }
 
 impl<C> PlacedMenu<C> {
     /// From `x` over the line `y`, growing from `from_x` on its bottom edge.
-    pub fn over(x: i32, y: i32, from_x: i32, title: String, choices: Vec<(C, String)>) -> Self {
-        Self::at(x, y, true, from_x, title, choices)
+    pub fn over(
+        x: i32,
+        y: i32,
+        from_x: i32,
+        title: String,
+        choices: impl Into<Choices<C>>,
+    ) -> Self {
+        Self::at(x, y, true, from_x, title, choices.into())
     }
 
     /// From `x` under the line `under`, or over the line `over` when it would end below `end`;
@@ -286,24 +335,38 @@ impl<C> PlacedMenu<C> {
         end: i32,
         from_x: i32,
         title: String,
-        choices: Vec<(C, String)>,
+        choices: impl Into<Choices<C>>,
     ) -> Self {
-        match under + MENU_GAP + menu_height(choices.len()) > end {
+        let choices = choices.into();
+        match under + MENU_GAP + menu_height(choices.keys.len(), choices.rows.len()) > end {
             true => Self::at(x, over, true, from_x, title, choices),
             false => Self::at(x, under, false, from_x, title, choices),
         }
     }
 
-    fn at(x: i32, y: i32, up: bool, from_x: i32, title: String, choices: Vec<(C, String)>) -> Self {
-        let (panel, rects) = menu_place(x, y, choices.len(), up);
+    fn at(x: i32, y: i32, up: bool, from_x: i32, title: String, choices: Choices<C>) -> Self {
+        let (panel, rects) = menu_place(x, y, choices.keys.len(), choices.rows.len(), up);
         let from_y = match up {
             true => panel.loc.y + panel.size.h,
             false => panel.loc.y,
         };
+        let keys = choices
+            .keys
+            .into_iter()
+            .map(|(choice, text, look)| (choice, text, Some(look)));
+        let rows = choices
+            .rows
+            .into_iter()
+            .map(|(choice, text)| (choice, text, None));
         let rows = rects
             .into_iter()
-            .zip(choices)
-            .map(|(rect, (choice, text))| MenuRow { rect, choice, text })
+            .zip(keys.chain(rows))
+            .map(|(rect, (choice, text, key))| MenuRow {
+                rect,
+                choice,
+                text,
+                key,
+            })
             .collect();
         Self {
             panel,
@@ -335,6 +398,7 @@ impl<C> PlacedMenu<C> {
         DrawnMenu {
             panel: self.panel,
             title: self.title,
+            keys: self.rows.iter().map_while(|r| r.key).collect(),
             rows: self.rows.into_iter().map(|r| (r.rect, r.text)).collect(),
             marks: Vec::new(),
             pressed,
@@ -350,13 +414,15 @@ impl<C: PartialEq> PlacedMenu<C> {
     }
 }
 
-/// A menu placed by `menu_place` as drawn: its panel, title, rows' words and whether a row is a
-/// setting on or off, the row a finger is on, and the point on its edge nearest what it belongs
-/// to, which it grows from.
+/// A menu placed by `menu_place` as drawn: its panel, title, how its pad's keys look, its keys'
+/// and rows' words and whether a row is a setting on or off, the key or row a finger is on, and
+/// the point on its edge nearest what it belongs to, which it grows from.
 #[derive(Clone)]
 pub struct DrawnMenu {
     pub panel: Rectangle<i32, Logical>,
     pub title: String,
+    /// The first of `rows` are the pad's keys, one look each.
+    pub keys: Vec<KeyLook>,
     pub rows: Vec<(Rectangle<i32, Logical>, String)>,
     pub marks: Vec<Option<bool>>,
     pub pressed: Option<usize>,
@@ -445,6 +511,7 @@ where
     let DrawnMenu {
         panel,
         title,
+        keys,
         rows,
         marks,
         pressed,
@@ -490,7 +557,34 @@ where
     ));
     elements.extend(put(label, renderer, loc));
     let mut shades = Vec::new();
-    for (i, (row, text)) in rows.iter().enumerate() {
+    for (i, ((key, text), &look)) in rows.iter().zip(keys).enumerate() {
+        let label = paint.label(text, FONT, pal.white, scale);
+        let loc = Point::from((
+            key.loc.x + (key.size.w - label.size.w) / 2,
+            key.loc.y + (key.size.h - label.size.h) / 2,
+        ));
+        elements.extend(put(label, renderer, loc));
+        let shade = match (look, pressed == Some(i)) {
+            (KeyLook::Lit, _) => Some(pal.accent),
+            (KeyLook::Taken, true) => Some(pal.track),
+            (KeyLook::Taken, false) | (KeyLook::Free, true) => Some(pal.raised),
+            (KeyLook::Free, false) => None,
+        };
+        if let Some(shade) = shade {
+            let inset = SPACE_XS / 2;
+            shades.extend(put(
+                paint.rounded(
+                    (key.size.w - 2 * inset, key.size.h - 2 * inset).into(),
+                    crate::parts::radius(RADIUS - MENU_PAD),
+                    shade,
+                    scale,
+                ),
+                renderer,
+                key.loc + Point::from((inset, inset)),
+            ));
+        }
+    }
+    for (i, (row, text)) in rows.iter().enumerate().skip(keys.len()) {
         let mark = marks.get(i).copied().flatten();
         let room = if mark.is_some() {
             MARK + 2 * MENU_PAD
@@ -982,6 +1076,7 @@ mod tests {
         let menu = DrawnMenu {
             panel: Rectangle::new((0, 0).into(), (100, 100).into()),
             title: "a".into(),
+            keys: Vec::new(),
             rows: Vec::new(),
             marks: Vec::new(),
             pressed: None,

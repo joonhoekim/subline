@@ -931,3 +931,74 @@ fn with_motion_off_the_overview_is_there_at_once() {
 fn below(at: subline_ipc::CellAt) -> subline_ipc::CellAt {
     subline_ipc::CellAt::new(at.x, at.y - 1)
 }
+
+/// Each grid's number and windows.
+fn numbered(c: &Compositor) -> Vec<(usize, Vec<u64>)> {
+    c.state()
+        .grids
+        .into_iter()
+        .map(|g| (g.number, g.windows))
+        .collect()
+}
+
+#[test]
+fn a_grids_menu_gives_it_another_number_by_a_tap_or_a_key() {
+    let c = Compositor::start("1520x952");
+    let _a = c.window("test.a");
+    c.send(Request::grid(2));
+    let _b = c.window("test.b");
+    c.send(Request::grid(1));
+    c.wait_still();
+    let before = numbered(&c);
+    let [(1, a), (2, b)] = &before[..] else {
+        panic!("{before:?}");
+    };
+    let (a, b) = (a.clone(), b.clone());
+    c.action(Action::Overview);
+    c.wait_still();
+    let hits = || c.state().overview_hits;
+    let middle = |name: &str| {
+        let r = wait_for(name, || hits().into_iter().find(|h| h.name == name)).rect;
+        c.at_px((
+            r[0] as f64 + r[2] as f64 / 2.0,
+            r[1] as f64 + r[3] as f64 / 2.0,
+        ))
+    };
+    let numbers = || {
+        hits()
+            .into_iter()
+            .filter(|h| h.name.starts_with("number:"))
+            .count()
+    };
+    let open_menu = |grid: usize| {
+        c.pointer_to(middle(&format!("grid:{grid}")));
+        c.click_secondary();
+        wait_for("the menu's numbers", || (numbers() == 9).then_some(()));
+    };
+
+    open_menu(1);
+    c.tap(middle("number:2"));
+    wait_for("the two traded", || {
+        (numbered(&c) == [(1, b.clone()), (2, a.clone())]).then_some(())
+    });
+    assert_eq!(numbers(), 0, "the menu closed");
+    assert_eq!(
+        c.state().displays[0].grid,
+        2,
+        "the display shows what it showed"
+    );
+    assert_eq!(c.state().view, View::Overview);
+
+    open_menu(2);
+    c.key(4);
+    wait_for("to a free number by its key", || {
+        (numbered(&c) == [(1, b.clone()), (3, a.clone())]).then_some(())
+    });
+    assert_eq!(c.state().displays[0].grid, 3);
+
+    open_menu(3);
+    c.key(1);
+    wait_for("Esc closes the menu", || (numbers() == 0).then_some(()));
+    assert_eq!(c.state().view, View::Overview, "and only the menu");
+    assert_eq!(numbered(&c), [(1, b.clone()), (3, a.clone())]);
+}

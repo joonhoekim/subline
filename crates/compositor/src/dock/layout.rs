@@ -296,7 +296,7 @@ impl Dock {
             .and_then(|_| crate::state::window_title(item.windows.first()?))
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| name(home, item));
-        let choices = choices
+        let choices: Vec<_> = choices
             .into_iter()
             .map(|choice| {
                 let text = match choice {

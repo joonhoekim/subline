@@ -218,6 +218,12 @@ pub enum Request {
         id: u64,
         place: Place,
     },
+    /// Grid `grid` takes number `to`, counted from 1, as the overview's grid menu does: a grid
+    /// that had it takes `grid`'s. No window or display moves.
+    RenumberGrid {
+        grid: usize,
+        to: usize,
+    },
     /// Window `id` waits for attention, as one that asked to come forward and could not.
     Attention(u64),
     /// Asks window `id` to close, as close-window asks the focused one.

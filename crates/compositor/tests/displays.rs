@@ -1006,3 +1006,68 @@ fn a_sent_window_is_followed_only_when_the_setting_says() {
         );
     }
 }
+
+#[test]
+fn a_grid_renumbered_keeps_its_windows_display_and_size() {
+    let compositor = Compositor::new("1520x952,1280x720")
+        .config("version = 1\n[grid]\nsize_1 = \"5x3\"\n")
+        .start();
+    let _a = compositor.window("test.a");
+    let _b = compositor.window("test.b");
+    compositor.send(Request::send_to_grid(2));
+    compositor.wait_still();
+    let before = grids(&compositor);
+    let shown = displays(&compositor);
+    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2")]);
+
+    let renumber = |grid, to| match compositor.send(Request::RenumberGrid { grid, to }) {
+        Response::Handled => {}
+        other => panic!("{other:?}"),
+    };
+    renumber(1, 5);
+    assert_eq!(owners(&compositor), [(2, "headless-2"), (5, "headless")]);
+    assert_eq!(grids(&compositor), [before[1].clone(), before[0].clone()]);
+    assert_eq!(
+        displays(&compositor),
+        (vec![5, 2], shown.1),
+        "nothing moves"
+    );
+    let size = |n| {
+        compositor
+            .state()
+            .grids
+            .into_iter()
+            .find(|g| g.number == n)
+            .and_then(|g| g.size)
+    };
+    assert_eq!(size(5), Some([3, 5]), "its size goes with it");
+    let config = compositor.config_text();
+    assert!(
+        config.contains("size_5 = \"5x3\"") && !config.contains("size_1"),
+        "{config}"
+    );
+
+    renumber(5, 2);
+    assert_eq!(
+        owners(&compositor),
+        [(2, "headless"), (5, "headless-2")],
+        "to a number taken: the two trade"
+    );
+    assert_eq!(displays(&compositor), (vec![2, 5], shown.1));
+    assert_eq!(size(2), Some([3, 5]));
+
+    compositor.send(Request::grid(5));
+    assert_eq!(displays(&compositor).1, 1, "Mod+N follows the number");
+
+    assert!(
+        compositor
+            .reply(Request::RenumberGrid { grid: 3, to: 1 })
+            .is_err(),
+        "no grid 3"
+    );
+    assert!(
+        compositor
+            .reply(Request::RenumberGrid { grid: 2, to: 10 })
+            .is_err()
+    );
+}

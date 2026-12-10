@@ -1,12 +1,17 @@
 //! A grid's menu in the overview, opened by holding its button or a right click on it: the
-//! grid's arrangement saved as a preset, or a preset brought back into it ([presets](crate::preset)).
+//! numbers 1 to 9 to give the grid another, the grid's arrangement saved as a preset, or a
+//! preset brought back into it ([presets](crate::preset)).
 
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::{
+    input::keyboard::{Keysym, ModifiersState},
+    utils::{Logical, Point, Rectangle},
+};
 use subline_i18n::tr;
 
 use crate::{
-    draw::{DrawnMenu, PlacedMenu},
+    draw::{Choices, DrawnMenu, KeyLook, PlacedMenu},
     feedback::Cue,
+    grids::MAX_GRIDS,
     state::Subline,
 };
 
@@ -15,6 +20,8 @@ const RECENT: usize = 5;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum GridChoice {
+    /// The grid takes this number (from 0), trading with a grid that had it.
+    Number(usize),
     Save,
     Load(String),
 }
@@ -63,15 +70,26 @@ impl Subline {
         closed
     }
 
-    fn grid_menu_choices() -> Vec<(GridChoice, String)> {
-        let mut choices = vec![(GridChoice::Save, tr!("preset-save"))];
-        choices.extend(
+    /// The numbers, grid `grid`'s lit and the others' raised, then the presets.
+    fn grid_menu_choices(&self, grid: usize) -> Choices<GridChoice> {
+        let keys = (0..MAX_GRIDS)
+            .map(|g| {
+                let look = match g {
+                    g if g == grid => KeyLook::Lit,
+                    g if self.grid_exists(g) => KeyLook::Taken,
+                    _ => KeyLook::Free,
+                };
+                (GridChoice::Number(g), (g + 1).to_string(), look)
+            })
+            .collect();
+        let mut rows = vec![(GridChoice::Save, tr!("preset-save"))];
+        rows.extend(
             crate::preset::list()
                 .into_iter()
                 .take(RECENT)
                 .map(|name| (GridChoice::Load(name.clone()), name)),
         );
-        choices
+        Choices { keys, rows }
     }
 
     /// The menu open on the display at hand, within `view`: under the grid's button, or over it
@@ -90,7 +108,7 @@ impl Subline {
             view.loc.y + view.size.h,
             chip.loc.x + chip.size.w / 2,
             tr!("preset-grid", grid = grid + 1),
-            Self::grid_menu_choices(),
+            self.grid_menu_choices(grid),
         ))
     }
 
@@ -109,6 +127,11 @@ impl Subline {
         self.grid_menu_close();
         tracing::info!(grid, ?choice, "grid menu");
         match choice {
+            GridChoice::Number(to) => {
+                if let Err(err) = self.renumber_grid(grid, to) {
+                    tracing::warn!(err, "grid menu");
+                }
+            }
             GridChoice::Save => {
                 let told = |s: &mut Self, result: Result<String, String>| match result {
                     Ok(name) => s.notes_post(
@@ -142,6 +165,34 @@ impl Subline {
         }
     }
 
+    /// A key while a grid's menu is open on the display at hand: a number from 1 to 9 (on the
+    /// top row or the keypad) picks it, Esc closes the menu.
+    pub fn grid_menu_key(&mut self, mods: &ModifiersState, sym: Keysym) -> bool {
+        if self.desk().scene.overview.menu.open.is_none()
+            || mods.ctrl
+            || mods.alt
+            || mods.logo
+            || mods.shift
+        {
+            return false;
+        }
+        if sym == Keysym::Escape {
+            return self.grid_menu_close();
+        }
+        let raw = sym.raw();
+        let number = [Keysym::_1.raw(), Keysym::KP_1.raw()]
+            .into_iter()
+            .find(|&one| (one..one + MAX_GRIDS as u32).contains(&raw))
+            .map(|one| (raw - one) as usize);
+        match number {
+            Some(to) => {
+                self.grid_menu_choose(GridChoice::Number(to));
+                true
+            }
+            None => false,
+        }
+    }
+
     /// A right click in the overview: a grid's menu by its button, or away from it the menu
     /// closes.
     pub fn overview_secondary(&mut self, pos: Point<f64, Logical>) -> bool {
@@ -161,8 +212,8 @@ impl Subline {
         }
     }
 
-    /// The grids' buttons ("grid:<n>") and the open menu's rows ("menu:<words>") in sight on
-    /// the display at hand, from its corner.
+    /// The grids' buttons ("grid:<n>"), the open menu's numbers ("number:<n>") and rows
+    /// ("menu:<words>") in sight on the display at hand, from its corner.
     pub fn overview_hits(&self) -> Vec<subline_ipc::ControlHit> {
         let Some(view) = self
             .viewport()
@@ -186,11 +237,10 @@ impl Subline {
             .map(|c| hit(format!("grid:{}", c.grid + 1), c.rect))
             .collect();
         if let Some(menu) = self.grid_menu_on(view) {
-            hits.extend(
-                menu.rows
-                    .into_iter()
-                    .map(|r| hit(format!("menu:{}", r.text), r.rect)),
-            );
+            hits.extend(menu.rows.into_iter().map(|r| {
+                let kind = if r.key.is_some() { "number" } else { "menu" };
+                hit(format!("{kind}:{}", r.text), r.rect)
+            }));
         }
         hits
     }
