@@ -170,14 +170,15 @@ pub(crate) const EMPTY_WAIT: Duration = Duration::from_secs(30);
 /// How long after a suspend was turned down it is asked for again.
 const SUSPEND_AGAIN: Duration = Duration::from_secs(300);
 
+/// What happened. `IdleInhibit`, `SuspendInhibit` and `Ac` are only noted: they are told ahead of
+/// another event (an input, the lid opened, a tick), which does what is due, so that someone back
+/// after long counts first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     /// A key pressed, a touch, the pointer: the person is there.
     Input,
     /// Only time passed.
     Tick,
-    // The next three are told ahead of the event that brought them up (an input, the lid opened,
-    // a tick): that one, not they, does what is due, so someone back after long counts first.
     /// Whether an app keeps the screen from idling (a visible idle-inhibit surface, the portal's
     /// idle inhibit).
     IdleInhibit(bool),
@@ -245,8 +246,8 @@ pub struct Policy {
     idle_inhibited: bool,
     suspend_inhibited: bool,
     on_ac: bool,
-    /// When the charger was pulled out: idle sleep on the battery counts from then.
-    unplugged_at: Option<Instant>,
+    /// When the charger was plugged in or pulled out: idle sleep counts from then.
+    charger_changed_at: Option<Instant>,
     panel_held: bool,
     delay: bool,
     /// Asked to sleep by itself and not answered yet: not asked again until the person is back.
@@ -273,7 +274,7 @@ impl Policy {
             idle_inhibited: false,
             suspend_inhibited: false,
             on_ac: false,
-            unplugged_at: None,
+            charger_changed_at: None,
             panel_held: false,
             delay: false,
             suspend_asked: false,
@@ -317,7 +318,7 @@ impl Policy {
             }
             Event::Ac(on) => {
                 if on != self.on_ac {
-                    self.unplugged_at = (!on).then_some(now);
+                    self.charger_changed_at = Some(now);
                 }
                 self.on_ac = on;
                 return fx;
@@ -468,7 +469,7 @@ impl Policy {
 
     /// What idle sleep counts from.
     fn sleep_idle_from(&self) -> Instant {
-        self.unplugged_at
+        self.charger_changed_at
             .map_or(self.last_input, |at| at.max(self.last_input))
     }
 
@@ -1089,6 +1090,21 @@ mod tests {
         assert!(c.tick(2400.0).is_empty(), "not as it is pulled out");
         assert_eq!(c.due(), Some(3300.0));
         assert_eq!(c.tick(3300.0), [Lock, Suspend]);
+    }
+
+    #[test]
+    fn idle_sleep_on_the_charger_counts_from_it_plugged_in() {
+        let mut c = Clock::new(Knobs {
+            off_after: None,
+            suspend_battery: None,
+            suspend_ac: Some(Duration::from_secs(30 * 60)),
+            ..Knobs::default()
+        });
+        assert!(c.tick(2400.0).is_empty());
+        c.on(2400.0, Event::Ac(true));
+        assert!(c.tick(2400.0).is_empty(), "not as it is plugged in");
+        assert_eq!(c.due(), Some(4200.0));
+        assert_eq!(c.tick(4200.0), [Lock, Suspend]);
     }
 
     #[test]

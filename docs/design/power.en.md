@@ -31,7 +31,7 @@ There are three separate axes. One axis changes another only by the rules below.
 | Idle for `display.idle_off_min` | Turn off |
 | `lock.after_off` after turning off | Lock. Turned on again within it, the device is used without a password |
 | `lock.idle_off` on the lock screen | Turn off |
-| Idle for `power.suspend_idle_min_battery` / `_ac` | Sleep. By default it sleeps only on battery (15 minutes). Plugged in, it does not sleep by default. The supplies (`online` in `power_supply`) say whether it is plugged in, and only where there are none does the battery discharging tell: with a charge limit or a heavy load it discharges while plugged in too. Unplugged, the time counts from then |
+| Idle for `power.suspend_idle_min_battery` / `_ac` | Sleep. By default it sleeps only on battery (15 minutes). Plugged in, it does not sleep by default. The supplies (`online` in `power_supply`) say whether it is plugged in, and only where there are none does the battery discharging tell: with a charge limit or a heavy load it discharges while plugged in too. Plugging in or unplugging, the time counts from then |
 | Short press of the power key | As `power.key` says: if on, turn off and lock (default, like a handheld device), turn off only, or sleep. If off, turn on |
 | Lid closed | If another display is on, only the built-in panel turns off ([Multiple displays](multi-display.en.md)). If not, as `power.lid` says (default: lock and sleep). subline handles the lid, so logind's `handle-lid-switch` is inhibited |
 | Lid opened | The built-in panel turns on. If locked, it is the lock screen |

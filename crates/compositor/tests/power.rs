@@ -249,7 +249,6 @@ fn a_battery_running_down_on_the_charger_does_not_count_as_on_battery() {
         .start();
     let supply = |file: &str, text: &str| {
         let path = c.machine(&format!("/sys/class/power_supply/{file}"));
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     };
     let read = |level: &str| {
