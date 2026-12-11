@@ -48,6 +48,7 @@ Auto brightness does not move while the screen is dimmed or off ([Screen color a
 ### Inhibitors from apps
 
 - idle-inhibit (visible surfaces only) and `idle` of the portal's Inhibit prevent dimming, turning off, locking after turning off and idle sleep. While locked there is no visible window, so neither prevents anything.
+- Once everything that prevented it has let go, idle is counted again from then: the device does not turn off or sleep the moment a video ends, or between two videos. Locked while it is prevented, it counts from the lock. Only what was prevented starts over, so letting go of sleep alone leaves the time to turn the screen off as it was.
 - The portal's `suspend` prevents only idle sleep, and does so while locked too. It does not prevent sleep from the power menu, the lid or logind.
 - `logout` and `user-switch` are only recorded ([Portal](portal.en.md)).
 - logind's inhibitors are kept by logind.
@@ -105,6 +106,7 @@ Both are control center tiles and are also turned on and off by actions (`lock-h
 
 - While locked it still prevents idle sleep: a build goes on. The locked screen turns off as usual.
 - It does not prevent the lid, the power key or a sleep asked for by name.
+- Turned off, by hand or when its time is up, idle is counted again from then, as with an app's inhibitor.
 
 ## Power saver
 

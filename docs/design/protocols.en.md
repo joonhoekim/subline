@@ -44,7 +44,7 @@ These are privileged globals: sandboxed apps do not see them (**Sandbox** below)
 | `zwlr_layer_shell_v1` | Waybar, swaybg, fuzzel, mako, quickshell shells | **layer-shell** below |
 | `ext_session_lock_manager_v1` | swaylock, the lock of an outside shell | **Lock** below |
 | `zwlr_output_manager_v1` | kanshi, wlr-randr | [Multiple displays](multi-display.en.md) |
-| `ext_idle_notifier_v1` | swayidle | Every input (touch, key, pointer) is activity. When a window inhibits idle, ordinary notifications are held back, and input idle notifications are not |
+| `ext_idle_notifier_v1` | swayidle | Every input (touch, key, pointer) is activity. When a window inhibits idle, ordinary notifications are held back and count again from when it lets go, and input idle notifications are not |
 | `ext_foreign_toplevel_list_v1` | Taskbars, picking a window for window capture | Title and app id of every window (dialogs included) |
 | `zwlr_foreign_toplevel_manager_v1` | Waybar, outside shells | The one activated window is the window that has the keyboard. Activate shows that window's grid and focuses it (its parent, if it is a dialog). Close asks the window to close. Turning fullscreen on and off takes the same path as the app's own request. Minimize and maximize requests are dropped because this is a tiling shell |
 | `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch` | Read and write the clipboard and the primary selection without a window |

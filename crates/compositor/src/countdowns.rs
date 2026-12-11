@@ -119,8 +119,7 @@ impl Subline {
         self.power_event(subline_power::Event::Tick);
     }
 
-    /// From outside, as by a hand: it counts as the person being there, so a pause of the last
-    /// running timer after a long idle does not put the machine to sleep at once.
+    /// From outside, as by a hand: it counts as the person being there.
     pub fn countdown_command(&mut self, command: CountdownCommand) -> Result<Option<u32>, String> {
         self.power_input();
         let now = self.countdowns_now();
@@ -247,8 +246,6 @@ impl Subline {
             .ending(now.boot)
             .any(|t| t.ends.notify);
         if alerts {
-            // Woken while the timers still hold sleep off: with them gone the policy would see
-            // the idle time before and sleep at once.
             self.power_event(subline_power::Event::Screen(true));
         }
         let due = self.countdowns.model.due(now.boot);

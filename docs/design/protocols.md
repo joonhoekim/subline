@@ -44,7 +44,7 @@ subline이 내놓는 Wayland 전역과, 앱과 데스크톱 도구가 그것으�
 | `zwlr_layer_shell_v1` | Waybar, swaybg, fuzzel, mako, quickshell 셸 | 아래 **layer-shell** |
 | `ext_session_lock_manager_v1` | swaylock, 바깥 셸의 잠금 | 아래 **잠금** |
 | `zwlr_output_manager_v1` | kanshi, wlr-randr | [여러 디스플레이](multi-display.md) |
-| `ext_idle_notifier_v1` | swayidle | 모든 입력(터치, 키, 포인터)이 활동이다. 유휴를 막는 창이 있으면 일반 알림은 미뤄지고, 입력 유휴 알림은 막지 않는다 |
+| `ext_idle_notifier_v1` | swayidle | 모든 입력(터치, 키, 포인터)이 활동이다. 유휴를 막는 창이 있으면 일반 알림은 미뤄져 막기가 풀린 때부터 다시 재고, 입력 유휴 알림은 막지 않는다 |
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
 | `zwlr_foreign_toplevel_manager_v1` | Waybar, 바깥 셸 | 활성은 키보드를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 경로다. 최소화·최대화 요청은 타일링 셸이라 버린다 |
 | `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch` | 창 없이 클립보드와 기본 선택을 읽고 쓴다 |

@@ -54,6 +54,8 @@ pub struct Power {
     touched: Instant,
     pub inhibitors: HashSet<WlSurface>,
     inhibited: bool,
+    /// When the idle steps were last let go: idle notifications count from then too.
+    let_go: Instant,
     /// The portal's suspend inhibit, as last told to the policy.
     suspend_inhibited: bool,
     on_ac: Option<bool>,
@@ -119,6 +121,7 @@ impl Default for Power {
             touched: now,
             inhibitors: HashSet::new(),
             inhibited: false,
+            let_go: now,
             suspend_inhibited: false,
             on_ac: None,
             ac_told: None,
@@ -299,6 +302,9 @@ impl Subline {
         let now = self.power_now();
         let inhibited = self.power_inhibited();
         if inhibited != self.power.inhibited {
+            if !inhibited {
+                self.power.let_go = Instant::now();
+            }
             self.power.inhibited = inhibited;
             self.power
                 .policy
@@ -774,6 +780,12 @@ impl Subline {
 
     pub fn power_idle_for(&self) -> Duration {
         self.power.last_input.elapsed()
+    }
+
+    /// Since the last input or, if later, since the idle steps were let go; None while held off.
+    pub fn power_quiet_for(&mut self) -> Option<Duration> {
+        self.power_sync();
+        (!self.power.inhibited).then(|| self.power.last_input.max(self.power.let_go).elapsed())
     }
 
     /// A window, an app through the portal or keep awake keeps the screen from going idle,

@@ -93,7 +93,14 @@ fn an_apps_inhibit_holds_the_idle_steps_while_its_request_lasts() {
         c.state().power.inhibitors.is_empty().then_some(())
     });
     c.advance(1.0);
-    assert!(c.state().screen_off, "long idle, once let go");
+    let s = c.state();
+    assert!(
+        !s.screen_off && !s.locked && s.power.suspends == 0,
+        "not as it lets go: {:?}",
+        s.power
+    );
+    c.advance(300.0);
+    assert!(c.state().screen_off, "idle counted from then");
 
     c.pointer_by(4.0, 4.0);
     let slept = c.state().power.suspends;
@@ -107,6 +114,7 @@ fn an_apps_inhibit_holds_the_idle_steps_while_its_request_lasts() {
         (c.state().power.inhibitors == ["org.test.Copy: suspend"]).then_some(())
     });
     c.advance(3600.0);
+    c.advance(10.0);
     let s = c.state();
     assert!(
         s.screen_off && s.locked,
@@ -119,10 +127,13 @@ fn an_apps_inhibit_holds_the_idle_steps_while_its_request_lasts() {
         "/org/freedesktop/portal/desktop/request/1_1/copy",
         "org.freedesktop.impl.portal.Request",
     );
-    wait_for("asleep once let go", || {
-        c.advance(1.0);
-        (c.state().power.suspends == slept + 1).then_some(())
+    wait_for("let go", || {
+        c.state().power.inhibitors.is_empty().then_some(())
     });
+    c.advance(1.0);
+    assert_eq!(c.state().power.suspends, slept, "not as it lets go");
+    c.advance(15.0 * 60.0);
+    assert_eq!(c.state().power.suspends, slept + 1, "counted from then");
 }
 
 /// The portal leaving the bus takes its inhibits along; the screen saver's state reaches monitors.

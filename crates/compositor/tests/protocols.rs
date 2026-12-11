@@ -410,13 +410,20 @@ fn an_idle_inhibitor_let_go_is_heard_without_waiting_for_input() {
         client.roundtrip();
         compositor.advance(2400.0);
         assert_eq!(suspends(), 0, "held off");
+        // Sleep soon after, by the compositor's own timer: moving its clock on would be the event
+        // that tells it.
+        compositor.configure(
+            "version = 1\n[display]\nidle_off_min = 0\n[power]\nsuspend_idle_min_battery = 0.02\n",
+        );
         if quits {
             drop(client);
         } else {
             inhibitor.destroy();
             client.roundtrip();
         }
-        wait_for("idle sleep once let go", || (suspends() == 1).then_some(()));
+        wait_for("idle sleep after it let go", || {
+            (suspends() == 1).then_some(())
+        });
     }
 }
 
@@ -1344,11 +1351,14 @@ fn kept_awake_idle_is_not_heard() {
     let qh = client.queue.handle();
     let notifier: ExtIdleNotifierV1 = client.bind(2);
     let seat: wl_seat::WlSeat = client.bind(1);
-    let _n = notifier.get_idle_notification(100, &seat, &qh, ());
+    let after = Duration::from_millis(500);
+    let _n = notifier.get_idle_notification(after.as_millis() as u32, &seat, &qh, ());
     client.roundtrip();
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_millis(1200));
     client.roundtrip();
     assert!(client.state.idle.is_empty(), "{:?}", client.state.idle);
+    let let_go = Instant::now();
     compositor.action(subline_ipc::Action::KeepAwake);
-    client.until("idled once let go", |s| s.idle == ["idled"]);
+    client.until("idled after it was let go", |s| s.idle == ["idled"]);
+    assert!(let_go.elapsed() >= after, "counted from then");
 }

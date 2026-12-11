@@ -199,7 +199,7 @@ Several timers and one stopwatch.
 ### Time and sleep
 
 - Time is measured with the time since boot (`CLOCK_BOOTTIME`). It keeps running during sleep and does not move when the clock is set. On waking, the end time is armed again and whatever has already passed is announced at once.
-- A running timer blocks idle sleep. A sleeping device cannot ring. Closing the lid or putting it to sleep from the power menu is not blocked.
+- A running timer blocks idle sleep. A sleeping device cannot ring. When the last one ends or is paused, idle sleep is counted again from then. Closing the lid or putting it to sleep from the power menu is not blocked.
 - Timers and the stopwatch are kept in `$XDG_STATE_HOME/subline/countdowns.json` and continue after a restart in place and after logging in again. Whatever ended in between is announced as soon as the shell is up. A file that cannot be read is moved aside.
 
 ### Keys

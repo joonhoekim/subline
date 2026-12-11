@@ -246,8 +246,11 @@ pub struct Policy {
     idle_inhibited: bool,
     suspend_inhibited: bool,
     on_ac: bool,
-    /// When the charger was plugged in or pulled out: idle sleep counts from then.
-    charger_changed_at: Option<Instant>,
+    /// When what held every idle step off let go: they count from then, as from an input.
+    idle_let_go: Option<Instant>,
+    /// When what held only sleep off let go, or the charger was plugged in or pulled out: idle
+    /// sleep counts from then.
+    sleep_let_go: Option<Instant>,
     panel_held: bool,
     delay: bool,
     /// Asked to sleep by itself and not answered yet: not asked again until the person is back.
@@ -274,7 +277,8 @@ impl Policy {
             idle_inhibited: false,
             suspend_inhibited: false,
             on_ac: false,
-            charger_changed_at: None,
+            idle_let_go: None,
+            sleep_let_go: None,
             panel_held: false,
             delay: false,
             suspend_asked: false,
@@ -309,16 +313,23 @@ impl Policy {
             Event::Input => self.wake(now, &mut fx),
             Event::Tick => {}
             Event::IdleInhibit(on) => {
+                // Not behind the lock, where it held nothing any more.
+                if self.idle_inhibited && !on && self.lock == Lock::Unlocked {
+                    self.idle_let_go = Some(now);
+                }
                 self.idle_inhibited = on;
                 return fx;
             }
             Event::SuspendInhibit(on) => {
+                if self.suspend_inhibited && !on {
+                    self.sleep_let_go = Some(now);
+                }
                 self.suspend_inhibited = on;
                 return fx;
             }
             Event::Ac(on) => {
                 if on != self.on_ac {
-                    self.charger_changed_at = Some(now);
+                    self.sleep_let_go = Some(now);
                 }
                 self.on_ac = on;
                 return fx;
@@ -446,10 +457,10 @@ impl Policy {
             && let Some(off) = knobs.off_after
         {
             if self.screen == Screen::On && !knobs.dim_before.is_zero() {
-                due.push(self.last_input + off.saturating_sub(knobs.dim_before));
+                due.push(self.idle_from() + off.saturating_sub(knobs.dim_before));
             }
             if self.screen != Screen::Off {
-                due.push(self.last_input + off);
+                due.push(self.idle_from() + off);
             }
         }
         if self.screen == Screen::Off
@@ -467,10 +478,16 @@ impl Policy {
         due.into_iter().min()
     }
 
+    /// What the idle steps count from.
+    fn idle_from(&self) -> Instant {
+        self.idle_let_go
+            .map_or(self.last_input, |at| at.max(self.last_input))
+    }
+
     /// What idle sleep counts from.
     fn sleep_idle_from(&self) -> Instant {
-        self.charger_changed_at
-            .map_or(self.last_input, |at| at.max(self.last_input))
+        let from = self.idle_from();
+        self.sleep_let_go.map_or(from, |at| at.max(from))
     }
 
     fn suspend_after(&self, knobs: &Knobs) -> Option<Duration> {
@@ -502,7 +519,7 @@ impl Policy {
                 EmptyAction::Nothing => {}
             }
         }
-        let idle = self.idle_for(now);
+        let idle = now.saturating_duration_since(self.idle_from());
         if self.lock != Lock::Unlocked {
             let untouched = now.saturating_duration_since(self.last_input.max(self.locked_at));
             if self.screen != Screen::Off && knobs.locked_off_after.is_some_and(|d| untouched >= d)
@@ -570,6 +587,10 @@ impl Policy {
         if self.lock == Lock::Unlocked {
             self.lock = Lock::Locking;
             self.locked_at = now;
+            // Behind the lock it holds nothing off.
+            if self.idle_inhibited {
+                self.idle_let_go = Some(now);
+            }
             fx.push(Effect::Lock);
         }
     }
@@ -802,11 +823,41 @@ mod tests {
         assert_eq!(c.due(), None);
         assert!(c.tick(3600.0).is_empty(), "no dim, off, lock or sleep");
         c.on(3600.0, Event::IdleInhibit(false));
+        assert!(c.tick(3600.0).is_empty(), "not as it lets go");
+        assert_eq!(c.due(), Some(3870.0), "counted from then");
+        assert_eq!(c.tick(3900.0), [ScreenOff]);
+        assert_eq!(c.tick(3905.0), [Lock]);
+        assert_eq!(c.tick(4500.0), [Suspend]);
+    }
+
+    #[test]
+    fn locked_while_an_inhibitor_holds_the_idle_steps_count_from_the_lock() {
+        let mut c = Clock::new(Knobs::default());
+        c.on(0.0, Event::IdleInhibit(true));
+        assert_eq!(c.on(3600.0, Event::SessionLock), [Lock], "and no sleep");
+        c.on(3600.0, Event::LockShown);
+        assert_eq!(c.tick(3630.0), [ScreenOff]);
+        c.on(4000.0, Event::IdleInhibit(false));
         assert_eq!(
-            c.tick(3600.0),
-            [ScreenOff, Lock, Suspend],
-            "long idle once let go"
+            c.due(),
+            Some(4500.0),
+            "let go behind the lock changes nothing"
         );
+        assert_eq!(c.tick(4500.0), [Suspend]);
+    }
+
+    #[test]
+    fn sleep_held_off_and_let_go_counts_from_then() {
+        let mut c = Clock::new(Knobs::default());
+        c.on(0.0, Event::SuspendInhibit(true));
+        assert_eq!(c.tick(300.0), [ScreenOff]);
+        assert_eq!(c.tick(305.0), [Lock]);
+        c.on(305.0, Event::LockShown);
+        assert!(c.tick(3600.0).is_empty());
+        c.on(3600.0, Event::SuspendInhibit(false));
+        assert!(c.tick(3600.0).is_empty(), "not as it lets go");
+        assert_eq!(c.due(), Some(4500.0));
+        assert_eq!(c.tick(4500.0), [Suspend]);
     }
 
     #[test]

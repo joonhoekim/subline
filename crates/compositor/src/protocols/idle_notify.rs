@@ -1,8 +1,8 @@
 //! ext-idle-notify-v1: swayidle and shells hear when nobody has touched anything for a while.
 //! Any input counts (`power_input`); windows inhibiting idle (idle-inhibit) hold it off for
-//! notifications that respect inhibitors. Smithay's needs the event loop's state to be the
-//! dispatch state, which `State` is not, so it is served here. Each notification not idle has
-//! one timer, which looks at the time since the last input when it fires.
+//! notifications that respect inhibitors, which count again from the last let go. Smithay's
+//! needs the event loop's state to be the dispatch state, which `State` is not, so it is served
+//! here. Each notification not idle has one timer, which looks at that time when it fires.
 
 use std::time::Duration;
 
@@ -54,8 +54,8 @@ impl Subline {
     }
 
     fn idle_check(&mut self, id: u64) {
-        let quiet = self.power_idle_for();
-        let inhibited = self.power_inhibited();
+        let untouched = self.power_idle_for();
+        let let_be = self.power_quiet_for();
         let Some(n) = self
             .protocols
             .idle_notify
@@ -65,16 +65,20 @@ impl Subline {
         else {
             return;
         };
-        let held = n.inhibitable && inhibited;
-        let after = if held {
-            n.timeout
-        } else if quiet >= n.timeout {
-            n.idle = true;
-            n.obj.idled();
-            self.flush_clients();
-            return;
+        let quiet = if n.inhibitable {
+            let_be
         } else {
-            n.timeout - quiet
+            Some(untouched)
+        };
+        let after = match quiet {
+            None => n.timeout,
+            Some(quiet) if quiet >= n.timeout => {
+                n.idle = true;
+                n.obj.idled();
+                self.flush_clients();
+                return;
+            }
+            Some(quiet) => n.timeout - quiet,
         };
         self.idle_check_in(id, after);
     }
