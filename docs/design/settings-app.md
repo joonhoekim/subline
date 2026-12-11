@@ -109,4 +109,5 @@ Wi-Fi, 블루투스, 사운드, 전원, 날짜와 시간, 사용자, 언어와 �
 | 자동 시작 | XDG 자동 시작 항목 | 끄기는 사용자 폴더에 `Hidden=true`를 단 사본이다. subline 세션은 systemd의 xdg-autostart 생성기로 항목을 시작하는데, 생성기는 `X-GNOME-Autostart-enabled`를 읽지 않는다 |
 | 직접 만든 앱 | `$XDG_DATA_HOME/applications`의 데스크톱 항목 | 앱이 만든 표시가 있는 항목만 보이고 고친다. 아이콘은 글(테마의 이름이나 그림 경로)로 적는다 |
 | 디스플레이 | IPC(`outputs`, `output-set`) | 디스플레이는 컴포지터가 관리한다([여러 디스플레이](multi-display.md)) |
+| 키보드 백라이트 | IPC(`keyboard-backlight`) | 컴포지터가 logind로 쓴다. 백라이트가 있는 키보드가 붙어 있는 동안만 보인다([control center](control-center.md)) |
 | 프린터 | CUPS | [프린터](printers.md) |

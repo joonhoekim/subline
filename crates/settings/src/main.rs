@@ -26,6 +26,7 @@ mod i18n;
 mod installed;
 mod ipc;
 mod keyboard;
+mod keyboard_backlight;
 mod keys;
 mod knobs;
 mod launchers;

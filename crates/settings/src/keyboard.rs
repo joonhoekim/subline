@@ -1,5 +1,5 @@
-//! The keyboard page: its knob groups, the layout group led by a list of the layouts xkb knows
-//! to pick one from (writing the layout and variant knobs).
+//! The keyboard page: the keyboard's backlight, then its knob groups, the layout group led by a
+//! list of the layouts xkb knows to pick one from (writing the layout and variant knobs).
 
 use std::{cell::Cell, rc::Rc};
 
@@ -8,7 +8,7 @@ use subline_config::{Settings, Value};
 use subline_desktop::xkb::Layout;
 use subline_i18n::tr;
 
-use crate::{file::Shared, pages::PageCtx};
+use crate::{file::Shared, keyboard_backlight, pages::PageCtx};
 
 /// Where the layout and variant set now lie in `layouts`; None for a set the list has no line
 /// for (several layouts, or one it does not know).
@@ -89,6 +89,7 @@ fn chooser(file: &Shared) -> adw::ActionRow {
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
+    page.add(&keyboard_backlight::group(&page));
     for group in ctx.page.groups {
         let g = ctx.group(group);
         if group.keys.contains(&"keyboard.xkb_layout") {

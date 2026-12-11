@@ -109,4 +109,5 @@ Wi-Fi, Bluetooth, sound, power, date and time, users, language and region, defau
 | Autostart | XDG autostart entries | Turning one off is a copy with `Hidden=true` in the user's folder. The subline session starts entries through systemd's xdg-autostart generator, and the generator does not read `X-GNOME-Autostart-enabled` |
 | Custom apps | Desktop entries in `$XDG_DATA_HOME/applications` | Only entries that carry the mark the app made are shown and edited. The icon is written as text (a theme name or a picture path) |
 | Displays | IPC (`outputs`, `output-set`) | Displays are managed by the compositor ([Multiple displays](multi-display.en.md)) |
+| Keyboard backlight | IPC (`keyboard-backlight`) | The compositor writes it through logind. Shown only while a keyboard with a backlight is attached ([Control center](control-center.en.md)) |
 | Printers | CUPS | [Printers](printers.en.md) |
