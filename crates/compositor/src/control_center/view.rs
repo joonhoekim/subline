@@ -8,7 +8,7 @@ use crate::{
 };
 use subline_i18n::tr;
 
-use super::items::{BUTTONS, ITEMS, OVER_TILES, SLIDERS, Slider};
+use super::items::{BUTTONS, ITEMS, SLIDERS, Slider};
 use super::model::Hit;
 use super::*;
 use crate::look::{Role, role};
@@ -677,8 +677,8 @@ impl crate::panel::Panel {
         } else {
             ((inner - SPACE_S) / 2, two_lines_h(ts, PILL_H))
         };
-        for slider in OVER_TILES {
-            y += self.cc_slider_row(&mut body, slider, slider.row().detail, x, y, inner, ts);
+        for row in SLIDERS.iter().filter(|r| r.over_tiles) {
+            y += self.cc_slider_row(&mut body, row.slider, row.detail, x, y, inner, ts);
         }
         y += SPACE_S;
         let tiles = &self.cc.tiles;

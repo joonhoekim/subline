@@ -723,6 +723,11 @@ impl Subline {
         }
     }
 
+    /// Whether what the shell shows can be seen: the displays on, and not locked.
+    pub fn shell_seen(&self) -> bool {
+        !self.power.display_off && !self.lock.locked()
+    }
+
     /// A dimmed backlight goes back before the session does: the next one would take the dim
     /// for the brightness chosen.
     pub fn power_undim(&mut self) {

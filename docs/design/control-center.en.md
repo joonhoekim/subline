@@ -209,7 +209,7 @@ A detail is not a screen attached to one tile but a small page gathering the set
 
 - It is changed with the "Keyboard" slider of the Display detail and on the Keyboard page of the settings app. Both show it only while there is a keyboard backlight (the kernel's `kbd_backlight` LED). It appears when a detachable keyboard is attached and goes away when it is detached.
 - The slider moves from one step of the device to the next. With steps 0 to 3 there are four places it stops at.
-- A value changed with the keyboard's own backlight key is followed within 1 to 2 seconds. While either place is showing, it is read every second. Reading may mean asking the keyboard itself, so it is not done on the compositor's main thread.
+- A value changed with the keyboard's own backlight key is followed within 1 to 2 seconds. While either place is showing, it is read every second, but not while the screen is off or locked. Reading may mean asking the keyboard itself, so it is not done on the compositor's main thread.
 - The value is not written to the file. What it is after attaching again or starting up is decided by the keyboard and the system.
 
 ### Power mode

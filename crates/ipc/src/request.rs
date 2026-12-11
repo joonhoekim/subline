@@ -164,7 +164,8 @@ pub enum Request {
     /// dimmest the slider and keys go (0 included).
     Backlight(Option<u64>),
     /// The keyboard's backlight in its own steps: read, or set. What is read is as last read
-    /// from the keyboard, which being asked for has read anew for the next time.
+    /// from the keyboard; asking or setting has it read anew for the next time, while the screen
+    /// is on and not locked.
     KeyboardBacklight(Option<u32>),
     /// A touchpad gesture's event, as libinput tells it: three fingers or more are the shell's,
     /// the rest go to the app under the pointer (pointer-gestures). `time_us` stands for the

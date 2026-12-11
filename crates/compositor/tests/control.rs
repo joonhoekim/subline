@@ -1051,6 +1051,9 @@ fn the_display_detail_has_a_keyboards_backlight_while_one_is_attached() {
     wait_for("the keyboard put on", slider);
     c.wait_still();
     says(None, 0);
+    // Before anything is set: a level set is kept until it is read back.
+    fs::write(&level, "1\n").unwrap();
+    says(None, 1);
     let tap = |share: f64| {
         let [x, y, w, h] = wait_for("the slider", slider);
         c.wait_still();
@@ -1070,9 +1073,6 @@ fn the_display_detail_has_a_keyboards_backlight_while_one_is_attached() {
     says(Some(9), 3);
     written("3");
 
-    fs::write(&level, "1\n").unwrap();
-    says(None, 1);
-
     c.cc_tap("back");
     wait_for("the tiles", || detail(&c).is_none().then_some(()));
     c.wait_still();
@@ -1085,6 +1085,37 @@ fn the_display_detail_has_a_keyboards_backlight_while_one_is_attached() {
         slider().is_none().then_some(())
     });
     wait_for("nothing to ask", || backlight(None).is_err().then_some(()));
+}
+
+#[test]
+fn a_keyboards_backlight_asked_for_is_read_anew_unless_nobody_sees() {
+    let c = Compositor::new("952x1520")
+        .config("version = 1\n[lock]\nenabled = false\n")
+        .start();
+    // Once the panel's is read, so was what is read as it starts.
+    let panel = "sys/class/backlight/panel";
+    fs::write(c.machine(&format!("{panel}/max_brightness")), "1000\n").unwrap();
+    fs::write(c.machine(&format!("{panel}/brightness")), "500\n").unwrap();
+    open(&c);
+    wait_for("the panel's backlight read", || c.state().brightness);
+    let backlight = |set| c.reply(Request::KeyboardBacklight(set));
+
+    c.send(Request::ScreenPower(false));
+    let led = "sys/class/leds/surface::kbd_backlight";
+    fs::write(c.machine(&format!("{led}/max_brightness")), "3\n").unwrap();
+    fs::write(c.machine(&format!("{led}/brightness")), "1\n").unwrap();
+    for _ in 0..3 {
+        assert!(backlight(None).is_err(), "not read while the screen is off");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    c.send(Request::ScreenPower(true));
+    wait_for("the keyboard put on found by setting alone", || {
+        backlight(Some(2)).ok()
+    });
+    fs::remove_dir_all(c.machine(led)).unwrap();
+    wait_for("the keyboard taken off found by setting alone", || {
+        backlight(Some(2)).err()
+    });
 }
 
 #[test]

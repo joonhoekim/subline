@@ -130,14 +130,15 @@ impl Subline {
         })
     }
 
-    /// The keyboard's backlight, first set to `set` if asked; nothing without one.
+    /// The keyboard's backlight, first set to `set` if asked; nothing without one. Asked for, it
+    /// is read anew for the next time, but not while nobody sees the shell.
     pub fn keyboard_backlight(&mut self, set: Option<u32>) -> Option<subline_ipc::Response> {
-        match set {
-            Some(level) => {
-                self.providers.set_keyboard_backlight(level);
-                self.request_redraw();
-            }
-            None => self.providers.read_keyboard_backlight(),
+        if let Some(level) = set {
+            self.providers.set_keyboard_backlight(level);
+            self.request_redraw();
+        }
+        if self.shell_seen() {
+            self.providers.read_keyboard_backlight();
         }
         self.providers
             .keyboard_backlight()

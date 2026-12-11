@@ -86,9 +86,6 @@ pub enum Slider {
     KeyboardBacklight,
 }
 
-/// The sliders over the tiles; the rest are their details'.
-pub(super) const OVER_TILES: [Slider; 2] = [Slider::Brightness, Slider::Volume];
-
 pub(super) struct SliderRow {
     pub slider: Slider,
     pub name: fn(&Providers) -> String,
@@ -103,6 +100,8 @@ pub(super) struct SliderRow {
     pub steps: fn(&Providers) -> Option<u32>,
     /// Its sound once let go of.
     pub feedback: bool,
+    /// Over the tiles, not in its detail alone.
+    pub over_tiles: bool,
     /// What the › at its right end opens.
     pub detail: Option<super::Detail>,
 }
@@ -117,6 +116,7 @@ pub(super) static SLIDERS: [SliderRow; 3] = [
         set: |kit, v| kit.providers.set_brightness(v.max(subline_power::DIMMEST)),
         steps: |_| None,
         feedback: false,
+        over_tiles: true,
         detail: Some(super::Detail::Display),
     },
     SliderRow {
@@ -140,6 +140,7 @@ pub(super) static SLIDERS: [SliderRow; 3] = [
         },
         steps: |_| None,
         feedback: true,
+        over_tiles: true,
         detail: Some(super::Detail::Sound),
     },
     SliderRow {
@@ -159,6 +160,7 @@ pub(super) static SLIDERS: [SliderRow; 3] = [
         },
         steps: |p| p.keyboard_backlight().map(|l| l.max),
         feedback: false,
+        over_tiles: false,
         detail: None,
     },
 ];

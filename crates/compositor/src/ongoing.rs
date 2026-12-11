@@ -390,7 +390,7 @@ impl crate::state::Subline {
     /// timer tab, its stopwatch in tenths, the top bar's chip), the frame after it next reads
     /// differently is asked for.
     pub fn ongoing_tick(&mut self, now: Instant) {
-        if self.power.display_off || self.lock.locked() {
+        if !self.shell_seen() {
             return;
         }
         let rows = self.ongoing_rows(now);
