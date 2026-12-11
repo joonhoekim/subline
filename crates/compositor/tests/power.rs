@@ -242,6 +242,34 @@ fn on_the_charger_it_never_sleeps_by_itself() {
     );
 }
 
+#[test]
+fn the_charger_pulled_out_after_long_the_first_touch_does_not_put_it_to_sleep() {
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[display]\nidle_off_min = 0\n")
+        .start();
+    let status =
+        |text: &str| fs::write(c.machine("/sys/class/power_supply/BAT0/status"), text).unwrap();
+    let charging = |on: bool| {
+        wait_for("the battery read", || {
+            c.state()
+                .status
+                .iter()
+                .any(|s| s.starts_with("battery-") && s.contains("charging") == on)
+                .then_some(())
+        })
+    };
+    status("Charging\n");
+    charging(true);
+    c.advance(2400.0);
+    status("Discharging\n");
+    charging(false);
+    c.pointer_by(4.0, 4.0);
+    let s = c.state();
+    assert!(s.power.suspends == 0 && !s.locked, "{:?}", s.power);
+    c.advance(16.0 * 60.0);
+    assert_eq!(power(&c).suspends, 1, "idle on battery from then");
+}
+
 fn press(c: &Compositor, code: u32, pressed: bool) {
     c.send(Request::Key { code, pressed });
 }

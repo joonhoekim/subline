@@ -176,6 +176,8 @@ pub enum Event {
     Input,
     /// Only time passed.
     Tick,
+    // The next three are told ahead of the event that brought them up (an input, the lid opened,
+    // a tick): that one, not they, does what is due, so someone back after long counts first.
     /// Whether an app keeps the screen from idling (a visible idle-inhibit surface, the portal's
     /// idle inhibit).
     IdleInhibit(bool),
@@ -302,9 +304,18 @@ impl Policy {
         match event {
             Event::Input => self.wake(now, &mut fx),
             Event::Tick => {}
-            Event::IdleInhibit(on) => self.idle_inhibited = on,
-            Event::SuspendInhibit(on) => self.suspend_inhibited = on,
-            Event::Ac(on) => self.on_ac = on,
+            Event::IdleInhibit(on) => {
+                self.idle_inhibited = on;
+                return fx;
+            }
+            Event::SuspendInhibit(on) => {
+                self.suspend_inhibited = on;
+                return fx;
+            }
+            Event::Ac(on) => {
+                self.on_ac = on;
+                return fx;
+            }
             // The key that wakes the machine only wakes it: it may come before the sleep is
             // known to be over, or just after.
             Event::PowerKey
@@ -775,11 +786,42 @@ mod tests {
         c.on(0.0, Event::IdleInhibit(true));
         assert_eq!(c.due(), None);
         assert!(c.tick(3600.0).is_empty(), "no dim, off, lock or sleep");
+        c.on(3600.0, Event::IdleInhibit(false));
         assert_eq!(
-            c.on(3600.0, Event::IdleInhibit(false)),
+            c.tick(3600.0),
             [ScreenOff, Lock, Suspend],
             "long idle once let go"
         );
+    }
+
+    #[test]
+    fn someone_back_after_what_held_sleep_off_let_go_unnoticed_is_not_met_by_sleep() {
+        let back = [
+            Event::Input,
+            Event::Screen(true),
+            Event::Lid {
+                closed: false,
+                others_on: false,
+            },
+        ];
+        for (held, let_go) in [
+            (Event::IdleInhibit(true), Event::IdleInhibit(false)),
+            (Event::SuspendInhibit(true), Event::SuspendInhibit(false)),
+            (Event::Ac(true), Event::Ac(false)),
+        ] {
+            for event in back {
+                let mut c = Clock::new(Knobs {
+                    off_after: None,
+                    ..Knobs::default()
+                });
+                c.on(0.0, held);
+                assert!(c.tick(2400.0).is_empty(), "{held:?}");
+                let mut fx = c.on(2401.0, let_go);
+                fx.extend(c.on(2401.0, event));
+                assert!(fx.is_empty(), "{let_go:?} {event:?}: {fx:?}");
+                assert_eq!(c.due(), Some(2401.0 + 900.0), "idle from then");
+            }
+        }
     }
 
     #[test]

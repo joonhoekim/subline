@@ -293,17 +293,16 @@ impl Subline {
         Instant::now() + self.power.ahead
     }
 
-    /// What the policy hears from outside the input: inhibitors, the charger.
+    /// What the policy hears from outside the input: inhibitors, the charger. Told before
+    /// each event, which then does what is due.
     fn power_sync(&mut self) {
         let now = self.power_now();
         let inhibited = self.power_inhibited();
         if inhibited != self.power.inhibited {
             self.power.inhibited = inhibited;
-            let fx =
-                self.power
-                    .policy
-                    .handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
-            self.power_do(fx);
+            self.power
+                .policy
+                .handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
         }
         // A sleeping machine cannot ring: idle sleep waits while a timer runs.
         let suspend = self.portal.inhibits.suspend()
@@ -311,11 +310,9 @@ impl Subline {
             || self.countdowns.model.running();
         if suspend != self.power.suspend_inhibited {
             self.power.suspend_inhibited = suspend;
-            let fx =
-                self.power
-                    .policy
-                    .handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
-            self.power_do(fx);
+            self.power
+                .policy
+                .handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
         }
         let ac = self.power.ac_told.unwrap_or_else(|| {
             self.providers
@@ -324,11 +321,9 @@ impl Subline {
         });
         if self.power.on_ac != Some(ac) {
             self.power.on_ac = Some(ac);
-            let fx = self
-                .power
+            self.power
                 .policy
                 .handle(now, Event::Ac(ac), &self.power.knobs);
-            self.power_do(fx);
         }
     }
 
