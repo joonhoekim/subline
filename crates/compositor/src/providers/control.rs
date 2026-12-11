@@ -92,7 +92,7 @@ pub enum SystemCommand {
     /// 0..1 of the backlight's range.
     Brightness(f64),
     /// A LED in /sys/class/leds set to `value`.
-    Torch {
+    Led {
         name: String,
         value: u32,
     },
@@ -143,7 +143,7 @@ impl SystemCommand {
             | SystemCommand::ToggleMute
             | SystemCommand::ToggleMicMute => Some(Domain::Audio),
             SystemCommand::Brightness(_)
-            | SystemCommand::Torch { .. }
+            | SystemCommand::Led { .. }
             | SystemCommand::Sound(_)
             | SystemCommand::Reboot
             | SystemCommand::PowerOff => None,
@@ -151,16 +151,24 @@ impl SystemCommand {
     }
 }
 
-/// A burst of commands as worth carrying out: a brightness or volume set that a later one of its
-/// kind replaces is left out, except a volume set that a sound after it is to be heard at.
+/// A burst of commands as worth carrying out: a brightness, volume or LED set that a later one
+/// of its kind replaces is left out, except a volume set that a sound after it is to be heard at.
 fn coalesce(commands: Vec<SystemCommand>) -> Vec<SystemCommand> {
     let (mut brightness, mut volume) = (false, false);
+    let mut leds: Vec<String> = Vec::new();
     let mut kept: Vec<SystemCommand> = commands
         .into_iter()
         .rev()
         .filter(|command| match command {
             SystemCommand::Brightness(_) => !std::mem::replace(&mut brightness, true),
             SystemCommand::Volume(_) => !std::mem::replace(&mut volume, true),
+            SystemCommand::Led { name, .. } => {
+                let last = !leds.contains(name);
+                if last {
+                    leds.push(name.clone());
+                }
+                last
+            }
             SystemCommand::Sound(_) => {
                 volume = false;
                 true
@@ -372,7 +380,7 @@ impl Services {
             SystemCommand::ChargeLimit(on) => self.charge_limit(on),
             SystemCommand::Vpn { path, active } => self.vpn(path, active),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
-            SystemCommand::Torch { name, value } => led(self, &name, value),
+            SystemCommand::Led { name, value } => led(self, &name, value),
             SystemCommand::VolumeStep(step) => {
                 if step > 0.0 {
                     unmute();
@@ -1126,6 +1134,16 @@ mod tests {
                 .filter_map(SystemCommand::domain)
                 .collect::<Vec<_>>(),
             [Domain::Audio, Domain::Network, Domain::Audio, Domain::Audio]
+        );
+        let led = |name: &str, value| Led {
+            name: name.into(),
+            value,
+        };
+        let kept = coalesce(vec![led("keys", 1), led("torch", 255), led("keys", 3)]);
+        assert_eq!(
+            format!("{kept:?}"),
+            format!("{:?}", [led("torch", 255), led("keys", 3)]),
+            "each LED by itself"
         );
         assert!(coalesce(Vec::new()).is_empty());
     }

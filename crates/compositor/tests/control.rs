@@ -1018,6 +1018,75 @@ fn the_torch_lights_where_there_is_one() {
     let _ = std::fs::remove_dir_all(&machine);
 }
 
+/// No logind answers on the test's bus, so a level set is written to the LED's own file.
+#[test]
+fn the_display_detail_has_a_keyboards_backlight_while_one_is_attached() {
+    use subline_ipc::Response;
+    let (c, _system) = with_system("keyboard-backlight", "952x1520", &[]);
+    let slider = || {
+        c.cc()
+            .hits
+            .into_iter()
+            .find(|h| h.name == "slider:keyboardbacklight")
+            .map(|h| h.rect)
+    };
+    let backlight = |set| c.reply(Request::KeyboardBacklight(set));
+    let says = |set, value| {
+        // A file being written may be read empty, as if there were none.
+        wait_for("the backlight's level", || {
+            (backlight(set) == Ok(Response::KeyboardBacklight { value, max: 3 })).then_some(())
+        });
+    };
+    open(&c);
+    c.cc_tap("more:display");
+    wait_for("the detail", || (detail(&c)? == "display").then_some(()));
+    c.wait_still();
+    assert_eq!(slider(), None, "no backlight, no slider");
+    assert!(backlight(None).is_err() && backlight(Some(1)).is_err());
+
+    let led = "sys/class/leds/surface::kbd_backlight";
+    let level = c.machine(&format!("{led}/brightness"));
+    fs::write(c.machine(&format!("{led}/max_brightness")), "3\n").unwrap();
+    fs::write(&level, "0\n").unwrap();
+    wait_for("the keyboard put on", slider);
+    c.wait_still();
+    says(None, 0);
+    let tap = |share: f64| {
+        let [x, y, w, h] = wait_for("the slider", slider);
+        c.wait_still();
+        let (track, end) = ((w - 24) as f64, (x + 12) as f64);
+        c.tap(c.at_px((end + track * share, (y + h / 2) as f64)));
+    };
+    let written = |value: &str| {
+        wait_for("the LED set", || {
+            (fs::read_to_string(&level).ok()?.trim() == value).then_some(())
+        });
+    };
+    tap(0.6);
+    written("2");
+    says(None, 2);
+    tap(0.1);
+    written("0");
+    says(Some(9), 3);
+    written("3");
+
+    fs::write(&level, "1\n").unwrap();
+    says(None, 1);
+
+    c.cc_tap("back");
+    wait_for("the tiles", || detail(&c).is_none().then_some(()));
+    c.wait_still();
+    assert_eq!(slider(), None, "not over the tiles");
+    c.cc_tap("more:display");
+    wait_for("in the detail again", slider);
+
+    fs::remove_dir_all(c.machine(led)).unwrap();
+    wait_for("the keyboard taken off", || {
+        slider().is_none().then_some(())
+    });
+    wait_for("nothing to ask", || backlight(None).is_err().then_some(()));
+}
+
 #[test]
 fn the_hotspot_is_dim_without_a_device_that_can_be_one() {
     let (c, _system) = with_system("no-hotspot", "952x1520", &[]);

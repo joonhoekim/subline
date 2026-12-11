@@ -99,6 +99,8 @@ pub(super) fn kind(request: &Request) -> Kind {
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
         Request::Backlight(None) => Kind::Question,
         Request::Backlight(Some(_)) => Kind::Other,
+        Request::KeyboardBacklight(None) => Kind::Question,
+        Request::KeyboardBacklight(Some(_)) => Kind::Other,
         Request::PadLog(_) => Kind::Question,
         Request::Preset(PresetCommand::List) => Kind::Question,
         Request::Preset(PresetCommand::Load { .. }) => Kind::Shell,
@@ -367,6 +369,9 @@ impl Subline {
             Request::Backlight(set) => self
                 .backlight_exact(set)
                 .ok_or_else(|| "no backlight".into()),
+            Request::KeyboardBacklight(set) => self
+                .keyboard_backlight(set)
+                .ok_or_else(|| "no keyboard backlight".into()),
             Request::Touchpad { gesture, time_us } => {
                 let time = time_us.unwrap_or_else(|| self.input_now());
                 self.power_input();

@@ -57,6 +57,7 @@ control-keyboard-auto-about = 물리 키보드가 없을 때 입력칸에서 뜬
 control-keyboard-on-input-about = 물리 키보드가 있어도 입력칸에서 뜬다
 control-keyboard-on-request-about = 이 타일, 우측 엣지, 단축키로 부를 때만
 control-brightness = 밝기
+control-keyboard-backlight = 키보드
 control-auto-brightness = 자동 밝기
 control-auto-brightness-about = 조도 센서를 따른다
 control-volume = 음량

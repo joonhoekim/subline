@@ -89,6 +89,11 @@ pub enum Response {
         dimmest: u64,
         max: u64,
     },
+    /// The keyboard's backlight and its highest step.
+    KeyboardBacklight {
+        value: u32,
+        max: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -83,29 +83,39 @@ impl HeaderButton {
 pub enum Slider {
     Brightness,
     Volume,
+    KeyboardBacklight,
 }
+
+/// The sliders over the tiles; the rest are their details'.
+pub(super) const OVER_TILES: [Slider; 2] = [Slider::Brightness, Slider::Volume];
 
 pub(super) struct SliderRow {
     pub slider: Slider,
     pub name: fn(&Providers) -> String,
     /// Every name it may show, for the names' column.
     pub names: fn() -> Vec<String>,
+    /// Whether the machine has what it sets, where it may come and go.
+    pub shown: fn(&Providers) -> bool,
     /// 0..1; None while it cannot be set.
     pub value: fn(&Providers) -> Option<f64>,
     pub set: fn(&mut PageKit, f64),
+    /// How many steps it goes by, for one that has only some.
+    pub steps: fn(&Providers) -> Option<u32>,
     /// Its sound once let go of.
     pub feedback: bool,
     /// What the › at its right end opens.
     pub detail: Option<super::Detail>,
 }
 
-pub(super) static SLIDERS: [SliderRow; 2] = [
+pub(super) static SLIDERS: [SliderRow; 3] = [
     SliderRow {
         slider: Slider::Brightness,
         name: |_| tr!("control-brightness"),
         names: || vec![tr!("control-brightness")],
+        shown: |_| true,
         value: |p| Some(p.brightness().unwrap_or(0.5)),
         set: |kit, v| kit.providers.set_brightness(v.max(subline_power::DIMMEST)),
+        steps: |_| None,
         feedback: false,
         detail: Some(super::Detail::Display),
     },
@@ -119,6 +129,7 @@ pub(super) static SLIDERS: [SliderRow; 2] = [
             }
         },
         names: || vec![tr!("control-volume"), tr!("control-muted")],
+        shown: |_| true,
         value: |p| p.audio.volume,
         set: |kit, v| {
             if v > 0.0 {
@@ -127,8 +138,28 @@ pub(super) static SLIDERS: [SliderRow; 2] = [
             kit.providers.audio.volume = Some(v);
             kit.providers.send(SystemCommand::Volume(v));
         },
+        steps: |_| None,
         feedback: true,
         detail: Some(super::Detail::Sound),
+    },
+    SliderRow {
+        slider: Slider::KeyboardBacklight,
+        name: |_| tr!("control-keyboard-backlight"),
+        names: || vec![tr!("control-keyboard-backlight")],
+        shown: |p| p.keyboard_backlight().is_some(),
+        value: |p| {
+            p.keyboard_backlight()
+                .map(|l| l.level as f64 / l.max as f64)
+        },
+        set: |kit, v| {
+            if let Some(max) = kit.providers.keyboard_backlight().map(|l| l.max) {
+                kit.providers
+                    .set_keyboard_backlight((v * max as f64).round() as u32);
+            }
+        },
+        steps: |p| p.keyboard_backlight().map(|l| l.max),
+        feedback: false,
+        detail: None,
     },
 ];
 

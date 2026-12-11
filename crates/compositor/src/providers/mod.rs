@@ -70,10 +70,12 @@ pub enum Consumer {
     BluetoothDetail,
     /// Control center's sound devices.
     SoundDetail,
+    /// Control center's sliders and settings of the display.
+    DisplayDetail,
 }
 
 impl Consumer {
-    const ALL: [Consumer; 15] = [
+    const ALL: [Consumer; 16] = [
         Consumer::TopBar,
         Consumer::TopBarMonitor,
         Consumer::TopBarGpu,
@@ -89,6 +91,7 @@ impl Consumer {
         Consumer::WifiDetail,
         Consumer::BluetoothDetail,
         Consumer::SoundDetail,
+        Consumer::DisplayDetail,
     ];
 
     /// What it shows, and how fresh it needs that while shown.
@@ -118,6 +121,7 @@ impl Consumer {
             Consumer::WifiDetail => (&[Network, WifiList], Duration::from_secs(3)),
             Consumer::BluetoothDetail => (&[Bluetooth], Duration::from_secs(2)),
             Consumer::SoundDetail => (&[Audio, Sound], Duration::from_secs(2)),
+            Consumer::DisplayDetail => (&[KeyboardBacklight], Duration::from_secs(1)),
         }
     }
 }
@@ -160,9 +164,12 @@ pub enum Domain {
     Hotspot,
     /// The sessions logged in from other machines; they come by logind's signals.
     Logins,
+    /// The keyboard's backlight, which its own key changes too. Reading it may ask the keyboard
+    /// itself, so it is never read on the main thread.
+    KeyboardBacklight,
 }
 
-const DOMAINS: usize = 18;
+const DOMAINS: usize = 19;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -182,6 +189,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Vpn,
     Domain::Hotspot,
     Domain::Logins,
+    Domain::KeyboardBacklight,
 ];
 
 impl Domain {
@@ -405,6 +413,7 @@ pub struct Times {
 pub enum Update {
     Battery(Option<sysinfo::Battery>),
     Backlight(Option<f64>),
+    KeyboardBacklight(Option<sysinfo::leds::KeyboardBacklight>),
     Network(Network),
     Bluetooth(Bluetooth),
     Audio(Audio),
@@ -435,6 +444,7 @@ impl Update {
         Some(match self {
             Update::Battery(_) => Domain::Battery,
             Update::Backlight(_) => Domain::Backlight,
+            Update::KeyboardBacklight(_) => Domain::KeyboardBacklight,
             Update::Network(_) => Domain::Network,
             Update::Bluetooth(_) => Domain::Bluetooth,
             Update::Audio(_) => Domain::Audio,
@@ -467,14 +477,15 @@ const CONTROL: [Domain; 7] = [
     Domain::Vpn,
     Domain::Hotspot,
 ];
-const SAMPLER: [Domain; 5] = [
+const SAMPLER: [Domain; 6] = [
     Domain::Battery,
     Domain::Backlight,
     Domain::Monitor,
     Domain::Sensors,
     Domain::Gpu,
+    Domain::KeyboardBacklight,
 ];
-const SAMPLER_ALONE: [Domain; 7] = [
+const SAMPLER_ALONE: [Domain; 8] = [
     Domain::Battery,
     Domain::Backlight,
     Domain::Monitor,
@@ -482,6 +493,7 @@ const SAMPLER_ALONE: [Domain; 7] = [
     Domain::Gpu,
     Domain::Network,
     Domain::Bluetooth,
+    Domain::KeyboardBacklight,
 ];
 
 #[derive(Default)]
@@ -489,6 +501,9 @@ pub struct Providers {
     pub battery: Option<sysinfo::Battery>,
     backlight: Option<f64>,
     backlight_set: Option<Instant>,
+    keyboard_backlight: Option<sysinfo::leds::KeyboardBacklight>,
+    /// The level the shell set it to and when, until a reading has it.
+    keyboard_backlight_set: Option<(u32, Instant)>,
     pub network: Network,
     pub bluetooth: Bluetooth,
     pub audio: Audio,
@@ -531,7 +546,7 @@ pub struct Providers {
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
     media_calls: Option<mpsc::Sender<media::Call>>,
-    sampler: Option<mpsc::Sender<Periods>>,
+    sampler: Option<mpsc::Sender<sampler::Message>>,
     key_sounds: Option<mpsc::Sender<keysound::Message>>,
     /// The LED that lights as a torch, found at the start, and whether it was lit.
     pub torch: Option<sysinfo::leds::Torch>,
@@ -728,11 +743,37 @@ impl Providers {
     pub fn set_torch(&mut self, on: bool) {
         let Some(torch) = &self.torch else { return };
         self.torch_on = on;
-        let command = SystemCommand::Torch {
+        let command = SystemCommand::Led {
             name: torch.name.clone(),
             value: if on { torch.max } else { 0 },
         };
         self.send(command);
+    }
+
+    /// As last read; none while no keyboard with one is attached.
+    pub fn keyboard_backlight(&self) -> Option<&sysinfo::leds::KeyboardBacklight> {
+        self.keyboard_backlight.as_ref()
+    }
+
+    /// Shown at once; the LED follows on the control thread.
+    pub fn set_keyboard_backlight(&mut self, level: u32) {
+        let Some(light) = &mut self.keyboard_backlight else {
+            return;
+        };
+        light.level = level.min(light.max);
+        self.keyboard_backlight_set = Some((light.level, Instant::now()));
+        let command = SystemCommand::Led {
+            name: light.name.clone(),
+            value: light.level,
+        };
+        self.send(command);
+    }
+
+    /// Has it read anew, by the next time it is asked for.
+    pub fn read_keyboard_backlight(&self) {
+        if let Some(tx) = &self.sampler {
+            let _ = tx.send(sampler::Message::Read(Domain::KeyboardBacklight));
+        }
     }
 
     /// Shown at once; the backlight follows on the control thread.
@@ -747,11 +788,12 @@ impl Providers {
             let _ = tx.send(control::Message::Periods(self.interest.periods(&CONTROL)));
         }
         if let Some(tx) = &self.sampler {
-            let _ = tx.send(self.interest.periods(if self.control.is_some() {
+            let periods = self.interest.periods(if self.control.is_some() {
                 &SAMPLER
             } else {
                 &SAMPLER_ALONE
-            }));
+            });
+            let _ = tx.send(sampler::Message::Periods(Box::new(periods)));
         }
     }
 
@@ -773,6 +815,16 @@ impl Providers {
                 }
                 self.backlight_set = None;
                 put(&mut self.backlight, b)
+            }
+            Update::KeyboardBacklight(light) => {
+                let level = light.as_ref().map(|l| l.level);
+                if self.keyboard_backlight_set.is_some_and(|(set, at)| {
+                    level.is_some_and(|l| l != set) && at.elapsed() < BRIGHTNESS_HOLD
+                }) {
+                    return false;
+                }
+                self.keyboard_backlight_set = None;
+                put(&mut self.keyboard_backlight, light)
             }
             Update::Network(mut n) => {
                 // Until the radio is there, the switch shows where it is going.
@@ -910,6 +962,7 @@ impl Subline {
             self.providers.apply(update);
         }
         self.providers.sampler = Some(sampler::start(root, tx));
+        self.providers.read_keyboard_backlight();
         self.providers.key_sounds = Some(keysound::start());
         self.providers.watch(Consumer::TopBar, 1);
         self.providers.retime();
@@ -1198,6 +1251,36 @@ mod tests {
         );
         p.apply(Update::Monitor(Box::default()));
         assert_eq!(p.trends.cpu.len(), 1);
+    }
+
+    #[test]
+    fn a_set_keyboard_backlight_holds_until_a_reading_has_it() {
+        let mut p = Providers::default();
+        let read = |level| {
+            Update::KeyboardBacklight(Some(sysinfo::leds::KeyboardBacklight {
+                name: "surface::kbd_backlight".into(),
+                level,
+                max: 3,
+            }))
+        };
+        let level = |p: &Providers| p.keyboard_backlight().map(|l| l.level);
+        p.set_keyboard_backlight(2);
+        assert_eq!(level(&p), None, "nothing to set");
+        p.apply(read(1));
+        p.set_keyboard_backlight(9);
+        assert_eq!(level(&p), Some(3), "no higher than its top");
+        assert!(!p.apply(read(1)), "still getting there");
+        assert_eq!(level(&p), Some(3));
+        p.apply(read(3));
+        assert!(
+            p.apply(read(0)),
+            "there, so the keyboard's own key is followed"
+        );
+        assert_eq!(level(&p), Some(0));
+        p.set_keyboard_backlight(2);
+        assert!(p.apply(Update::KeyboardBacklight(None)), "taken off");
+        assert_eq!(level(&p), None);
+        assert!(p.apply(read(1)), "another time");
     }
 
     #[test]

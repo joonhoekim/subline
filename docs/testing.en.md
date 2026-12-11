@@ -106,7 +106,7 @@ These principles are verified by running the whole test suite dozens of times in
 These are IPC requests that take the paths only a device has, without the hardware. The source for the list is `subline msg help`.
 
 - `sensor <normal|left-up|bottom-up|right-up>`: the accelerometer's orientation. While the sensor is followed (`auto_rotate` in the state) the built-in panel turns. `rotation-lock`.
-- `light <lux>` (illuminance), `backlight [value]` (read it or set it directly, also below the floor and to 0), `switch lid|tablet-mode on|off`, `screen on|off` (the power key's screen off).
+- `light <lux>` (illuminance), `backlight [value]` (read it or set it directly, also below the floor and to 0), `keyboard-backlight [value]`, `switch lid|tablet-mode on|off`, `screen on|off` (the power key's screen off).
 - `touchpad {gesture, time_us}`: one touchpad gesture. `pad-scroll`, `pad-contacts` (headless only, the fingers' positions in mm): these take the edge continue path without a touchpad.
 - `pen …`, `pen-tablet on|off`: a fake pen.
 - `power` (headless only): advancing the policy clock, imitating logind (`prepare-for-sleep`, `session-lock`, `session-unlock`), the charger, unlocking and breaking the built-in lock. Headless does not call PAM: `SUBLINE_TEST_PASSWORD` is the password (without it everything is wrong), and with `SUBLINE_TEST_CHECK_DIES` the checking thread dies without answering (it must end as wrong).

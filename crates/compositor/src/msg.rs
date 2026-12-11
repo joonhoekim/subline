@@ -28,7 +28,7 @@ const USAGE: &[Line] = &[
     Line { commands: &["open <terminal[:command]|files|browser|spawn:command> [place]", "move-window <id> <place>", "attention <id>"], about: "place: --grid N [--cell X,Y] or --drawer <zone>, the middle cell 0,0 and y upward; open prints the window's id to be" },
     Line { commands: &["renumber-grid <N> <to>"], about: "grid N takes number to, trading with a grid that had it; nothing moves" },
     Line { commands: &["preset save [name] [--grid N]|load <name> [--grid N]|list|rm <name>|mv <name> <new name>"], about: "grid arrangements kept by name" },
-    Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "input-pad on|off"], about: "" },
+    Line { commands: &["inputs", "home-apps", "home-menu", "home-buttons", "home-found", "close-window <id>", "focus-window <id>", "screen on|off", "sensor normal|left-up|bottom-up|right-up", "rotation-lock on|off|toggle", "switch lid|tablet-mode on|off", "light <lux>", "backlight [value]", "keyboard-backlight [value]", "input-pad on|off"], about: "" },
     Line { commands: &["restart [binary]"], about: "waits until the restarted compositor answers; into another binary if given" },
     Line { commands: &["choose-share [--dmenu]"], about: "the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd" },
     Line { commands: &["pick-color [hex|rgb|hsl|hsv]"], about: "the colour picker; prints the colour picked, exit 1 if put away" },
@@ -284,6 +284,10 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
         [cmd, lux] if cmd == "light" => Request::Light(lux.parse()?),
         [cmd] if cmd == "backlight" => Request::Backlight(None),
         [cmd, value] if cmd == "backlight" => Request::Backlight(Some(value.parse()?)),
+        [cmd] if cmd == "keyboard-backlight" => Request::KeyboardBacklight(None),
+        [cmd, value] if cmd == "keyboard-backlight" => {
+            Request::KeyboardBacklight(Some(value.parse()?))
+        }
         [cmd, on] if cmd == "screen" && (on == "on" || on == "off") => {
             Request::ScreenPower(on == "on")
         }
@@ -567,6 +571,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             dimmest,
             max,
         } => println!("{value}/{max} (slider and keys from {dimmest})"),
+        Response::KeyboardBacklight { value, max } => println!("{value}/{max}"),
         Response::Shot { path, size: [w, h] } => println!("{}\t{w}x{h}", path.display()),
         Response::Timer(id) => println!("{id}"),
         Response::Opened(id) => println!("{id}"),
@@ -1442,6 +1447,12 @@ mod tests {
             ("backlight", send(Request::Backlight(None))),
             ("backlight 40", send(Request::Backlight(Some(40)))),
             ("backlight dim", None),
+            ("keyboard-backlight", send(Request::KeyboardBacklight(None))),
+            (
+                "keyboard-backlight 2",
+                send(Request::KeyboardBacklight(Some(2))),
+            ),
+            ("keyboard-backlight bright", None),
             ("input-pad on", send(Request::InputPad(true))),
             ("input-pad off", send(Request::InputPad(false))),
             ("restart", Some(Command::Restart(Request::Restart))),

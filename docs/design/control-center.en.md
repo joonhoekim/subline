@@ -176,7 +176,7 @@ A detail is not a screen attached to one tile but a small page gathering the set
 
 | Detail | Opened from | Rows |
 | --- | --- | --- |
-| Display | The › of the brightness row | Brightness slider · automatic brightness · scale · text size · dark style · night light · color temperature · white point · white level |
+| Display | The › of the brightness row | Brightness slider · keyboard backlight slider (if there is one) · automatic brightness · scale · text size · dark style · night light · color temperature · white point · white level |
 | Sound | The › of the volume row, the microphone tile, the sound picture in the top bar | Volume slider · key sounds · output device · microphone and input device |
 | Power | The power mode tile, the battery in the top bar | Power mode profiles · charge limit · screen off |
 | On-screen keyboard | The keyboard tile | The three choices for showing automatically · key sounds · key vibration · key preview |
@@ -204,6 +204,13 @@ A detail is not a screen attached to one tile but a small page gathering the set
 - It is the scale of the display the panel is open on. In steps of 0.25, from 1 to 3. Below 1 belongs to a desktop used with a mouse, so it stays in the settings app, which goes through a 15-second confirmation. Here a step is small and the panel fits on the screen even at 3×, so there is no confirmation.
 - It is not applied on every press. It is applied once, 0.6 seconds after the last press (at once if the panel closes). When a scale is applied, the panel's size changes and the row moves under the finger: this keeps the row from running away over several steps, and keeps every app from redrawing at each step.
 - The value is the scale now applied. For a built-in panel it is written to the file even when it equals the default: if it is not written, it returns to the value chosen from the panel's density.
+
+### Keyboard backlight
+
+- It is changed with the "Keyboard" slider of the Display detail and on the Keyboard page of the settings app. Both show it only while there is a keyboard backlight (the kernel's `kbd_backlight` LED). It appears when a detachable keyboard is attached and goes away when it is detached.
+- The slider moves from one step of the device to the next. With steps 0 to 3 there are four places it stops at.
+- A value changed with the keyboard's own backlight key is followed within 1 to 2 seconds. While either place is showing, it is read every second. Reading may mean asking the keyboard itself, so it is not done on the compositor's main thread.
+- The value is not written to the file. What it is after attaching again or starting up is decided by the keyboard and the system.
 
 ### Power mode
 

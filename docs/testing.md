@@ -106,7 +106,7 @@
 기기에만 있는 경로를 하드웨어 없이 거치게 하는 IPC다. 목록은 `subline msg help`가 출처다.
 
 - `sensor <normal|left-up|bottom-up|right-up>`: 가속도계 방향. 센서를 따르는 동안(상태의 `auto_rotate`) 내장 패널이 돈다. `rotation-lock`.
-- `light <lux>`(조도), `backlight [value]`(읽거나 바로 두기, 하한 밑과 0도), `switch lid|tablet-mode on|off`, `screen on|off`(전원 키의 화면 끄기).
+- `light <lux>`(조도), `backlight [value]`(읽거나 바로 두기, 하한 밑과 0도), `keyboard-backlight [value]`, `switch lid|tablet-mode on|off`, `screen on|off`(전원 키의 화면 끄기).
 - `touchpad {gesture, time_us}`: 터치패드 제스처 하나. `pad-scroll`, `pad-contacts`(headless만, 손가락의 자리 mm): 터치패드 없이 가장자리 스크롤 이어 가기 경로를 거친다.
 - `pen …`, `pen-tablet on|off`: 가짜 펜.
 - `power`(headless만): 정책 시계 앞당기기, logind 흉내(`prepare-for-sleep`, `session-lock`, `session-unlock`), 충전기, 자체 잠금 풀기와 깨뜨리기. headless는 PAM을 부르지 않는다: `SUBLINE_TEST_PASSWORD`가 비밀번호이고(없으면 모두 틀린다), `SUBLINE_TEST_CHECK_DIES`면 검사 스레드가 답 없이 죽는다(틀린 것으로 끝나야 한다).

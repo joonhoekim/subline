@@ -57,6 +57,7 @@ control-keyboard-auto-about = In a text field, while no physical keyboard is att
 control-keyboard-on-input-about = In a text field, even with a physical keyboard
 control-keyboard-on-request-about = Only from this tile, the right edge or the shortcut
 control-brightness = Brightness
+control-keyboard-backlight = Keyboard
 control-auto-brightness = Automatic Brightness
 control-auto-brightness-about = From the light sensor
 control-volume = Volume

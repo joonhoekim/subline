@@ -9,6 +9,7 @@ use subline_config::{KeyboardShow, NightSchedule};
 use subline_i18n::tr;
 use subline_services::wifi::Security;
 
+use super::items::Slider;
 use super::model::Hit;
 use super::tiles::Tile;
 use super::view::{
@@ -46,25 +47,25 @@ pub(super) struct DetailRow {
     pub title: fn() -> String,
     /// The tile whose state its switch shows and whose tap it is.
     pub switch: Option<Tile>,
-    /// The slider over its rows: what the detail is about is turned here too.
-    pub slider: Option<super::items::Slider>,
+    /// The sliders over its rows: what the detail is about is turned here too.
+    pub sliders: &'static [Slider],
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
 #[rustfmt::skip]
 pub(super) static DETAILS: [DetailRow; 12] = [
-    DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), slider: None, rows: wifi_rows },
-    DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), slider: None, rows: bluetooth_rows },
-    DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, slider: Some(super::items::Slider::Volume), rows: sound_rows },
-    DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), slider: None, rows: shader_rows },
-    DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), slider: None, rows: keyboard_rows },
-    DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), slider: None, rows: haptics_rows },
-    DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), slider: None, rows: white_rows },
-    DetailRow { detail: Detail::Display, id: "display", title: || tr!("control-display"), switch: None, slider: Some(super::items::Slider::Brightness), rows: display_rows },
-    DetailRow { detail: Detail::Power, id: "power", title: || tr!("control-power"), switch: None, slider: None, rows: power_rows },
-    DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), slider: None, rows: vpn_rows },
-    DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, slider: None, rows: motion_rows },
-    DetailRow { detail: Detail::Hotspot, id: "hotspot", title: || tr!("control-hotspot"), switch: Some(Tile::Hotspot), slider: None, rows: hotspot_rows },
+    DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), sliders: &[], rows: wifi_rows },
+    DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), sliders: &[], rows: bluetooth_rows },
+    DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, sliders: &[Slider::Volume], rows: sound_rows },
+    DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), sliders: &[], rows: shader_rows },
+    DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), sliders: &[], rows: keyboard_rows },
+    DetailRow { detail: Detail::Haptics, id: "haptics", title: || tr!("control-haptics"), switch: Some(Tile::Haptics), sliders: &[], rows: haptics_rows },
+    DetailRow { detail: Detail::WhitePoint, id: "white_point", title: || tr!("control-white-point"), switch: Some(Tile::WhitePoint), sliders: &[], rows: white_rows },
+    DetailRow { detail: Detail::Display, id: "display", title: || tr!("control-display"), switch: None, sliders: &[Slider::Brightness, Slider::KeyboardBacklight], rows: display_rows },
+    DetailRow { detail: Detail::Power, id: "power", title: || tr!("control-power"), switch: None, sliders: &[], rows: power_rows },
+    DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), sliders: &[], rows: vpn_rows },
+    DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, sliders: &[], rows: motion_rows },
+    DetailRow { detail: Detail::Hotspot, id: "hotspot", title: || tr!("control-hotspot"), switch: Some(Tile::Hotspot), sliders: &[], rows: hotspot_rows },
 ];
 
 impl Detail {
@@ -984,8 +985,10 @@ impl crate::panel::Panel {
             ));
         }
         let mut y = top + head_h + SPACE_S;
-        if let Some(slider) = row.slider {
-            y += self.cc_slider_row(&mut body, slider, None, x, y, inner, ts) + SPACE_S;
+        for slider in row.sliders {
+            if (slider.row().shown)(providers) {
+                y += self.cc_slider_row(&mut body, *slider, None, x, y, inner, ts) + SPACE_S;
+            }
         }
         let item_h = two_lines_h(ts, ROW_TALL);
         let has = self.cc.has;

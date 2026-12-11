@@ -327,14 +327,16 @@ impl Subline {
                 0
             }
         };
-        let (wifi, bluetooth, sound) = (
+        let (wifi, bluetooth, sound, display) = (
             seeing(self, Detail::Wifi),
             seeing(self, Detail::Bluetooth),
             seeing(self, Detail::Sound),
+            seeing(self, Detail::Display),
         );
         self.providers_watch(Consumer::WifiDetail, wifi);
         self.providers_watch(Consumer::BluetoothDetail, bluetooth);
         self.providers_watch(Consumer::SoundDetail, sound);
+        self.providers_watch(Consumer::DisplayDetail, display);
         self.screenshot_tick();
         self.screencast_tick();
     }

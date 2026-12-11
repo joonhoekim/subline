@@ -482,9 +482,16 @@ impl crate::panel::Panel {
         true
     }
 
-    /// Reaching either end of a slider is felt.
+    /// Reaching either end of a slider is felt. One with steps goes from one to the next.
     fn cc_slide(&mut self, cx: &mut Cx, kit: &mut PageKit, slider: Slider, value: f64) {
+        let value = match (slider.row().steps)(kit.providers) {
+            Some(steps) => (value * steps as f64).round() / steps as f64,
+            None => value,
+        };
         let was = self.cc.slider.replace((slider, value)).map(|(_, v)| v);
+        if was == Some(value) {
+            return;
+        }
         if (value <= 0.0 || value >= 1.0) && was.is_some_and(|w| w != value) {
             cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
         }

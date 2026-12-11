@@ -1,5 +1,5 @@
-//! The sysfs and /proc side, on a thread of its own: battery, backlight, the system monitor, and
-//! the network and Bluetooth where there is no control thread.
+//! The sysfs and /proc side, on a thread of its own: battery, backlight, the keyboard's
+//! backlight, the system monitor, and the network and Bluetooth where there is no control thread.
 
 use std::{sync::mpsc, time::Instant};
 
@@ -163,6 +163,9 @@ pub fn read(root: &Root, domain: Domain) -> Option<Update> {
         Domain::Backlight => {
             Update::Backlight(sysinfo::Backlight::sample(root, None, now).map(|b| b.fraction()))
         }
+        Domain::KeyboardBacklight => {
+            Update::KeyboardBacklight(sysinfo::leds::keyboard_backlight(root))
+        }
         Domain::Network => Update::Network(network(root)),
         Domain::Bluetooth => Update::Bluetooth(sysinfo::Bluetooth::sample(root, None, now).map_or(
             Bluetooth::default(),
@@ -176,17 +179,25 @@ pub fn read(root: &Root, domain: Domain) -> Option<Update> {
     })
 }
 
-pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Periods> {
-    let (tx, rx) = mpsc::channel::<Periods>();
+pub enum Message {
+    Periods(Box<Periods>),
+    /// Read once, now, whoever shows it.
+    Read(Domain),
+}
+
+pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Message> {
+    let (tx, rx) = mpsc::channel::<Message>();
     std::thread::Builder::new()
         .name("sampler".into())
         .spawn(move || {
             let mut schedule = Schedule::default();
             let mut monitor = Monitor::default();
             loop {
+                let mut asked = None;
                 match rx.recv_timeout(schedule.wait(Instant::now())) {
-                    Ok(periods) => {
-                        schedule.set(periods, Instant::now());
+                    Ok(Message::Read(domain)) => asked = Some(domain),
+                    Ok(Message::Periods(periods)) => {
+                        schedule.set(*periods, Instant::now());
                         if schedule.period(Domain::Monitor).is_none() {
                             monitor = Monitor::default();
                         }
@@ -200,7 +211,7 @@ pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Periods> 
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 }
-                for domain in schedule.take_due(Instant::now()) {
+                for domain in asked.into_iter().chain(schedule.take_due(Instant::now())) {
                     let update = match domain {
                         Domain::Monitor => Update::Monitor(Box::new(monitor.sample(&root))),
                         _ => match read(&root, domain) {

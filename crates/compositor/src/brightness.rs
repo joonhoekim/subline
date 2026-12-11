@@ -129,4 +129,21 @@ impl Subline {
             max,
         })
     }
+
+    /// The keyboard's backlight, first set to `set` if asked; nothing without one.
+    pub fn keyboard_backlight(&mut self, set: Option<u32>) -> Option<subline_ipc::Response> {
+        match set {
+            Some(level) => {
+                self.providers.set_keyboard_backlight(level);
+                self.request_redraw();
+            }
+            None => self.providers.read_keyboard_backlight(),
+        }
+        self.providers
+            .keyboard_backlight()
+            .map(|l| subline_ipc::Response::KeyboardBacklight {
+                value: l.level,
+                max: l.max,
+            })
+    }
 }

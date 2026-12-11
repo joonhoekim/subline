@@ -1,6 +1,6 @@
 //! What the kernel tells about the machine through /proc and /sys: processor, memory, disks,
-//! network, Bluetooth, temperatures, battery, backlight, GPU and the torch LED; and the past logins
-//! of /var/log/wtmp. Read-only, and never debugfs.
+//! network, Bluetooth, temperatures, battery, backlight, GPU, the torch LED and the keyboard's
+//! backlight; and the past logins of /var/log/wtmp. Read-only, and never debugfs.
 //!
 //! Every sampler reads below a [`Root`], "/" on a machine and a fixture tree in tests. Rates come
 //! from the difference to the previous sample.
