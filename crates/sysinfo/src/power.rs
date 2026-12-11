@@ -10,6 +10,8 @@ pub struct Battery {
     /// 0..100.
     pub percent: f64,
     pub charge: Charge,
+    /// Whether a supply (the mains, USB) feeds the machine; None where none says.
+    pub plugged: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +24,28 @@ pub enum Charge {
 }
 
 impl Battery {
+    /// On the charger, though the battery may run down all the same: held at a charge limit or
+    /// out-drawn by the load. Where no supply says, what the battery does tells.
+    pub fn on_ac(&self) -> bool {
+        self.plugged.unwrap_or(self.charge != Charge::Discharging)
+    }
+
+    fn plugged(root: &Root) -> Option<bool> {
+        root.entries("/sys/class/power_supply")
+            .into_iter()
+            .map(|name| format!("/sys/class/power_supply/{name}"))
+            .filter(|dir| {
+                root.value(format!("{dir}/type"))
+                    .is_some_and(|t| t == "Mains" || t == "Wireless" || t.starts_with("USB"))
+                    && root
+                        .value(format!("{dir}/scope"))
+                        .is_none_or(|s| s != "Device")
+            })
+            .filter_map(|dir| root.number::<u32>(format!("{dir}/online")))
+            .map(|online| online != 0)
+            .reduce(|a, b| a || b)
+    }
+
     fn dir(root: &Root) -> Option<String> {
         root.entries("/sys/class/power_supply")
             .into_iter()
@@ -55,6 +79,7 @@ impl Sampler for Battery {
         Some(Battery {
             percent: root.number(format!("{dir}/capacity"))?,
             charge,
+            plugged: Self::plugged(root),
         })
     }
 }
@@ -132,7 +157,8 @@ mod tests {
             Battery::sample(&root, None, Instant::now()),
             Some(Battery {
                 percent: 73.0,
-                charge: Charge::Discharging
+                charge: Charge::Discharging,
+                plugged: None
             })
         );
         tree.file(
@@ -143,6 +169,35 @@ mod tests {
             Battery::sample(&root, None, Instant::now()).unwrap().charge,
             Charge::NotCharging
         );
+    }
+
+    #[test]
+    fn on_the_charger_is_what_the_supplies_say() {
+        let tree = Tree::new();
+        tree.file("/sys/class/power_supply/BAT0/type", "Battery\n")
+            .file("/sys/class/power_supply/BAT0/capacity", "79\n")
+            .file("/sys/class/power_supply/BAT0/status", "Discharging\n");
+        let on_ac = || {
+            Battery::sample(&tree.root(), None, Instant::now())
+                .unwrap()
+                .on_ac()
+        };
+        assert!(!on_ac(), "no supply: as the battery does");
+        tree.file("/sys/class/power_supply/ADP1/type", "Mains\n")
+            .file("/sys/class/power_supply/ADP1/online", "1\n");
+        assert!(on_ac(), "running down with the charger in");
+        tree.file("/sys/class/power_supply/ADP1/online", "0\n")
+            .file("/sys/class/power_supply/mouse/type", "USB\n")
+            .file("/sys/class/power_supply/mouse/scope", "Device\n")
+            .file("/sys/class/power_supply/mouse/online", "1\n");
+        assert!(!on_ac(), "a device's own does not count");
+        tree.file("/sys/class/power_supply/usb/type", "USB\n")
+            .file("/sys/class/power_supply/usb/online", "1\n");
+        assert!(on_ac(), "one of them is enough");
+        tree.file("/sys/class/power_supply/ADP1/online", "0\n")
+            .file("/sys/class/power_supply/usb/online", "0\n")
+            .file("/sys/class/power_supply/BAT0/status", "Not charging\n");
+        assert!(!on_ac());
     }
 
     #[test]

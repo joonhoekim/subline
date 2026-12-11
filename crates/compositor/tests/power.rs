@@ -243,6 +243,37 @@ fn on_the_charger_it_never_sleeps_by_itself() {
 }
 
 #[test]
+fn a_battery_running_down_on_the_charger_does_not_count_as_on_battery() {
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[display]\nidle_off_min = 0\n")
+        .start();
+    let supply = |file: &str, text: &str| {
+        let path = c.machine(&format!("/sys/class/power_supply/{file}"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let read = |level: &str| {
+        wait_for("the battery read", || {
+            c.state().status.iter().any(|s| s == level).then_some(())
+        })
+    };
+    supply("ADP1/type", "Mains\n");
+    supply("ADP1/online", "1\n");
+    supply("BAT0/capacity", "79\n");
+    read("battery-79");
+    c.advance(3600.0);
+    c.pointer_by(4.0, 4.0);
+    let s = c.state();
+    assert!(s.power.suspends == 0 && !s.locked, "{:?}", s.power);
+
+    supply("ADP1/online", "0\n");
+    supply("BAT0/capacity", "78\n");
+    read("battery-78");
+    c.advance(16.0 * 60.0);
+    assert_eq!(power(&c).suspends, 1, "pulled out, it is on battery");
+}
+
+#[test]
 fn the_charger_pulled_out_after_long_the_first_touch_does_not_put_it_to_sleep() {
     let c = Compositor::new("1280x800")
         .config("version = 1\n[display]\nidle_off_min = 0\n")

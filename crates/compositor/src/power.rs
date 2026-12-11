@@ -314,11 +314,10 @@ impl Subline {
                 .policy
                 .handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
         }
-        let ac = self.power.ac_told.unwrap_or_else(|| {
-            self.providers
-                .battery
-                .is_none_or(|b| b.charge != Charge::Discharging)
-        });
+        let ac = self
+            .power
+            .ac_told
+            .unwrap_or_else(|| self.providers.battery.is_none_or(|b| b.on_ac()));
         if self.power.on_ac != Some(ac) {
             self.power.on_ac = Some(ac);
             self.power

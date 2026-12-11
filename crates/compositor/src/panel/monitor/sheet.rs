@@ -701,7 +701,13 @@ mod tests {
             [0.5, 0.85, 0.99].map(Level::cpu),
             [Level::Fine, Level::Near, Level::At]
         );
-        let battery = |percent, charge| battery_level(&Battery { percent, charge });
+        let battery = |percent, charge| {
+            battery_level(&Battery {
+                percent,
+                charge,
+                plugged: None,
+            })
+        };
         assert_eq!(
             [
                 battery(80.0, Charge::Discharging),

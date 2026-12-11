@@ -1247,7 +1247,13 @@ mod tests {
 
     #[test]
     fn battery_level_power_and_low() {
-        let b = |percent, charge| battery(&subline_sysinfo::Battery { percent, charge });
+        let b = |percent, charge| {
+            battery(&subline_sysinfo::Battery {
+                percent,
+                charge,
+                plugged: None,
+            })
+        };
         assert_eq!(b(80.0, Charge::Discharging).name(), "battery-80");
         assert_eq!(b(15.0, Charge::Discharging).name(), "battery-15-low");
         assert_eq!(b(16.0, Charge::Discharging).name(), "battery-16");

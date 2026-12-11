@@ -730,6 +730,7 @@ mod tests {
     const LOW: Battery = Battery {
         percent: 12.0,
         charge: Charge::Discharging,
+        plugged: None,
     };
 
     fn drawn(
