@@ -978,7 +978,10 @@ impl Subline {
                 self.profile_follow();
                 self.saver_follow();
             }
-            Some(Domain::Battery) if changed => self.saver_battery(),
+            Some(Domain::Battery) if changed => {
+                self.saver_battery();
+                self.power_event(subline_power::Event::Tick);
+            }
             Some(Domain::Logins) if changed => {
                 self.ssh_menu_follow();
                 if self.ssh_menu_is_open() {

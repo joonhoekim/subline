@@ -57,6 +57,12 @@ impl CompositorHandler for Subline {
         &client.get_data::<ClientState>().unwrap().compositor_state
     }
 
+    fn destroyed(&mut self, surface: &WlSurface) {
+        if self.power.inhibitors.remove(surface) {
+            self.power_look_again();
+        }
+    }
+
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         if self.layer_commit(surface) {

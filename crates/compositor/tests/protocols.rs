@@ -38,6 +38,10 @@ use wayland_protocols::{
         },
     },
     wp::{
+        idle_inhibit::zv1::client::{
+            zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1,
+            zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+        },
         keyboard_shortcuts_inhibit::zv1::client::{
             zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
             zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
@@ -387,6 +391,33 @@ fn idle_is_heard_after_quiet_and_ends_with_input() {
     client.until("resumed", |s| s.idle == ["idled", "resumed"]);
     client.until("idle again", |s| s.idle.len() >= 3);
     assert_eq!(client.state.idle, ["idled", "resumed", "idled"]);
+}
+
+#[test]
+fn an_idle_inhibitor_let_go_is_heard_without_waiting_for_input() {
+    for quits in [false, true] {
+        let compositor = Compositor::new("1280x800")
+            .config("version = 1\n[display]\nidle_off_min = 0\n")
+            .start();
+        compositor.send(Request::Power(subline_ipc::PowerHook::Ac(false)));
+        let suspends = || compositor.state().power.suspends;
+        let mut client = Client::connect(&compositor);
+        let qh = client.queue.handle();
+        let wl: wl_compositor::WlCompositor = client.bind(4);
+        let manager: ZwpIdleInhibitManagerV1 = client.bind(1);
+        let surface = wl.create_surface(&qh, ());
+        let inhibitor = manager.create_inhibitor(&surface, &qh, ());
+        client.roundtrip();
+        compositor.advance(2400.0);
+        assert_eq!(suspends(), 0, "held off");
+        if quits {
+            drop(client);
+        } else {
+            inhibitor.destroy();
+            client.roundtrip();
+        }
+        wait_for("idle sleep once let go", || (suspends() == 1).then_some(()));
+    }
 }
 
 #[test]
@@ -1269,6 +1300,8 @@ ignore!(
     wl_buffer::WlBuffer,
     ZxdgDecorationManagerV1,
     ExtIdleNotifierV1,
+    ZwpIdleInhibitManagerV1,
+    ZwpIdleInhibitorV1,
     ExtDataControlManagerV1,
     ZwpPrimarySelectionDeviceManagerV1,
     ZwpPrimarySelectionOfferV1,

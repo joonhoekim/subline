@@ -245,6 +245,8 @@ pub struct Policy {
     idle_inhibited: bool,
     suspend_inhibited: bool,
     on_ac: bool,
+    /// When the charger was pulled out: idle sleep on the battery counts from then.
+    unplugged_at: Option<Instant>,
     panel_held: bool,
     delay: bool,
     /// Asked to sleep by itself and not answered yet: not asked again until the person is back.
@@ -271,6 +273,7 @@ impl Policy {
             idle_inhibited: false,
             suspend_inhibited: false,
             on_ac: false,
+            unplugged_at: None,
             panel_held: false,
             delay: false,
             suspend_asked: false,
@@ -313,6 +316,9 @@ impl Policy {
                 return fx;
             }
             Event::Ac(on) => {
+                if on != self.on_ac {
+                    self.unplugged_at = (!on).then_some(now);
+                }
                 self.on_ac = on;
                 return fx;
             }
@@ -454,9 +460,16 @@ impl Policy {
         }
         if let Some(d) = self.suspend_after(knobs) {
             let again = self.suspend_failed.map(|at| at + SUSPEND_AGAIN);
-            due.push(again.map_or(self.last_input + d, |again| again.max(self.last_input + d)));
+            let at = self.sleep_idle_from() + d;
+            due.push(again.map_or(at, |again| again.max(at)));
         }
         due.into_iter().min()
+    }
+
+    /// What idle sleep counts from.
+    fn sleep_idle_from(&self) -> Instant {
+        self.unplugged_at
+            .map_or(self.last_input, |at| at.max(self.last_input))
     }
 
     fn suspend_after(&self, knobs: &Knobs) -> Option<Duration> {
@@ -522,7 +535,8 @@ impl Policy {
         let again = self
             .suspend_failed
             .is_none_or(|at| now.saturating_duration_since(at) >= SUSPEND_AGAIN);
-        if again && self.suspend_after(knobs).is_some_and(|d| idle >= d) {
+        let untouched = now.saturating_duration_since(self.sleep_idle_from());
+        if again && self.suspend_after(knobs).is_some_and(|d| untouched >= d) {
             self.suspend(now, knobs, fx);
         }
     }
@@ -1061,6 +1075,20 @@ mod tests {
         c.on(0.0, Event::SuspendInhibit(true));
         c.on(0.0, Event::Ac(false));
         assert!(c.tick(2000.0).is_empty(), "an app holds sleep off");
+    }
+
+    #[test]
+    fn idle_sleep_on_the_battery_counts_from_the_charger_pulled_out() {
+        let mut c = Clock::new(Knobs {
+            off_after: None,
+            ..Knobs::default()
+        });
+        c.on(0.0, Event::Ac(true));
+        assert!(c.tick(2400.0).is_empty());
+        c.on(2400.0, Event::Ac(false));
+        assert!(c.tick(2400.0).is_empty(), "not as it is pulled out");
+        assert_eq!(c.due(), Some(3300.0));
+        assert_eq!(c.tick(3300.0), [Lock, Suspend]);
     }
 
     #[test]

@@ -326,6 +326,12 @@ impl Subline {
         }
     }
 
+    /// What holds the idle steps off changed: the policy hears once this dispatch is over.
+    pub fn power_look_again(&self) {
+        self.loop_handle
+            .insert_idle(|state| state.power_event(Event::Tick));
+    }
+
     pub fn power_event(&mut self, event: Event) {
         let now = self.power_now();
         if self.power.lock_hold_until.is_some_and(|u| now >= u) {
