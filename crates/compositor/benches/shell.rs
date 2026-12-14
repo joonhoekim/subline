@@ -286,16 +286,25 @@ fn scenarios() -> Vec<Scenario> {
             setup: |s| {
                 let b = s.start(PANEL, None, &[], None);
                 let mut open = Vec::new();
-                for (i, cell) in [4, 7, 3, 5].into_iter().enumerate() {
-                    b.c.send(Request::cell(cell));
+                for (i, (x, y)) in [(-1, 0), (-1, -1), (1, 1), (0, 0)].into_iter().enumerate() {
+                    b.c.send(Request::cell(x, y));
                     open.extend(windows_named(&b.c, i));
                 }
                 b.still();
                 (b, open)
             },
             body: |b, _| {
-                for cell in [7, 3, 5, 4, 3, 7, 5, 4] {
-                    b.c.send(Request::cell(cell));
+                for (x, y) in [
+                    (-1, -1),
+                    (1, 1),
+                    (0, 0),
+                    (-1, 0),
+                    (1, 1),
+                    (-1, -1),
+                    (0, 0),
+                    (-1, 0),
+                ] {
+                    b.c.send(Request::cell(x, y));
                     b.still();
                 }
             },
