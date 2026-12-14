@@ -88,6 +88,7 @@ mod settings;
 mod shader;
 mod sharp;
 mod shell;
+mod ssh_menu;
 mod state;
 mod status;
 mod surfaces;

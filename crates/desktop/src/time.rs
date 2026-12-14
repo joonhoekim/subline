@@ -157,6 +157,20 @@ pub fn date_words(weekday: u32, month: u32, day: u32) -> String {
     )
 }
 
+/// When `epoch` was on the device's clock: `15:21` today, `12월 13일 15:21` on another day.
+pub fn when_at(epoch: i64) -> String {
+    let (tm, now) = (local_at(epoch), local_now());
+    let clock = format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+    if (tm.tm_year, tm.tm_yday) == (now.tm_year, now.tm_yday) {
+        clock
+    } else {
+        format!(
+            "{} {clock}",
+            month_day(tm.tm_mon as u32 + 1, tm.tm_mday as u32)
+        )
+    }
+}
+
 /// `2026-10-13 09-05-00`, for file names.
 pub fn stamp() -> String {
     let tm = local_now();

@@ -222,6 +222,10 @@ dock-close-all = Close all windows
 dock-drawer-take-out = Take out to a tile
 dock-drawer-close = Close app
 
+## The top bar
+
+ssh-menu = SSH logins
+
 ## Home
 
 launch-failed = It did not open

@@ -254,6 +254,10 @@ pub struct ShellState {
     /// The on-screen keyboard's menu, while it is open: its rows by name, where they are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub osk_menu: Vec<ControlHit>,
+    /// The SSH menu on the display at hand, while it is open: its rows by what they read (when, who,
+    /// from where), where they are from the display's corner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ssh_menu: Vec<ControlHit>,
     /// In the overview, the grids' buttons ("grid:<n>") and the open grid menu's rows
     /// ("menu:<words>"), from the display's corner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

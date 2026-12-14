@@ -397,6 +397,8 @@ pub enum SurfaceId {
     Join,
     /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
     Overlay,
+    /// The top bar, and the SSH menu under its mark: that takes every finger while it is open,
+    /// to close it.
     TopBar,
     /// Under the top bar, so a panel coming out slides from under it.
     Panel,
@@ -482,28 +484,28 @@ pub const SURFACES: &[Surface] = &[
     row(Capture, None, Some(1), None, Some(9)),
     row(Picker, None, Some(2), None, Some(10)),
     row(Join, None, Some(3), None, Some(12)),
-    row(Overlay, Some("overlay"), Some(7), None, None),
-    row(TopBar, Some("top_bar"), None, None, None),
-    row(Panel, Some("panel"), Some(6), Some(0), Some(4)),
-    row(Banner, None, Some(4), None, None),
+    row(Overlay, Some("overlay"), Some(8), None, None),
+    row(TopBar, Some("top_bar"), Some(4), Some(7), None),
+    row(Panel, Some("panel"), Some(7), Some(0), Some(4)),
+    row(Banner, None, Some(5), None, None),
     row(Launch, Some("banner+launch"), None, None, Some(3)),
-    row(Tour, None, Some(5), None, Some(11)),
+    row(Tour, None, Some(6), None, Some(11)),
     row(MoveMap, Some("moves"), None, Some(6), None),
-    row(Osk, Some("osk"), Some(8), None, Some(0)),
+    row(Osk, Some("osk"), Some(9), None, Some(0)),
     row(InputPad, Some("input pad"), None, None, None),
-    row(Modal, Some("modal"), Some(9), None, Some(2)),
-    row(Dock, Some("dock"), Some(10), Some(3), None),
-    row(Pip, Some("pip"), Some(11), None, Some(6)),
-    row(DrawerBar, None, Some(12), None, None),
-    row(Drawer, Some("drawer"), Some(13), None, Some(13)),
+    row(Modal, Some("modal"), Some(10), None, Some(2)),
+    row(Dock, Some("dock"), Some(11), Some(3), None),
+    row(Pip, Some("pip"), Some(12), None, Some(6)),
+    row(DrawerBar, None, Some(13), None, None),
+    row(Drawer, Some("drawer"), Some(14), None, Some(13)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(14), None, None),
-    row(Home, Some("home"), Some(16), None, Some(1)),
+    row(Top, Some("top"), Some(15), None, None),
+    row(Home, Some("home"), Some(17), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(15), Some(5), None),
-    row(Overview, Some("overview"), Some(17), Some(2), None),
-    row(Windows, None, Some(18), Some(4), Some(8)),
+    row(Tiles, None, Some(16), Some(5), None),
+    row(Overview, Some("overview"), Some(18), Some(2), None),
+    row(Windows, None, Some(19), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -610,6 +612,7 @@ impl Subline {
                         .is_some()
             }
             Osk => self.osk_under(pos) || self.osk.menu.is_open(),
+            TopBar => self.ssh_menu_covers(here),
             Dock => self.dock_takes(here, pos),
             Pip => self.pip_at(pos).is_some(),
             DrawerBar => self.drawer_at(pos).is_some_and(|(i, part)| {
@@ -710,6 +713,7 @@ impl Subline {
                 !keys && self.displays.list[here.display].desk.shell.panel.claims(event)
             }),
             Osk => self.osk_claims(event),
+            TopBar => here.is_some_and(|here| self.ssh_menu_claims(here, event)),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),
             DrawerBar => self.drawer_claims(event, true),
@@ -734,6 +738,7 @@ impl Subline {
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
             (Osk, _) => self.osk_touch(t_us, event),
+            (TopBar, Some(here)) => self.ssh_menu_touch(here, event),
             (Modal, here) if self.modal() == Some(ModalKind::Lock) => {
                 self.lock_touch(here, t_us, event)
             }
@@ -765,6 +770,7 @@ impl Subline {
                 Windows => desk.highlight.tick(now),
                 Tiles => self.tiles_tick(here, now),
                 MoveMap => self.moves_tick(here, now),
+                TopBar => desk.top_bar.ssh_menu.tick(now),
                 _ => {}
             }
         }
@@ -816,6 +822,7 @@ impl Subline {
             Windows => desk.highlight.animating(),
             Tiles => desk.tiles.animating(),
             MoveMap => desk.moves.animating(),
+            TopBar => desk.top_bar.ssh_menu.is_moving(),
             _ => false,
         })
     }
@@ -888,7 +895,10 @@ impl Subline {
                 Tour => elements.extend(self.parts(here, |p| {
                     p.tour.render(&p.cx, &mut draw!(p, renderer, scale))
                 })),
-                TopBar => elements.extend(self.top_bar_elements(here, renderer, scale)),
+                TopBar => {
+                    elements.extend(self.ssh_menu_elements(here, renderer, scale));
+                    elements.extend(self.top_bar_elements(here, renderer, scale));
+                }
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
                 MoveMap => {
@@ -1042,8 +1052,8 @@ mod tests {
         assert_eq!(
             claim_order(),
             [
-                Chooser, Capture, Picker, Join, Banner, Tour, Panel, Overlay, Osk, Modal, Dock,
-                Pip, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows
+                Chooser, Capture, Picker, Join, TopBar, Banner, Tour, Panel, Overlay, Osk, Modal,
+                Dock, Pip, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows
             ]
         );
         let modal: Vec<SurfaceId> = claim_order()
@@ -1058,7 +1068,9 @@ mod tests {
         );
         assert_eq!(
             display_ticks(),
-            [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]
+            [
+                Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap, TopBar
+            ]
         );
         assert_eq!(
             ticks(),

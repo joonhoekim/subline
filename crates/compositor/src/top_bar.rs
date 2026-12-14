@@ -70,6 +70,8 @@ pub struct TopBarLayout {
     pub monitor: Option<Rectangle<i32, Logical>>,
     /// The clipboard's button, after them.
     pub clipboard: Option<Rectangle<i32, Logical>>,
+    /// The SSH mark, while a session from another machine is there.
+    pub ssh: Option<Rectangle<i32, Logical>>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
 }
@@ -187,6 +189,9 @@ pub struct TopBar {
     pub clipboard: Option<(i32, i32)>,
     /// What a click opens among the status glyphs as last drawn, the same way.
     pub spots: Vec<(crate::status::Spot, i32, i32)>,
+    /// Where the SSH mark was last drawn, from the display's corner.
+    pub ssh: Option<Rectangle<i32, Logical>>,
+    pub ssh_menu: crate::ssh_menu::SshMenu,
 }
 
 /// The top bar's left: home's circle, then the display's grids.
@@ -371,14 +376,19 @@ fn chip_w(paint: &mut crate::text::Paint) -> i32 {
 }
 
 impl TopBar {
-    /// `status_w`: how wide the right side is, its readings first, and where in it the clipboard's
-    /// button is.
+    /// `status_w`: the right side as measured.
     pub fn layout(
         cx: &Cx,
         facts: &TopBarFacts,
-        (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>),
+        status_w: crate::status::Width,
         chip_w: i32,
     ) -> TopBarLayout {
+        let crate::status::Width {
+            width: status_w,
+            monitor: monitor_w,
+            clipboard: clip,
+            ssh,
+        } = status_w;
         let view = cx.viewport;
         let layout = cx.layout;
         let y = view.loc.y + (TOP_BAR_H - ICON) / 2;
@@ -389,12 +399,13 @@ impl TopBar {
         );
         let monitor =
             (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, TOP_BAR_H).into()));
-        let clipboard = clip.map(|(x, w)| {
+        let at = |(x, w): (i32, i32)| {
             Rectangle::new(
                 (status.loc.x + x, status.loc.y).into(),
                 (w, TOP_BAR_H).into(),
             )
-        });
+        };
+        let (clipboard, ssh) = (clip.map(at), ssh.map(at));
         let Left {
             home,
             boxes,
@@ -525,6 +536,7 @@ impl TopBar {
             status,
             monitor,
             clipboard,
+            ssh,
             bounds,
         }
     }
@@ -552,7 +564,7 @@ impl TopBar {
         if x < layout.bounds.0 {
             TopZone::Left { x }
         } else if x > layout.bounds.1 {
-            TopZone::Right
+            TopZone::Right { x }
         } else {
             TopZone::Center { x }
         }
@@ -618,6 +630,15 @@ impl TopBar {
             .is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
+    /// The SSH mark, taken as wide as a finger needs.
+    pub fn ssh_at(layout: &TopBarLayout, x: f64) -> bool {
+        layout.ssh.is_some_and(|r| {
+            let centre = r.loc.x as f64 + r.size.w as f64 / 2.0;
+            let half = r.size.w.max(crate::theme::ROW) as f64 / 2.0;
+            (centre - half..=centre + half).contains(&x)
+        })
+    }
+
     pub fn tray_at(layout: &TopBarLayout, x: f64) -> bool {
         layout.tray.is_some_and(|r| {
             ((r.loc.x - TRAY_HIT) as f64..=(r.loc.x + r.size.w + TRAY_HIT) as f64).contains(&x)
@@ -644,14 +665,14 @@ impl TopBar {
             return Some(TopBarClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
-        if zone == TopZone::Right
+        if matches!(zone, TopZone::Right { .. })
             && layout
                 .monitor
                 .is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x))
         {
             return Some(TopBarClick::Monitor);
         }
-        if zone == TopZone::Right
+        if matches!(zone, TopZone::Right { .. })
             && layout.clipboard.is_some_and(|r| {
                 (r.loc.x as f64 - CLICK_PAD..=(r.loc.x + r.size.w) as f64 + CLICK_PAD)
                     .contains(&pos.x)
@@ -659,7 +680,7 @@ impl TopBar {
         {
             return Some(TopBarClick::Clipboard);
         }
-        if zone == TopZone::Right {
+        if let TopZone::Right { .. } = zone {
             let (pieces, ..) =
                 facts
                     .status
@@ -722,11 +743,17 @@ impl TopBar {
         let layout = Self::layout(
             cx,
             facts,
-            (status_w, monitor_w, crate::status::clipboard_at(&status)),
+            crate::status::Width {
+                width: status_w,
+                monitor: monitor_w,
+                clipboard: crate::status::clipboard_at(&status),
+                ssh: crate::status::ssh_at(&status),
+            },
             chip_w(paint),
         );
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
+        self.ssh = layout.ssh.map(|r| Rectangle::new(r.loc - view.loc, r.size));
         self.spots = crate::status::spots(&status)
             .into_iter()
             .map(|(spot, from, to)| (spot, layout.status.loc.x - view.loc.x + from, to - from))
@@ -939,6 +966,29 @@ impl TopBar {
                     ));
                     continue;
                 }
+                Piece::Ssh => {
+                    let amber = pal().amber;
+                    let letters = paint.block(
+                        crate::status::SSH,
+                        FONT_SMALL,
+                        amber,
+                        scale,
+                        crate::text::Block {
+                            width: 0,
+                            lines: 1,
+                            bold: true,
+                        },
+                    );
+                    let loc = letters.centered_in(Rectangle::new(at, rect.size));
+                    elements.extend(letters.shell(renderer, loc, scale, 1.0));
+                    paint.ring(
+                        rect.size,
+                        crate::parts::radius(crate::status::FRAME_R).min(rect.size.h / 2),
+                        crate::parts::edge(),
+                        amber,
+                        scale,
+                    )
+                }
             };
             elements.extend(label.shell(renderer, at, scale, 1.0));
         }
@@ -1047,6 +1097,7 @@ impl Subline {
         crate::status::Marks {
             recording: self.screencast.since().is_some(),
             remote: !self.protocols.remote_pointers.is_empty(),
+            ssh: !self.providers.logins.is_empty(),
             quiet: self.notes.quiet && wanted("quiet"),
             lock_held: self.power.lock_hold && wanted("lock_held"),
             awake: self.power.keep_awake && wanted("awake"),
@@ -1151,7 +1202,7 @@ impl Subline {
     /// `along` is 0..1 across the screen.
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
         let Some(here) = self.here_at_hand() else {
-            return TopZone::Right;
+            return TopZone::Right { x: f64::INFINITY };
         };
         let facts = self.top_bar_facts();
         self.parts(&here, |p| {
@@ -1174,6 +1225,11 @@ impl Subline {
         }) else {
             return false;
         };
+        let ssh = TopBarClick::Spot(crate::status::Spot::Ssh);
+        if click != ssh && self.ssh_menu_close() {
+            return true;
+        }
+        self.gestures.top_closed_menu = false;
         match click {
             TopBarClick::Left(target) => {
                 if let Some(target) = target {
@@ -1213,7 +1269,7 @@ impl Subline {
                 self.request_redraw();
             }
             TopBarClick::Monitor => {
-                self.gestures.top_zone = Some(TopZone::Right);
+                self.gestures.top_zone = Some(TopZone::Right { x: pos.x });
                 self.edge_outcome(None, subline_ipc::EdgeOutcome::Tap, 0.0, 0.0);
             }
             TopBarClick::Clipboard => {
@@ -1228,6 +1284,7 @@ impl Subline {
                 self.panel_open_tab(crate::panel::PageId::Calendar);
                 self.request_redraw();
             }
+            TopBarClick::Spot(crate::status::Spot::Ssh) => self.ssh_menu_toggle(here.display),
             TopBarClick::Spot(spot) => {
                 use crate::{control_center::Detail, status::Spot};
                 let detail = match spot {
@@ -1237,7 +1294,7 @@ impl Subline {
                     Spot::Bluetooth => Some(Detail::Bluetooth),
                     Spot::Vpn => Some(Detail::Vpn),
                     Spot::Power => Some(Detail::Power),
-                    Spot::Mark | Spot::Clock => None,
+                    Spot::Mark | Spot::Ssh | Spot::Clock => None,
                 };
                 self.cc_open_at(detail);
                 self.request_redraw();
@@ -1378,6 +1435,11 @@ impl Subline {
         } else {
             self.panel_open_notifications();
         }
+    }
+
+    pub fn top_bar_ssh_at(&mut self, x: f64) -> bool {
+        self.top_bar_layout_now()
+            .is_some_and(|l| TopBar::ssh_at(&l, x))
     }
 
     pub fn top_bar_tray_at(&mut self, x: f64) -> bool {

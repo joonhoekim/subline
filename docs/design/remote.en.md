@@ -31,7 +31,18 @@ Remote use needs the `Mod+…` shortcuts and Hangul input. But the input method 
 - In a locked session, remote input also goes to the lock screen.
 - The login screen is another process, so it cannot be reached remotely. Remote access before login is not handled.
 
+## SSH logins
+
+A shell logged in to this machine from another machine is remote access too. It runs commands on the same machine without seeing the screen, so the top bar has an SSH mark meanwhile ([Top bar](top-bar.en.md#ssh-mark)).
+
+- The source is logind. Among the logged-in sessions, those whose `Remote` is true and that are not closing (`closing`) count as logins. The user is not asked: whichever user came in to this machine is shown.
+- It is not narrowed by service name (`sshd`). A login shell from another machine is something to know about however it came in, and the common cases (ssh, mosh) are all `sshd`. The mark's letters follow the most common case: 'SSH'.
+- A closing session is not counted. Even if processes left after logging out (such as tmux) hold the session, the login has ended.
+- The list is read again on the signals logind sends when a session is made or removed and when a session's state changes. It is not asked at set times.
+- There is no setting to turn it on and off. The reason is the remote indicator's: who is logged in must always be visible.
+- Disconnecting a login is not handled ([Open questions](open-questions.en.md#what-comes-next-for-remote-access)).
+
 ## What is missing
 
 - While the screen is off, no new frames go to the remote side. The wlr-output-power-management that wayvnc uses to turn on a screen that is off is not there.
-- Pressing the indicator to see that client and disconnect it, the RemoteDesktop portal and libei (remote apps that use the portal), and a session used only remotely with no screen are not decided ([Open questions](open-questions.en.md)).
+- Pressing the remote indicator to see that client and disconnect it, disconnecting an SSH login, the RemoteDesktop portal and libei (remote apps that use the portal), and a session used only remotely with no screen are not decided ([Open questions](open-questions.en.md)).

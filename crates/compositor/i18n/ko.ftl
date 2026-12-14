@@ -222,6 +222,10 @@ dock-close-all = 모든 창 닫기
 dock-drawer-take-out = 타일로 꺼내기
 dock-drawer-close = 앱 끄기
 
+## 상단 바
+
+ssh-menu = SSH 접속
+
 ## 홈
 
 launch-failed = 열지 못했어요

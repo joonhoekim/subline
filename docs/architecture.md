@@ -381,10 +381,10 @@ sequenceDiagram
 
 셸이 보이는 시스템 값은 `providers/`가 영역마다 스냅숏 하나로 `Subline.providers`에 둔다. 바깥 서비스는 이 층의 스레드로만 만나고, 컴포지터 스레드는 D-Bus를 기다리지 않는다.
 
-- **사실 하나는 출처 하나**에서 읽는다: 배터리와 밝기는 sysfs, Wi-Fi는 NetworkManager, 블루투스는 BlueZ의 신호, 비행기 모드는 rfkill, 남은 시간은 UPower, 오디오는 `wpctl`·`pw-dump`. 그래서 상단 바와 control center가 다른 값을 보이지 않는다.
+- **사실 하나는 출처 하나**에서 읽는다: 배터리와 밝기는 sysfs, Wi-Fi는 NetworkManager, 블루투스는 BlueZ의 신호, 비행기 모드는 rfkill, 남은 시간은 UPower, 오디오는 `wpctl`·`pw-dump`, 다른 기계에서 들어온 로그인은 logind의 신호. 그래서 상단 바와 control center가 다른 값을 보이지 않는다.
 - **보는 쪽이 주기를 정한다**: 보는 쪽(`Consumer`)이 몇 개가 보이는지를 `providers_watch`로 알리면 `Interest`가 영역마다 가장 잦은 주기를 고른다. 아무도 보지 않으면 읽지 않고, 화면이 꺼지거나 잠긴 동안은 열린 판도 보는 것으로 여기지 않는다.
 - **명령**은 `providers.send(SystemCommand)`이고 제어 스레드가 한 번에 온 것을 줄인다(같은 종류의 밝기·볼륨은 마지막 것만). 명령이 바꾼 영역만 다시 읽고, 바뀐 영역을 보는 쪽이 있을 때만 다시 그린다.
-- **스레드**: 제어, BlueZ(신호, 폴링하지 않는다), 샘플러(sysfs·/proc), 미디어와 미디어 명령, 달력, 파일, 트레이, logind, 조도, 키 소리. 느린 서비스가 샘플링을, 늦은 플레이어가 다른 명령을 붙잡지 않게 나눴다. 기기가 답할 때까지 걸리는 명령(연결, 페어링)은 저마다의 스레드에 맡긴다.
+- **스레드**: 제어, BlueZ(신호, 폴링하지 않는다), 원격 로그인(logind의 신호), 샘플러(sysfs·/proc), 미디어와 미디어 명령, 달력, 파일, 트레이, logind, 조도, 키 소리. 느린 서비스가 샘플링을, 늦은 플레이어가 다른 명령을 붙잡지 않게 나눴다. 기기가 답할 때까지 걸리는 명령(연결, 페어링)은 저마다의 스레드에 맡긴다.
 - **미디어**의 신호를 받는 연결과 플레이어에 묻는 연결은 따로다: 거르지 않은 신호 큐에 답도 쌓여, 차면 묻는 답을 못 받는다.
 - **버스가 사라지면** 그 스레드는 끝나고 마지막 값이 남는다. 다시 연결하지 않는다: 버스 데몬이 다시 뜨는 것은 세션이 끝나는 것과 같다.
 
@@ -401,7 +401,7 @@ sequenceDiagram
 | `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` |
 | `Chooser`, `Capture`, `Picker`, `Join` | `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
 | `Overlay` | `layers.rs` |
-| `TopBar` | `top_bar.rs` |
+| `TopBar` | `top_bar.rs`, `ssh_menu.rs` |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` |
 | `Banner` | `notify/view.rs` |
 | `Launch` | `launch.rs` |

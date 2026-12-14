@@ -14,7 +14,7 @@ The top bar is divided into three groups, and a pull down from the top edge open
 | --- | --- | --- | --- |
 | Left | Home circle, grid numbers, mini grid | By distance the overview, and further the whole | Per element ("Targets on the left" below) |
 | Center | The current cell's window icons, the ongoing chip, the notification count | [Notification center](notifications.en.md) | Goes to that window. The badges and the chip open the notification center |
-| Right | Resource monitor, status marks, clipboard button, sound · Bluetooth · Wi-Fi · battery, clock | [Control center](control-center.en.md) | Control center |
+| Right | Resource monitor, status marks, clipboard button, sound · Bluetooth · Wi-Fi · battery, clock | [Control center](control-center.en.md) | Control center. The SSH mark opens the list of logins ("SSH mark" below) |
 
 - The zones of the drag are the edge zones ([Gestures](gestures.en.md)) `top.left`, `top.center` and `top.right`. The zone is decided by the x where the finger landed and does not change during the drag. The boundaries are the `top` edge's boundary ratios, thirds by default.
 - A tap is received by the top bar's elements, not by the zones. What is visible is the target.
@@ -116,18 +116,28 @@ Small pictures shown only while that state holds. The criteria for choosing them
 | --- | --- | --- |
 | 1 | Screen recording (red dot) | Always shown |
 | 2 | Remote desktop | Always shown |
-| 3 | Airplane mode | Always shown |
-| 4 | Do not disturb (struck-through bell) | `quiet` |
-| 5 | Hold off lock (open padlock) | `lock_held` |
-| 6 | Keep awake (coffee cup) | `awake` |
-| 7 | Microphone muted | `mic` |
-| 8 | Power saver (leaf) | `saver` |
-| 9 | Hotspot | `hotspot` |
-| 10 | VPN (shield) | `vpn` |
+| 3 | SSH login (the letters 'SSH') | Always shown |
+| 4 | Airplane mode | Always shown |
+| 5 | Do not disturb (struck-through bell) | `quiet` |
+| 6 | Hold off lock (open padlock) | `lock_held` |
+| 7 | Keep awake (coffee cup) | `awake` |
+| 8 | Microphone muted | `mic` |
+| 9 | Power saver (leaf) | `saver` |
+| 10 | Hotspot | `hotspot` |
+| 11 | VPN (shield) | `vpn` |
 
 - Those that can be turned off, and the sound picture (`volume`), are not shown when removed from `top_bar.marks`. The default is all of them.
 - A mark that has a tile is the same picture as the tile ([Control center](control-center.en.md)). Wi-Fi and Bluetooth have a different picture per state, so they are separate.
 - There are no marks for screen color (grayscale, inversion, white point, night light), performance mode or input language. Whether to put them up is not decided ([Open questions](open-questions.en.md)).
+
+### SSH mark
+
+While a session logged in to this machine from another machine is there, a small mark reading 'SSH' sits beside the remote desktop mark. What counts as a login is in [Remote access](remote.en.md#ssh-logins).
+
+- Pressing the mark opens a small menu under it with one row per login. A row is the time of the login, the user and the host it came from (`15:21 jh@192.168.0.5`). A login from before today has the date in front.
+- The menu is read only. Pressing a row does nothing, and there is no button to disconnect.
+- Pressing outside the menu or pressing Esc closes it. Pressing the mark again closes it too. While the menu is open, its rows follow the logins as they come and go, and when every login has ended the mark and the menu go away together.
+- A finger can pick this mark too. It is the only finger target on the right that picks one picture ("Mouse and wheel on the right" below). The target is wider than the mark, to the minimum size a finger presses.
 
 ### Resource monitor
 
@@ -149,13 +159,14 @@ With `top_bar.monitor` (on by default) on, a small picture and a number per item
 
 ### Mouse and wheel on the right
 
-A finger belongs to the zone: a tap in the right zone is the control center everywhere. A finger cannot pick one picture in a 32 px strip. The mouse can pick one picture, so it opens the place that changes it.
+A finger belongs to the zone: a tap in the right zone is the control center everywhere but on the SSH mark. A finger cannot pick one picture in a 32 px strip. The SSH mark has no place in the control center, so it gives a finger a target too. The mouse can pick one picture, so it opens the place that changes it.
 
 | Pressed with the mouse | What opens |
 | --- | --- |
 | Sound, microphone muted | The control center's Sound detail |
 | Wi-Fi, hotspot, Bluetooth, VPN | Its own detail |
 | Battery, power saver | The Power detail |
+| SSH mark | The menu of logins ("SSH mark" above) |
 | Other status marks | Control center |
 | Resource monitor | The notification center's system tab (the control center if that tab is turned off) |
 | Clipboard button | [Clipboard history](clipboard.en.md) |

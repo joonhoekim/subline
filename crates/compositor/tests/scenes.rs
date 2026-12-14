@@ -1092,3 +1092,50 @@ fn compare() {
     assert!(!names.is_empty(), "no pictures in {}", root.display());
     assert_eq!((differ, missing), (0, 0), "{summary}");
 }
+
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn ssh_menu() {
+    let Some(dir) = kept() else { return };
+    let state = std::env::temp_dir().join(format!("subline-scene-ssh-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&state);
+    let system = services::System::start(&state);
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new("1280x800")
+        .args(&["--system-services"])
+        .envs(&envs)
+        .start();
+    let clock: u64 = common::CLOCK.parse().unwrap();
+    for (id, user, host, ago) in [
+        ("13", "jh", "192.168.0.5", 1980),
+        ("14", "alice", "fe80::1", 86_400 + 600),
+    ] {
+        system.login(services::Login {
+            id,
+            user,
+            host,
+            remote: true,
+            since: (clock - ago) * 1_000_000,
+        });
+    }
+    let (x, w) = wait_for("the SSH mark", || {
+        c.state().displays[0]
+            .top_bar_spots
+            .iter()
+            .find(|s| s.0 == "ssh")
+            .map(|s| (s.1, s.2))
+    });
+    let [px, py] = c.outputs().pointer;
+    c.pointer_by(x as f64 + w as f64 / 2.0 - px, 16.0 - py);
+    c.send(Request::PointerButton {
+        pressed: true,
+        secondary: false,
+    });
+    c.send(Request::PointerButton {
+        pressed: false,
+        secondary: false,
+    });
+    wait_for("the menu", || (c.state().ssh_menu.len() == 2).then_some(()));
+    shoot(&c, &dir, "44-ssh-menu", None);
+}

@@ -38,14 +38,11 @@ impl Default for Shell {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TopZone {
     /// `x` (logical) picks what of the left a tap is on.
-    Left {
-        x: f64,
-    },
+    Left { x: f64 },
     /// `x` (logical) picks the column whose icon a tap goes to.
-    Center {
-        x: f64,
-    },
-    Right,
+    Center { x: f64 },
+    /// `x` (logical) tells the SSH mark from the rest, which is all control center's.
+    Right { x: f64 },
 }
 
 impl Subline {
@@ -285,7 +282,7 @@ impl Subline {
         let action = action.or(zone.map(|zone| match zone {
             TopZone::Left { .. } => EdgeAction::Zoom,
             TopZone::Center { .. } => EdgeAction::Notifications,
-            TopZone::Right => EdgeAction::ControlCenter,
+            TopZone::Right { .. } => EdgeAction::ControlCenter,
         }));
         match (outcome, zone, action) {
             (EdgeOutcome::Tap, Some(zone), _) => self.top_tap(zone, action),
@@ -382,10 +379,14 @@ impl Subline {
     /// landed in does, a panel of which the touch may have drawn out a little.
     fn top_tap(&mut self, zone: TopZone, pulled: Option<EdgeAction>) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        // The touch that began on the top bar closed the SSH menu: that is all it does.
+        let closed_menu = std::mem::take(&mut self.gestures.top_closed_menu);
+        let ssh = !closed_menu && matches!(zone, TopZone::Right { x } if self.top_bar_ssh_at(x));
         let kind = match zone {
+            _ if closed_menu || ssh => None,
             TopZone::Left { .. } => None,
             TopZone::Center { .. } => Some(PanelKind::Notifications),
-            TopZone::Right => Some(PanelKind::ControlCenter),
+            TopZone::Right { .. } => Some(PanelKind::ControlCenter),
         };
         let panel = &self.desk().shell.panel;
         if let Some(drawn) = pulled
@@ -393,6 +394,9 @@ impl Subline {
             .filter(|&drawn| Some(drawn) != kind && panel.shown(drawn) && !panel.is_open(drawn))
         {
             self.desk_mut().shell.panel.settle(drawn, false, now, omega);
+        }
+        if closed_menu {
+            return;
         }
         match zone {
             TopZone::Left { x } => match self.top_bar_target_at(x) {
@@ -430,7 +434,12 @@ impl Subline {
                     self.relayout();
                 }
             }
-            TopZone::Right => {
+            TopZone::Right { .. } if ssh => {
+                if let Some(display) = self.current_index() {
+                    self.ssh_menu_toggle(display);
+                }
+            }
+            TopZone::Right { .. } => {
                 self.desk_mut()
                     .shell
                     .panel

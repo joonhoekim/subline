@@ -1,9 +1,9 @@
 //! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
 //! only as often as whoever shows it needs while it is shown.
 //!
-//! Seven threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
+//! Eight threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
 //! command), `sampler` (sysfs and /proc through subline-sysinfo), `bluez` (BlueZ's signals),
-//! `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight), `files`
+//! `logins` (logind's signals of the sessions from other machines), `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight), `files`
 //! (the recent screenshots, recordings and downloads) and `tray` (the StatusNotifierItems
 //! registered with subline's watcher). The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
@@ -15,6 +15,7 @@ pub mod files;
 pub mod keysound;
 pub mod light;
 pub mod logind;
+pub mod logins;
 pub mod media;
 mod sampler;
 pub mod sound;
@@ -92,7 +93,7 @@ impl Consumer {
         use Domain::*;
         match self {
             Consumer::TopBar => (
-                &[Battery, Backlight, Network, Bluetooth, Tray],
+                &[Battery, Backlight, Network, Bluetooth, Tray, Logins],
                 Duration::from_secs(5),
             ),
             Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
@@ -151,9 +152,11 @@ pub enum Domain {
     Vpn,
     /// The hotspot's saved name and password: only while control center shows.
     Hotspot,
+    /// The sessions logged in from other machines; they come by logind's signals.
+    Logins,
 }
 
-const DOMAINS: usize = 16;
+const DOMAINS: usize = 17;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -171,6 +174,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Sensors,
     Domain::Vpn,
     Domain::Hotspot,
+    Domain::Logins,
 ];
 
 /// How often each domain is to be read; None while nobody shows it.
@@ -405,6 +409,7 @@ pub enum Update {
     Turn(Radio, Step),
     /// The hotspot as NetworkManager has it saved; none before it is first made.
     Hotspot(Option<subline_services::nm::HotspotSaved>),
+    Logins(Vec<logins::Login>),
 }
 
 impl Update {
@@ -425,6 +430,7 @@ impl Update {
             Update::Vpns(_) => Domain::Vpn,
             Update::Hotspot(_) => Domain::Hotspot,
             Update::Tray(_) => Domain::Tray,
+            Update::Logins(_) => Domain::Logins,
             Update::Sound(_) => Domain::Sound,
             Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => return None,
         })
@@ -487,6 +493,8 @@ pub struct Providers {
     files_wants: Option<mpsc::Sender<files::Message>>,
     /// The tray's items, and the menu open.
     pub tray: Arc<Tray>,
+    /// The sessions logged in from other machines, the oldest first.
+    pub logins: Vec<logins::Login>,
     tray_commands: Option<tray::Commands>,
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
@@ -527,6 +535,7 @@ impl Default for Providers {
             files_on: false,
             files_wants: None,
             tray: Arc::default(),
+            logins: Vec::new(),
             tray_commands: None,
             interest: Interest::default(),
             control: None,
@@ -820,6 +829,7 @@ impl Providers {
                 changed
             }
             Update::Sound(s) => put(&mut self.sound, s),
+            Update::Logins(l) => put(&mut self.logins, l),
             Update::Busy(key, on) => {
                 self.busy.retain(|k| *k != key);
                 if on {
@@ -912,10 +922,11 @@ impl Subline {
         self.providers.retime();
     }
 
-    /// The D-Bus side: services and their commands, and BlueZ's signals.
+    /// The D-Bus side: services and their commands, BlueZ's signals and logind's of the logins.
     pub fn providers_control_start(&mut self) {
         let tx = updates(&self.loop_handle);
         bluez::start(tx.clone());
+        logins::start(tx.clone());
         self.providers.control = Some(control::start(tx));
         self.providers.watch(Consumer::Saver, 1);
         self.providers.retime();
@@ -965,6 +976,9 @@ impl Subline {
                 self.saver_follow();
             }
             Some(Domain::Battery) if changed => self.saver_battery(),
+            Some(Domain::Logins) if self.providers.logins.is_empty() => {
+                self.ssh_menu_close();
+            }
             _ => {}
         }
         for failure in std::mem::take(&mut self.providers.failures) {

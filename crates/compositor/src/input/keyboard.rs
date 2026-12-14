@@ -386,7 +386,7 @@ impl Subline {
         if self.home_key(sym, mods) {
             return Some(Press::Typed);
         }
-        if self.grid_menu_key(mods, sym) {
+        if self.grid_menu_key(mods, sym) || self.ssh_menu_key(mods, sym) {
             return Some(Press::Taken);
         }
         if plain_esc

@@ -2,6 +2,8 @@
 //! and write down every call, and fake `wpctl`, `pw-dump` and rfkill: control center's commands
 //! reach nothing on this machine.
 
+#![allow(dead_code)]
+
 use std::{
     collections::HashMap,
     fs,
@@ -678,6 +680,103 @@ impl Profiles {
     }
 }
 
+const LOGIN_PATH: &str = "/org/freedesktop/login1";
+
+/// A session logind has: one logged in from another machine where `remote`.
+#[derive(Clone)]
+pub struct Login {
+    pub id: &'static str,
+    pub user: &'static str,
+    pub host: &'static str,
+    pub remote: bool,
+    /// Microseconds since the epoch.
+    pub since: u64,
+}
+
+fn session_path(id: &str) -> String {
+    format!("{LOGIN_PATH}/session/_{id}")
+}
+
+/// logind's manager: the sessions, and their coming and going.
+struct Logind(Arc<Mutex<Vec<Login>>>);
+
+#[interface(name = "org.freedesktop.login1.Manager")]
+impl Logind {
+    fn list_sessions(&self) -> Vec<(String, u32, String, String, OwnedObjectPath)> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                (
+                    l.id.to_owned(),
+                    1000,
+                    l.user.to_owned(),
+                    String::new(),
+                    path(&session_path(l.id)),
+                )
+            })
+            .collect()
+    }
+
+    #[zbus(signal)]
+    async fn session_new(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        path: zbus::zvariant::ObjectPath<'_>,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn session_removed(
+        emitter: &SignalEmitter<'_>,
+        id: &str,
+        path: zbus::zvariant::ObjectPath<'_>,
+    ) -> zbus::Result<()>;
+}
+
+struct Session {
+    login: Login,
+    state: String,
+}
+
+#[interface(name = "org.freedesktop.login1.Session")]
+impl Session {
+    #[zbus(property)]
+    fn id(&self) -> String {
+        self.login.id.to_owned()
+    }
+
+    #[zbus(property)]
+    fn name(&self) -> String {
+        self.login.user.to_owned()
+    }
+
+    #[zbus(property)]
+    fn remote(&self) -> bool {
+        self.login.remote
+    }
+
+    #[zbus(property)]
+    fn remote_host(&self) -> String {
+        self.login.host.to_owned()
+    }
+
+    #[zbus(property)]
+    fn service(&self) -> String {
+        if self.login.remote { "sshd" } else { "greetd" }.to_owned()
+    }
+
+    #[zbus(property)]
+    fn state(&self) -> String {
+        self.state.clone()
+    }
+
+    #[zbus(property)]
+    fn timestamp(&self) -> u64 {
+        self.login.since
+    }
+}
+
 /// The fake system, its bus kept up as long as it lives.
 pub struct System {
     pub calls: Calls,
@@ -686,6 +785,8 @@ pub struct System {
     pub power: PowerGate,
     pub bluez: Connection,
     pub profiles: Connection,
+    logind: Connection,
+    logins: Arc<Mutex<Vec<Login>>>,
     _nm: Connection,
     _upower: Connection,
     pub bus: Bus,
@@ -880,6 +981,15 @@ impl System {
             .unwrap()
             .build()
             .unwrap();
+        let logins = Arc::new(Mutex::new(Vec::new()));
+        let logind = connection::Builder::address(bus.address.as_str())
+            .unwrap()
+            .name("org.freedesktop.login1")
+            .unwrap()
+            .serve_at(LOGIN_PATH, Logind(logins.clone()))
+            .unwrap()
+            .build()
+            .unwrap();
         let dir = dir.to_owned();
         fs::create_dir_all(&dir).unwrap();
         Self {
@@ -889,6 +999,8 @@ impl System {
             power,
             bluez,
             profiles,
+            logind,
+            logins,
             _nm: nm,
             _upower: upower,
             bus,
@@ -912,6 +1024,66 @@ impl System {
             .interface::<_, Profiles>("/net/hadess/PowerProfiles")
             .unwrap();
         iface.get_mut().active = profile.into();
+    }
+
+    /// A session begins, as logind tells it.
+    pub fn login(&self, login: Login) {
+        let at = session_path(login.id);
+        self.logind
+            .object_server()
+            .at(
+                at.as_str(),
+                Session {
+                    login: login.clone(),
+                    state: "active".into(),
+                },
+            )
+            .unwrap();
+        let id = login.id;
+        self.logins.lock().unwrap().push(login);
+        let manager = self
+            .logind
+            .object_server()
+            .interface::<_, Logind>(LOGIN_PATH)
+            .unwrap();
+        zbus::block_on(Logind::session_new(
+            manager.signal_emitter(),
+            id,
+            path(&at).as_ref(),
+        ))
+        .unwrap();
+    }
+
+    /// The session's user logs out while something of theirs (tmux) keeps it: it is closing.
+    pub fn login_closing(&self, id: &str) {
+        let session = self
+            .logind
+            .object_server()
+            .interface::<_, Session>(session_path(id).as_str())
+            .unwrap();
+        session.get_mut().state = "closing".into();
+        zbus::block_on(session.get().state_changed(session.signal_emitter())).unwrap();
+    }
+
+    /// The session is gone.
+    pub fn logout(&self, id: &str) {
+        let at = session_path(id);
+        self.logins.lock().unwrap().retain(|l| l.id != id);
+        self.logind
+            .object_server()
+            .remove::<Session, _>(at.as_str())
+            .unwrap();
+        let manager = self
+            .logind
+            .object_server()
+            .interface::<_, Logind>(LOGIN_PATH)
+            .unwrap();
+        zbus::block_on(Logind::session_removed(
+            manager.signal_emitter(),
+            id,
+            path(&at).as_ref(),
+        ))
+        .unwrap();
     }
 
     /// A device comes into range.

@@ -265,9 +265,9 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 
 ### What comes next for remote access
 
-- **Now**: A virtual pointer and a virtual keyboard are accepted (servers such as wayvnc), and during that time a remote mark appears in the top bar.
-- **When to revisit**: When wayvnc has actually been used and what is missing shows.
-- **What is known**: The first candidate is pressing the mark to see that client and disconnect it. The client that has the mark and the virtual pointer is already known, so it is the smallest. The RemoteDesktop portal and libei are for remote apps that use the portal (RustDesk, KRdp), and need a new portal backend of subline and an EIS server. A session without a screen is a session that starts on a virtual display.
+- **Now**: A virtual pointer and a virtual keyboard are accepted (servers such as wayvnc), and during that time a remote mark appears in the top bar. While a session logged in from another machine (SSH) is there, an SSH mark appears, and pressing it shows the logins in a read-only menu.
+- **When to revisit**: When wayvnc has actually been used and what is missing shows. When an unknown SSH login should be cut off right on the device.
+- **What is known**: The first candidate is pressing the mark to see that client and disconnect it. The client that has the mark and the virtual pointer is already known, so it is the smallest. The RemoteDesktop portal and libei are for remote apps that use the portal (RustDesk, KRdp), and need a new portal backend of subline and an EIS server. A session without a screen is a session that starts on a virtual display. An SSH login can be ended with logind's `TerminateSession`. Ending another user's session needs polkit's permission (`org.freedesktop.login1.manage`), so a card that asks for authentication comes first, and since a wrong press cannot be undone it goes through a confirmation rather than sitting right on the menu's row.
 - **Document**: [Remote access](remote.en.md)
 
 ### The edge dwell setting of drag and drop

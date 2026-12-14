@@ -75,6 +75,8 @@ pub struct Gestures {
     pub top_zone: Option<crate::shell::TopZone>,
     /// The top bar was not drawn when the top edge's touch began: its tap is no one's.
     pub top_unseen: bool,
+    /// The top edge's touch closed the SSH menu as it began: its tap does nothing more.
+    pub top_closed_menu: bool,
 }
 
 /// A pull in from an edge zone under way: where it began, what it does and how far it is.
@@ -314,6 +316,7 @@ impl Subline {
                     if edge == Edge::Top {
                         self.gestures.top_zone = Some(self.top_zone_at(along));
                         self.gestures.top_unseen = !self.top_bar_shown_at_hand();
+                        self.gestures.top_closed_menu = self.ssh_menu_close();
                     }
                     if action == EdgeAction::Keyboard && self.osk.is_up() {
                         self.recognizer

@@ -24,6 +24,9 @@ const PERCENT_GAP: i32 = 3;
 const FRAME_H: i32 = 22;
 pub const FRAME_R: i32 = 7;
 const RULE_H: i32 = 12;
+/// The SSH mark: its letters, and how high its outline is.
+pub const SSH: &str = "SSH";
+const SSH_H: i32 = 16;
 /// The share of the top bar's width the right side may take before the monitor leaves out readings.
 const ROOM: f64 = 0.4;
 
@@ -301,6 +304,8 @@ pub enum Spot {
     Power,
     /// A mark with no detail of its own: control center, where its tile is.
     Mark,
+    /// The logins from other machines: their menu.
+    Ssh,
     Clock,
 }
 
@@ -315,6 +320,7 @@ impl Spot {
             Self::Vpn => "vpn",
             Self::Power => "power",
             Self::Mark => "mark",
+            Self::Ssh => "ssh",
             Self::Clock => "clock",
         }
     }
@@ -611,6 +617,29 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
     format!("rgb({r},{g},{b})")
 }
 
+/// A mark beside the radios: a glyph, or the letters that tell of logins from other machines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Glyph(Glyph),
+    Ssh,
+}
+
+impl Mark {
+    fn name(self) -> String {
+        match self {
+            Mark::Glyph(glyph) => glyph.name(),
+            Mark::Ssh => "ssh".into(),
+        }
+    }
+
+    fn piece<'a>(self) -> Piece<'a> {
+        match self {
+            Mark::Glyph(glyph) => Piece::Glyph(glyph),
+            Mark::Ssh => Piece::Ssh,
+        }
+    }
+}
+
 /// The top bar's right side: the monitor's readings, the marks, the clipboard's button, Bluetooth,
 /// Wi-Fi, the battery and its percent, the clock.
 #[derive(Debug, Clone, PartialEq)]
@@ -618,8 +647,8 @@ pub struct Status {
     pub monitor: Vec<Reading>,
     pub frame: Frame,
     pub clipboard: bool,
-    /// Before the rest: recording, a remote, airplane mode, do not disturb.
-    pub marks: Vec<Glyph>,
+    /// Before the rest: recording, a remote, SSH, airplane mode, do not disturb.
+    pub marks: Vec<Mark>,
     pub volume: Option<Glyph>,
     pub bluetooth: Option<Glyph>,
     pub wifi: Option<Glyph>,
@@ -636,6 +665,8 @@ pub enum Piece<'a> {
     Frame,
     /// The line between two readings in one frame.
     Rule,
+    /// The SSH mark: its letters in an outline.
+    Ssh,
 }
 
 /// What the top bar marks beside the radios.
@@ -643,6 +674,8 @@ pub enum Piece<'a> {
 pub struct Marks {
     pub recording: bool,
     pub remote: bool,
+    /// A session logged in from another machine is there.
+    pub ssh: bool,
     pub quiet: bool,
     pub lock_held: bool,
     pub awake: bool,
@@ -670,6 +703,7 @@ impl Status {
         let Marks {
             recording,
             remote,
+            ssh,
             quiet,
             lock_held,
             awake,
@@ -679,19 +713,23 @@ impl Status {
             vpn,
             volume: sound,
         } = shown;
-        let marks = recording
-            .then_some(Glyph::Recording)
-            .into_iter()
-            .chain(remote.then_some(Glyph::Remote))
-            .chain(airplane(&providers.network))
-            .chain(quiet.then_some(Glyph::Quiet))
-            .chain(lock_held.then_some(Glyph::LockHeld))
-            .chain(awake.then_some(Glyph::Awake))
-            .chain(mic_muted.then_some(Glyph::MicMuted))
-            .chain(saver.then_some(Glyph::Saver))
-            .chain(hotspot.then_some(Glyph::Hotspot))
-            .chain(vpn.then_some(Glyph::Vpn))
-            .collect();
+        let glyphs = |glyphs: Vec<Option<Glyph>>| glyphs.into_iter().flatten().map(Mark::Glyph);
+        let marks = glyphs(vec![
+            recording.then_some(Glyph::Recording),
+            remote.then_some(Glyph::Remote),
+        ])
+        .chain(ssh.then_some(Mark::Ssh))
+        .chain(glyphs(vec![
+            airplane(&providers.network),
+            quiet.then_some(Glyph::Quiet),
+            lock_held.then_some(Glyph::LockHeld),
+            awake.then_some(Glyph::Awake),
+            mic_muted.then_some(Glyph::MicMuted),
+            saver.then_some(Glyph::Saver),
+            hotspot.then_some(Glyph::Hotspot),
+            vpn.then_some(Glyph::Vpn),
+        ]))
+        .collect();
         Self {
             monitor,
             frame,
@@ -709,15 +747,17 @@ impl Status {
 
     /// What each glyph shows, for IPC.
     pub fn names(&self) -> Vec<String> {
-        self.marks
+        let glyphs = self
+            .clipboard
+            .then_some(Glyph::Clipboard)
             .iter()
-            .chain(&self.clipboard.then_some(Glyph::Clipboard))
             .chain(&self.volume)
             .chain(&self.bluetooth)
             .chain(&self.wifi)
             .chain(self.battery.as_ref().map(|(g, _)| g))
             .map(|g| g.name())
-            .collect()
+            .collect::<Vec<_>>();
+        self.marks.iter().map(|m| m.name()).chain(glyphs).collect()
     }
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
@@ -731,18 +771,18 @@ impl Status {
         room: i32,
     ) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
-        for glyph in self
-            .marks
-            .iter()
-            .copied()
-            .chain(self.clipboard.then_some(Glyph::Clipboard))
-            .chain(
-                [self.volume, self.bluetooth, self.wifi]
-                    .into_iter()
-                    .flatten(),
-            )
-        {
-            pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
+        for piece in self.marks.iter().map(|m| m.piece()).chain(
+            self.clipboard
+                .then_some(Glyph::Clipboard)
+                .into_iter()
+                .chain(
+                    [self.volume, self.bluetooth, self.wifi]
+                        .into_iter()
+                        .flatten(),
+                )
+                .map(Piece::Glyph),
+        ) {
+            pieces.push((piece, GLYPH_GAP));
         }
         if let Some((glyph, percent)) = &self.battery {
             pieces.push((Piece::Glyph(*glyph), PERCENT_GAP));
@@ -771,6 +811,7 @@ impl Status {
                 Piece::Glyph(g) => g.size(),
                 Piece::Text(text, font, _) => paint.measure(text, font, line),
                 Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
+                Piece::Ssh => ssh_size(paint),
                 Piece::Frame | Piece::Rule => (0, 0).into(),
             }
         };
@@ -854,11 +895,40 @@ impl Status {
         (placed, at, monitor_w)
     }
 
-    /// How wide the side is, its readings first, and where the clipboard's button is in it.
-    pub fn width(&self, paint: &mut Paint, room: i32) -> (i32, i32, Option<(i32, i32)>) {
+    /// How wide the side is, and where its parts with a place of their own are in it.
+    pub fn width(&self, paint: &mut Paint, room: i32) -> Width {
         let (pieces, width, monitor) = self.place(paint, 0, 0, room);
-        (width, monitor, clipboard_at(&pieces))
+        Width {
+            width,
+            monitor,
+            clipboard: clipboard_at(&pieces),
+            ssh: ssh_at(&pieces),
+        }
     }
+}
+
+/// The right side as measured: how wide it is and how wide its readings are first, and where in
+/// it the clipboard's button and the SSH mark are (x and width).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Width {
+    pub width: i32,
+    pub monitor: i32,
+    pub clipboard: Option<(i32, i32)>,
+    pub ssh: Option<(i32, i32)>,
+}
+
+/// The SSH mark's box: its letters with room either side.
+fn ssh_size(paint: &mut Paint) -> Size<i32, Logical> {
+    let text = paint.measure(
+        SSH,
+        FONT_SMALL,
+        crate::text::Block {
+            width: 0,
+            lines: 1,
+            bold: true,
+        },
+    );
+    (text.w + 2 * SPACE_XS, SSH_H).into()
 }
 
 /// What a click opens among placed pieces, each from its left end to the next piece's: the
@@ -869,6 +939,7 @@ pub fn spots(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Vec<(Spot, i32,
     for (i, (piece, rect)) in pieces.iter().enumerate() {
         let spot = match piece {
             Piece::Glyph(glyph) => glyph.spot(),
+            Piece::Ssh => Some(Spot::Ssh),
             Piece::Text(..) | Piece::Numeral(..) if i == last => Some(Spot::Clock),
             Piece::Text(..) | Piece::Numeral(..) => spots
                 .last()
@@ -892,6 +963,14 @@ pub fn clipboard_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(
     pieces
         .iter()
         .find(|(p, _)| matches!(p, Piece::Glyph(Glyph::Clipboard)))
+        .map(|(_, r)| (r.loc.x, r.size.w))
+}
+
+/// The SSH mark among placed pieces: x and width.
+pub fn ssh_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(i32, i32)> {
+    pieces
+        .iter()
+        .find(|(p, _)| matches!(p, Piece::Ssh))
         .map(|(_, r)| (r.loc.x, r.size.w))
 }
 
