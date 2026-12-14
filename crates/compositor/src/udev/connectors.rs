@@ -132,14 +132,14 @@ pub fn scan(state: &mut State) {
         for (handle, info) in &connected {
             if let Some(i) = backend.connectors.iter().position(|c| c.handle == *handle) {
                 if backend.connectors[i].probed != info.modes() {
-                    let (head, modes) = head_of(&backend, state, *handle, info);
+                    let (head, modes) = head_of(backend, state, *handle, info);
                     backend.connectors[i].modes = modes;
                     backend.connectors[i].probed = info.modes().to_vec();
                     updated.push(head);
                 }
                 continue;
             }
-            let (head, modes) = head_of(&backend, state, *handle, info);
+            let (head, modes) = head_of(backend, state, *handle, info);
             backend.connectors.push(Connector {
                 handle: *handle,
                 name: head.name.clone(),

@@ -718,7 +718,9 @@ impl Subline {
             Err(err) => return tracing::warn!(%err, "screen share picker: no picture"),
         };
         let bgra: Vec<u8> = rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| [p[2], p[1], p[0], 0xff])
             .collect();
         let size = Size::from((

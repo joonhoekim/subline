@@ -401,8 +401,10 @@ fn fitted(image: &RgbaImage, fit: BackgroundFit, (w, h): (i32, i32), ground: [u8
         let source = &shown.as_raw()[from..from + (x1 - x0) as usize * 4];
         let at = ((y * w + x0) * 4) as usize;
         for (to, rgba) in out[at..at + source.len()]
-            .chunks_exact_mut(4)
-            .zip(source.chunks_exact(4))
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(source.as_chunks::<4>().0.iter())
         {
             let a = rgba[3] as u32;
             let over = |c: u8, under: u8| ((c as u32 * a + under as u32 * (255 - a)) / 255) as u8;

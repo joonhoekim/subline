@@ -296,7 +296,7 @@ impl Settings {
                         "dock.pinned" => tr!("warning-pinned-app-not-string"),
                         _ => tr!("warning-not-string-list", key = key.as_str()),
                     };
-                    string_list(list, &key, &value, &item, &mut warnings);
+                    string_list(list, &key, value, &item, &mut warnings);
                     continue;
                 }
                 if let Some(which) = key

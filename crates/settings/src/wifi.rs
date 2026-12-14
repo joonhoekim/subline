@@ -188,7 +188,7 @@ impl Page {
                 ..Network::hidden(&String::from_utf8_lossy(ssid), Security::Open)
             })
             .collect();
-        away.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        away.sort_by_key(|a| a.name.to_lowercase());
         let away_keys: Vec<String> = away.iter().map(Network::key).collect();
         self.away.group.set_visible(!away.is_empty());
         self.current_key.replace(current.first().cloned());

@@ -1003,8 +1003,10 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
             zwlr_foreign_toplevel_handle_v1::Event::State { state } => {
                 let activated = zwlr_foreign_toplevel_handle_v1::State::Activated as u32;
                 t.activated = state
-                    .chunks_exact(4)
-                    .any(|s| u32::from_ne_bytes(s.try_into().unwrap()) == activated);
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|s| u32::from_ne_bytes(*s) == activated);
             }
             zwlr_foreign_toplevel_handle_v1::Event::Closed => t.closed = true,
             _ => {}

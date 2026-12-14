@@ -537,11 +537,11 @@ mod tests {
             "/etc/zoneinfo",
         ]);
         assert_eq!(
-            zoneinfo_dir(Some("/nix/store/x-tzdata/share/zoneinfo"), &all),
+            zoneinfo_dir(Some("/nix/store/x-tzdata/share/zoneinfo"), all),
             Some(PathBuf::from("/nix/store/x-tzdata/share/zoneinfo"))
         );
         assert_eq!(
-            zoneinfo_dir(Some(""), &all),
+            zoneinfo_dir(Some(""), all),
             Some(PathBuf::from("/usr/share/zoneinfo"))
         );
         assert_eq!(

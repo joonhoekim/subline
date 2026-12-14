@@ -263,7 +263,7 @@ impl State {
                         .pool
                         .create_buffer(32, 32, 32 * 4, wl_shm::Format::Argb8888)
                         .unwrap();
-                    for px in canvas.chunks_exact_mut(4) {
+                    for px in canvas.as_chunks_mut::<4>().0.iter_mut() {
                         px.copy_from_slice(&color.to_le_bytes());
                     }
                     buffer.attach_to(&surface).unwrap();
@@ -291,7 +291,7 @@ impl State {
                 wl_shm::Format::Argb8888,
             )
             .unwrap();
-        for px in canvas.chunks_exact_mut(4) {
+        for px in canvas.as_chunks_mut::<4>().0.iter_mut() {
             px.copy_from_slice(&self.color.to_le_bytes());
         }
         let surface = self.window.wl_surface();

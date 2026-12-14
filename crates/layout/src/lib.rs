@@ -1126,7 +1126,7 @@ mod tests {
     };
 
     fn order(r: &Layout<u32>, ws: usize) -> Vec<u32> {
-        r.cells()[ws].windows().iter().copied().collect()
+        r.cells()[ws].windows().to_vec()
     }
 
     #[test]

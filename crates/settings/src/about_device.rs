@@ -22,10 +22,7 @@ pub fn os_name(os_release: &str) -> Option<String> {
 /// The system on chip from the device tree's compatible list (its last entry), "Qualcomm
 /// kaanapali".
 pub fn soc(compatible: &[u8]) -> Option<String> {
-    let last = compatible
-        .split(|b| *b == 0)
-        .filter(|s| !s.is_empty())
-        .last()?;
+    let last = compatible.split(|b| *b == 0).rfind(|s| !s.is_empty())?;
     let text = String::from_utf8_lossy(last);
     let (vendor, chip) = text.split_once(',').unwrap_or(("", &text));
     let vendor = match vendor {

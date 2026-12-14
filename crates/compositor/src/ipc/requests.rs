@@ -81,19 +81,19 @@ pub(super) enum Kind {
 
 pub(super) fn kind(request: &Request) -> Kind {
     match request {
-        Request::Version { .. }
-        | Request::State { .. }
-        | Request::Bindings { .. }
-        | Request::EventStream { .. }
-        | Request::Outputs { .. }
-        | Request::Inputs { .. }
-        | Request::HomeApps { .. }
-        | Request::HomeMenu { .. }
+        Request::Version
+        | Request::State
+        | Request::Bindings
+        | Request::EventStream
+        | Request::Outputs
+        | Request::Inputs
+        | Request::HomeApps
+        | Request::HomeMenu
         | Request::HomeButtons
-        | Request::HomeFound { .. }
-        | Request::AppShortcuts { .. }
-        | Request::Shaders { .. }
-        | Request::ClipboardList { .. }
+        | Request::HomeFound
+        | Request::AppShortcuts
+        | Request::Shaders
+        | Request::ClipboardList
         | Request::Mem
         | Request::Layout { .. } => Kind::Question,
         Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. }) => Kind::Question,
@@ -148,13 +148,13 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Power { .. }
         | Request::CloseWindow { .. }
         | Request::FocusWindow { .. }
-        | Request::Restart { .. }
+        | Request::Restart
         | Request::RestartInto { .. }
         | Request::ChooseShare { .. }
-        | Request::PickColor { .. }
+        | Request::PickColor
         | Request::Tutorial { .. }
         | Request::AppShortcutRemove { .. }
-        | Request::ClipboardClear { .. }
+        | Request::ClipboardClear
         | Request::ClipboardPick { .. }
         | Request::SettingsWritten => Kind::Other,
     }

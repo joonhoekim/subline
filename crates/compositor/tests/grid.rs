@@ -1731,9 +1731,8 @@ fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
     compositor.configure(&config("center"));
     compositor.wait_still();
     let g = bounds(&compositor.screenshot(), GREEN.1).unwrap();
-    assert_eq!(
+    assert!(
         g.0.abs_diff(middle) <= 2,
-        true,
         "to the middle once it centres: {g:?} {middle}"
     );
     compositor.keep("center-before");

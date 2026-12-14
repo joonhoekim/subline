@@ -227,6 +227,7 @@ fn names_in(dir: &Path, keys: &mut BTreeSet<String>) {
 /// `tr!("key")`, `tr!("key", n = 3, name = "…")`: the message in the calling crate's catalog,
 /// `crate::i18n::CATALOG`, which `catalog!()` makes.
 #[macro_export]
+#[allow(clippy::crate_in_macro_def)]
 macro_rules! tr {
     ($key:literal) => {
         crate::i18n::CATALOG.get($key, None)

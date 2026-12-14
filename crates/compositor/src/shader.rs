@@ -659,7 +659,7 @@ impl ShaderStage {
                 .enumerate()
                 .map(|(i, p)| {
                     renderer
-                        .compile_custom_texture_shader(&with_color(&p.glsl), &uniform_names())
+                        .compile_custom_texture_shader(with_color(&p.glsl), &uniform_names())
                         .inspect_err(|err| {
                             tracing::warn!(?err, "screen shader: does not compile, left out");
                             failed.push((i, format!("{err}")));

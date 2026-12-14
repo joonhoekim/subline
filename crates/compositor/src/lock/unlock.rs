@@ -254,7 +254,7 @@ impl Unlock {
     /// The check came back wrong: shake, and every `retry` tries in a row wait `wait`.
     pub fn wrong(&mut self, now: Instant, retry: u32, wait: Duration) {
         self.tries += 1;
-        let waits = retry > 0 && self.tries % retry == 0 && !wait.is_zero();
+        let waits = retry > 0 && self.tries.is_multiple_of(retry) && !wait.is_zero();
         let typed = match self.stage {
             Stage::Checking { typed } | Stage::Wrong { typed, .. } => typed,
             Stage::Locked | Stage::Typing | Stage::Waiting { .. } => 0,

@@ -762,7 +762,7 @@ fn a_tile_that_came_stays_when_it_cannot_be_used_any_more() {
     });
     fs::remove_dir_all(&rfkill).unwrap();
     wait_for("dim, in its place", || {
-        (tile(&c, "airplane")?.0 == None).then_some(())
+        tile(&c, "airplane")?.0.is_none().then_some(())
     });
     c.action(Action::ControlCenter);
     c.wait_still();
@@ -999,7 +999,7 @@ fn the_torch_lights_where_there_is_one() {
     assert_eq!(tile(&c, "torch"), None, "no torch, no tile");
     c.configure("version = 1\n[control_center]\nshow_unavailable = true\n");
     wait_for("shown, dim, when asked for", || {
-        (tile(&c, "torch")?.0 == None).then_some(())
+        tile(&c, "torch")?.0.is_none().then_some(())
     });
 
     let machine = std::env::temp_dir().join(format!("subline-torch-{}", std::process::id()));

@@ -42,7 +42,7 @@ pub fn prepare(source: &str) -> Result<Prepared, String> {
                 .skip(1)
                 .filter(|w| !matches!(**w, "highp" | "mediump" | "lowp"));
             let rest: Vec<&&str> = rest.collect();
-            (rest.len() == 2 && words.iter().any(|w| *w == qualifier)).then(|| (*rest[0], *rest[1]))
+            (rest.len() == 2 && words.contains(&qualifier)).then(|| (*rest[0], *rest[1]))
         };
         let trimmed = line.trim_start();
         if trimmed.starts_with("#version") {

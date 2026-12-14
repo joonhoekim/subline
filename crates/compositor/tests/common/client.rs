@@ -659,7 +659,7 @@ impl State {
             .pool
             .create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888)
             .unwrap();
-        for (i, px) in canvas.chunks_exact_mut(4).enumerate() {
+        for (i, px) in canvas.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let black = self.striped && (i as i32 % bw) / 3 % 2 == 1;
             px.copy_from_slice(&if black { 0xff000000 } else { self.color }.to_le_bytes());
         }
@@ -716,7 +716,7 @@ impl WindowHandler for State {
                 .unwrap();
             canvas.fill(0xff);
             // A red edge two pixels wide, so where the dialog ends can be seen.
-            for (i, px) in canvas.chunks_exact_mut(4).enumerate() {
+            for (i, px) in canvas.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let (x, y) = (i as u32 % w, i as u32 / w);
                 if x < 2 || y < 2 || x >= w - 2 || y >= h - 2 {
                     px.copy_from_slice(&[0, 0, 0xff, 0xff]);

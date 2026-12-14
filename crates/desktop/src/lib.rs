@@ -126,7 +126,7 @@ fn named_user_dir(text: &str, name: &str, home: &Path) -> Option<PathBuf> {
     let value = text
         .lines()
         .filter_map(|l| l.trim().strip_prefix(key.as_str()))
-        .last()?
+        .next_back()?
         .trim()
         .trim_matches('"');
     let path = match value.strip_prefix("$HOME") {

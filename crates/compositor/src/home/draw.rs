@@ -224,38 +224,37 @@ impl Home {
             elements
         };
 
-        if slots.iter().any(|(s, _)| !opaque(s)) {
-            if !R::kept(&mut baked.whole)
+        if slots.iter().any(|(s, _)| !opaque(s))
+            && !R::kept(&mut baked.whole)
                 .as_ref()
                 .is_some_and(|b| b.shows(&key, &context))
-            {
-                let content = match R::kept(&mut baked.bands).as_mut().filter(|_| layered) {
-                    Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
-                    None => {
-                        draw.paint.hold_begin(crate::text::PaintHold::Home);
-                        let content = self.content(
-                            cx,
-                            draw,
-                            &frame,
-                            facts,
-                            [Point::from((-view.loc.x, -view.loc.y)); 4],
-                            key.offset as f64,
-                            true,
-                        );
-                        draw.paint.hold_end();
-                        content.into_iter().flatten().collect()
-                    }
-                };
-                let size = view.size.to_f64().to_physical(scale).to_i32_round();
-                baked_now |= bake_into(
-                    &mut *draw.renderer,
-                    R::kept(&mut baked.whole),
-                    key.clone(),
-                    size,
-                    scale,
-                    &content,
-                );
-            }
+        {
+            let content = match R::kept(&mut baked.bands).as_mut().filter(|_| layered) {
+                Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
+                None => {
+                    draw.paint.hold_begin(crate::text::PaintHold::Home);
+                    let content = self.content(
+                        cx,
+                        draw,
+                        &frame,
+                        facts,
+                        [Point::from((-view.loc.x, -view.loc.y)); 4],
+                        key.offset as f64,
+                        true,
+                    );
+                    draw.paint.hold_end();
+                    content.into_iter().flatten().collect()
+                }
+            };
+            let size = view.size.to_f64().to_physical(scale).to_i32_round();
+            baked_now |= bake_into(
+                &mut *draw.renderer,
+                R::kept(&mut baked.whole),
+                key.clone(),
+                size,
+                scale,
+                &content,
+            );
         }
         if baked_now {
             self.bakes += 1;

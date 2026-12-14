@@ -465,7 +465,7 @@ where
                 crate::draw::Figures {
                     text: &reading,
                     font: FONT,
-                    color: color,
+                    color,
                 },
                 Point::from((right - w, rect.loc.y + (ROW - time_h) / 2)),
                 scale,

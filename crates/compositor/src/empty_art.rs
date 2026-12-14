@@ -94,13 +94,13 @@ impl Pane<'_> {
 }
 
 /// The style's picture at `size`, drawn once per look.
-fn label<'a>(
-    paint: &'a mut Paint,
+fn label(
+    paint: &mut Paint,
     style: Style,
     size: Size<i32, Logical>,
     radius: i32,
     scale: f64,
-) -> &'a Label {
+) -> &Label {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (
         "empty-art",
@@ -128,14 +128,14 @@ fn svg(style: Style, size: Size<i32, Logical>, radius: i32) -> String {
 
 /// The rim and sheen over frosted glass at `size`, darkened by `dark` and lit by `light`
 /// (`overview.frost_dark`, `overview.frost_light`).
-fn rim<'a>(
-    paint: &'a mut Paint,
+fn rim(
+    paint: &mut Paint,
     size: Size<i32, Logical>,
     radius: i32,
     scale: f64,
     dark: f64,
     light: f64,
-) -> &'a Label {
+) -> &Label {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (
         "frost-rim",
@@ -243,7 +243,9 @@ fn frosted<'a>(
         }
         let bgra: Vec<u8> = pixmap
             .data()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| [p[2], p[1], p[0], p[3]])
             .collect();
         Label::from_pixels(&bgra, (bw as i32, bh as i32), size)

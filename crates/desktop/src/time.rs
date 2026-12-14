@@ -10,7 +10,7 @@ fn frozen() -> Option<libc::time_t> {
 /// Seconds since the epoch on the device's clock.
 pub fn epoch() -> i64 {
     // Safety: time with a null pointer only returns the time.
-    frozen().unwrap_or_else(|| unsafe { libc::time(std::ptr::null_mut()) }) as i64
+    frozen().unwrap_or_else(|| unsafe { libc::time(std::ptr::null_mut()) })
 }
 
 fn local_at(t: i64) -> libc::tm {

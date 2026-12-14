@@ -98,8 +98,8 @@ impl Dock {
                 kit.home,
                 &mut Draw {
                     renderer: &mut *renderer,
-                    paint: &mut **paint,
-                    icons: &mut **icons,
+                    paint,
+                    icons,
                     scale,
                 },
                 item,

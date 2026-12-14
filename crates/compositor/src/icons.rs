@@ -185,7 +185,7 @@ impl Icons {
                 let slot = match pixels {
                     Some((bgra, w, h)) if key.0.ends_with("-symbolic") => {
                         Slot::Ready(Icon::symbolic(
-                            bgra.chunks_exact(4).map(|p| p[3]).collect(),
+                            bgra.as_chunks::<4>().0.iter().map(|p| p[3]).collect(),
                             w,
                             h,
                             crate::look::pal().icon,
@@ -211,7 +211,15 @@ impl Icons {
                     .find(|(own, _)| *own == name)
                     .and_then(|(_, data)| svg(data.as_bytes(), px))
                     .map(|(rgba, w, h)| {
-                        (rgba.chunks_exact(4).flat_map(|p| [p[3]; 4]).collect(), w, h)
+                        (
+                            rgba.as_chunks::<4>()
+                                .0
+                                .iter()
+                                .flat_map(|p| [p[3]; 4])
+                                .collect(),
+                            w,
+                            h,
+                        )
                     });
                 let pixels =
                     own.or_else(|| path.and_then(|p| decode(&p, px)))
@@ -487,7 +495,9 @@ fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
         .file_stem()
         .is_some_and(|s| s.to_string_lossy().ends_with("-symbolic"));
     Some((
-        rgba.chunks_exact(4)
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| {
                 if white {
                     [p[3]; 4]
@@ -586,18 +596,24 @@ fn png(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
     let rgba: Vec<u8> = match info.color_type {
         png::ColorType::Rgba => pixels.to_vec(),
         png::ColorType::Rgb => pixels
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2], 255])
             .collect(),
         png::ColorType::GrayscaleAlpha => pixels
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[0], p[0], p[1]])
             .collect(),
         png::ColorType::Grayscale => pixels.iter().flat_map(|&g| [g, g, g, 255]).collect(),
         png::ColorType::Indexed => return None,
     };
     let premultiplied = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| {
             let a = p[3] as u32;
             [

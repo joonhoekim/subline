@@ -176,7 +176,7 @@ impl Panel {
         }
         let y = pos.y - (rect.loc.y + HEAD_H) as f64 + self.clips.scroll.value(Instant::now());
         let i = (y / ROW_H as f64).floor();
-        (i >= 0.0 && (i as usize) < facts.rows.len()).then(|| Hit::Row(i as usize))
+        (i >= 0.0 && (i as usize) < facts.rows.len()).then_some(Hit::Row(i as usize))
     }
 
     fn clip_act(&mut self, cx: &mut Cx, kit: &PageKit, hit: Hit) {

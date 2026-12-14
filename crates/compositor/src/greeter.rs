@@ -408,10 +408,9 @@ impl Subline {
                 .as_ref()
                 .and_then(|g| g.message.as_ref())
                 .is_some()
+            && let Some(field) = &mut self.field
         {
-            if let Some(field) = &mut self.field {
-                field.clear();
-            }
+            field.clear();
         }
         self.request_redraw();
     }

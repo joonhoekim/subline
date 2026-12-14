@@ -92,7 +92,9 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for Listing {
             Event::Title { title } => entry.1.title = title,
             Event::State { state: bytes } => {
                 let states: Vec<u32> = bytes
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
                     .collect();
                 entry.1.activated = states.contains(&(State::Activated as u32));

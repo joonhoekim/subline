@@ -815,9 +815,10 @@ fn cpu_ns(pid: u32) -> u64 {
         .flatten()
         .filter_map(|t| exec(std::fs::read_to_string(t.ok()?.path().join("sched")).ok()?))
         .collect();
-    (!tasks.is_empty())
-        .then(|| tasks.iter().sum())
-        .unwrap_or_else(|| {
+    if !tasks.is_empty() {
+        tasks.iter().sum()
+    } else {
+        {
             let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
             let fields: Vec<&str> = stat
                 .rsplit(')')
@@ -830,7 +831,8 @@ fn cpu_ns(pid: u32) -> u64 {
                 .filter_map(|&i| fields.get(i)?.parse::<u64>().ok())
                 .sum();
             ticks * 10_000_000
-        })
+        }
+    }
 }
 
 /// VmRSS and VmHWM, MB.

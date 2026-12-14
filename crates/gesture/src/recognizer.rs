@@ -415,7 +415,7 @@ impl Recognizer {
                 if idle {
                     self.state = State::Draining;
                 }
-                return ControlFlow::Break(());
+                ControlFlow::Break(())
             }
             Some(zone) if beside => {
                 self.edge = Some(EdgeFinger::Candidate {
@@ -425,7 +425,7 @@ impl Recognizer {
                     at: (x, y),
                     down_us: t_us,
                 });
-                return ControlFlow::Break(());
+                ControlFlow::Break(())
             }
             edge if idle => ControlFlow::Continue(edge),
             _ => ControlFlow::Continue(None),

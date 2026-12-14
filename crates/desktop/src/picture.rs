@@ -54,7 +54,9 @@ pub fn argb32_pixels(w: i32, h: i32, data: &[u8]) -> Option<Pixels> {
         return None;
     }
     let out = data[..w * h * 4]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| {
             let a = p[0] as u32;
             [
@@ -255,7 +257,7 @@ pub fn md5_hex(data: &[u8]) -> String {
         message.push(0);
     }
     message.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_le_bytes());
-    for block in message.chunks_exact(64) {
+    for block in message.as_chunks::<64>().0 {
         let m: [u32; 16] = std::array::from_fn(|i| {
             u32::from_le_bytes([
                 block[4 * i],

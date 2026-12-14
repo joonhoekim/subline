@@ -201,7 +201,7 @@ fn run(
                     let (buffer, canvas) = pool
                         .create_buffer(width, height, width * 4, wl_shm::Format::Argb8888)
                         .unwrap();
-                    for px in canvas.chunks_exact_mut(4) {
+                    for px in canvas.as_chunks_mut::<4>().0.iter_mut() {
                         px.copy_from_slice(&color.to_le_bytes());
                     }
                     buffer.attach_to(&surface).unwrap();

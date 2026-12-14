@@ -62,8 +62,7 @@ fn prompt(tail: &str) -> Option<Prompt> {
 fn reason(text: &str) -> String {
     text.lines()
         .map(|l| l.trim().trim_start_matches("passwd:").trim())
-        .filter(|l| !l.is_empty() && prompt(l).is_none())
-        .last()
+        .rfind(|l| !l.is_empty() && prompt(l).is_none())
         .map_or_else(|| tr!("users-password-rejected"), str::to_owned)
 }
 

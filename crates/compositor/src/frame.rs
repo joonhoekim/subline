@@ -784,7 +784,7 @@ impl Subline {
             seq: 0,
             flags: wp_presentation_feedback::Kind::empty(),
         });
-        self.perf_shown(output, shown.time.into());
+        self.perf_shown(output, shown.time);
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
         let moving = self.frame_moving(output);

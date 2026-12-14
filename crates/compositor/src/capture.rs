@@ -366,8 +366,10 @@ fn write_shm(buffer: &WlBuffer, rgba: &[u8], width: i32, region: Rectangle<i32, 
             let from = ((region.loc.y as usize + y) * width as usize + region.loc.x as usize) * 4;
             let src = &rgba[from..from + region.size.w as usize * 4];
             for (d, s) in dst[y * stride..]
-                .chunks_exact_mut(4)
-                .zip(src.chunks_exact(4))
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(src.as_chunks::<4>().0.iter())
             {
                 d.copy_from_slice(&[s[2], s[1], s[0], 0xff]);
             }

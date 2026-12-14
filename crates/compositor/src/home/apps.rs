@@ -374,9 +374,8 @@ pub fn strip_field_codes(exec: &str) -> String {
     let mut chars = exec.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '%' {
-            match chars.next() {
-                Some('%') => out.push('%'),
-                _ => {}
+            if let Some('%') = chars.next() {
+                out.push('%')
             }
         } else {
             out.push(c);

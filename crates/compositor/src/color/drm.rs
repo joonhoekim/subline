@@ -155,13 +155,7 @@ impl Crtc {
         };
         if ctm_changed && let Some(prop) = self.ctm {
             let blob = want.ctm.map(|m| m.ctm());
-            self.blobs[0] = self.set(
-                drm,
-                prop,
-                blob.as_ref().map(|c| bytes_of(c)),
-                self.blobs[0],
-                "CTM",
-            );
+            self.blobs[0] = self.set(drm, prop, blob.as_ref().map(bytes_of), self.blobs[0], "CTM");
         }
         if lut_changed && let Some((prop, _)) = self.lut {
             let entries: Option<Vec<u16>> = want.lut.as_ref().map(|lut| {

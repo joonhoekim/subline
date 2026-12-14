@@ -457,6 +457,7 @@ const SAMPLER_ALONE: [Domain; 5] = [
     Domain::Bluetooth,
 ];
 
+#[derive(Default)]
 pub struct Providers {
     pub battery: Option<sysinfo::Battery>,
     backlight: Option<f64>,
@@ -504,48 +505,6 @@ pub struct Providers {
     /// The LED that lights as a torch, found at the start, and whether it was lit.
     pub torch: Option<sysinfo::leds::Torch>,
     pub torch_on: bool,
-}
-
-impl Default for Providers {
-    fn default() -> Self {
-        Self {
-            battery: None,
-            backlight: None,
-            backlight_set: None,
-            network: Network::default(),
-            bluetooth: Bluetooth::default(),
-            audio: Audio::default(),
-            power: Power::default(),
-            wifi_list: WifiList::default(),
-            vpns: Vec::new(),
-            hotspot_saved: None,
-            sound: Default::default(),
-            busy: Vec::new(),
-            failures: Vec::new(),
-            turning: [None; 3],
-            media: Media::default(),
-            chosen: None,
-            monitor: None,
-            trends: Trends::default(),
-            calendar: Arc::default(),
-            calendar_days: None,
-            calendar_wants: None,
-            files: Arc::default(),
-            files_hidden: Vec::new(),
-            files_on: false,
-            files_wants: None,
-            tray: Arc::default(),
-            logins: Vec::new(),
-            tray_commands: None,
-            interest: Interest::default(),
-            control: None,
-            media_calls: None,
-            sampler: None,
-            key_sounds: None,
-            torch: None,
-            torch_on: false,
-        }
-    }
 }
 
 impl Providers {

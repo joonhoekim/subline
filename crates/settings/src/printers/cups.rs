@@ -275,7 +275,7 @@ pub fn matching(model: &str, drivers: &[Driver]) -> Vec<usize> {
             wanted
                 .iter()
                 .all(|w| has.contains(w))
-                .then(|| (has.len() != wanted.len(), i))
+                .then_some((has.len() != wanted.len(), i))
         })
         .collect();
     hits.sort();

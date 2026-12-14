@@ -259,7 +259,9 @@ fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
                 if coverage > 0.0 {
                     let px = tint(coverage);
                     pixels[row + a * 4..row + (b + 1) * 4]
-                        .chunks_exact_mut(4)
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
                         .for_each(|p| p.copy_from_slice(&px));
                 }
                 x = b + 1;

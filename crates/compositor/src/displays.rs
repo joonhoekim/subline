@@ -69,6 +69,7 @@ pub struct Rest {
 
 /// A display's own shell: its view, zoom, top bar, dock, overview, panel and their touches.
 /// Everything else of the shell and of input is one for all displays.
+#[derive(Default)]
 pub struct Desk {
     pub shell: crate::shell::Shell,
     /// Home drawn into a texture at this display's size.
@@ -84,25 +85,6 @@ pub struct Desk {
     /// The view was the cell view when its grid was last laid out: fullscreen windows covered it.
     pub fullscreen_laid: bool,
     pub moves: crate::moves::Moves,
-}
-
-impl Default for Desk {
-    fn default() -> Self {
-        Self {
-            shell: Default::default(),
-            home_baked: Default::default(),
-            scene: Default::default(),
-            last_rest: None,
-            highlight: Default::default(),
-            tiles: Default::default(),
-            dock: Default::default(),
-            top_bar: Default::default(),
-            empty: Default::default(),
-            wallpaper: Default::default(),
-            fullscreen_laid: false,
-            moves: Default::default(),
-        }
-    }
 }
 
 /// The id of the head an output was made for (`Head::id`).
@@ -1294,7 +1276,7 @@ impl Subline {
 
     pub fn pointer_global(&self) -> Option<Point<f64, Logical>> {
         let pos = self.seat.get_pointer()?.current_location();
-        self.global_of(pos).or_else(|| Some(pos))
+        self.global_of(pos).or(Some(pos))
     }
 
     /// The display a point of the space is on.

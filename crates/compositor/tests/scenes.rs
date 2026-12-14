@@ -8,7 +8,6 @@
 
 mod common;
 #[path = "common/services.rs"]
-#[allow(dead_code)]
 mod services;
 
 use std::{
@@ -951,7 +950,13 @@ fn difference(old: &Shot, new: &Shot) -> (Difference, Option<Vec<u8>>) {
     };
     let mut marked = Vec::with_capacity(new.rgba.len());
     let mut sum = 0u64;
-    for (o, n) in old.rgba.chunks_exact(4).zip(new.rgba.chunks_exact(4)) {
+    for (o, n) in old
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(new.rgba.as_chunks::<4>().0.iter())
+    {
         let most = o.iter().zip(n).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         sum += o
             .iter()

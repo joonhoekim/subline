@@ -9,20 +9,15 @@ use subline_config::{
 
 use super::{clock, dots, draw::Items, glance, model::Model, notes, thumb, user};
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub enum Drawn {
     Clock,
     Notes,
     Thumb,
     Glance,
+    #[default]
     Dots,
     User(String, Box<Style>),
-}
-
-impl Default for Drawn {
-    fn default() -> Self {
-        Drawn::Dots
-    }
 }
 
 #[derive(Default)]

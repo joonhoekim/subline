@@ -106,7 +106,9 @@ impl Server {
             summary: plain(&summary),
             body: plain(&body),
             actions: actions
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|p| (p[0].clone(), p[1].clone()))
                 .collect(),
             critical: hints
