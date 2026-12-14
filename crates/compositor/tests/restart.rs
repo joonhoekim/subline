@@ -457,6 +457,123 @@ fn a_process_that_connects_again_brings_its_window_back_and_is_not_started() {
 }
 
 #[test]
+fn a_process_that_connects_again_and_ends_before_its_window_is_started() {
+    let dir = PathBuf::from(format!("/tmp/sl-restart-ended-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    fs::write(dir.join("subline/config.toml"), "version = 1\n").unwrap();
+    let started = dir.join("started");
+    fs::write(
+        dir.join("applications/test.a.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=T\nExec=touch {}\n",
+            started.display()
+        ),
+    )
+    .unwrap();
+    let sl = Instance::start(&dir);
+    let mut client = Returning::start(&sl.wayland);
+    wait_for("test.a", || (sl.apps().concat().len() == 1).then_some(()));
+
+    assert_eq!(
+        sl.try_send(&Request::Restart),
+        Some(Response::Handled),
+        "answered before it goes"
+    );
+    // It connects again before the new image lets anyone in, then ends with no window, as an
+    // Electron app does: its window is started as at login.
+    client.connect();
+    wait_for("its process taken as back", || {
+        sl.log()
+            .contains("restore: its process came back")
+            .then_some(())
+    });
+    assert!(!started.exists(), "started while its process lives");
+    client.end();
+    wait_for("the app started", || started.exists().then_some(()));
+    let log = sl.log();
+    assert!(
+        log.contains("restore: its process ended before its windows came"),
+        "{log}"
+    );
+}
+
+/// A client in a process of its own (`returning_client`): a process connecting again is told
+/// by its pid, which the test's own windows share.
+struct Returning(Child);
+
+impl Returning {
+    /// With its window of `test.a` drawn.
+    fn start(wayland: &Path) -> Self {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["returning_client", "--exact", "--ignored", "--nocapture"])
+            .env(RETURNING_WAYLAND, wayland)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut client = Self(child);
+        client.told("drawn");
+        client
+    }
+
+    fn told(&mut self, what: &str) {
+        use std::io::BufRead;
+        let out = self.0.stdout.as_mut().unwrap();
+        let mut lines = std::io::BufReader::new(out).lines();
+        assert!(
+            lines.any(|l| l.is_ok_and(|l| l == what)),
+            "the client ended before {what}"
+        );
+    }
+
+    /// Connects once more, with no window.
+    fn connect(&mut self) {
+        use std::io::Write;
+        writeln!(self.0.stdin.as_mut().unwrap(), "connect").unwrap();
+        self.told("connected");
+    }
+
+    fn end(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for Returning {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+const RETURNING_WAYLAND: &str = "SUBLINE_TEST_RETURNING_WAYLAND";
+
+/// `Returning`'s process: run by that test, it does nothing on its own.
+#[test]
+#[ignore = "a client that another test runs"]
+fn returning_client() {
+    use std::io::BufRead;
+    let Some(wayland) = std::env::var_os(RETURNING_WAYLAND) else {
+        return;
+    };
+    let wayland = PathBuf::from(wayland);
+    let window = TestWindow::open(&wayland, "test.a", 0xff303030);
+    wait_for("drawn", || {
+        (window.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
+    });
+    println!("drawn");
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line).unwrap();
+    let _again = std::os::unix::net::UnixStream::connect(&wayland).unwrap();
+    println!("connected");
+    loop {
+        std::thread::park();
+    }
+}
+
+#[test]
 fn the_clipboard_and_its_history_go_through_a_restart() {
     let on_path = |tool: &str| {
         std::env::var_os("PATH")

@@ -14,7 +14,11 @@ use crate::motion::Slide;
 use smithay::{
     backend::renderer::element::solid::SolidColorBuffer,
     desktop::Window,
-    reexports::calloop::timer::{TimeoutAction, Timer},
+    reexports::calloop::{
+        Interest, Mode, PostAction,
+        generic::Generic,
+        timer::{TimeoutAction, Timer},
+    },
     utils::{Logical, Rectangle},
 };
 use subline_i18n::tr;
@@ -138,6 +142,9 @@ struct Spawned {
 enum Start {
     /// Started as this process: a window of its own or of a child's is the one waited for.
     Process(u32),
+    /// Not started: process `pid` had its window before the restart and connected again. Its
+    /// window is waited for as `Process`'s; `command` starts if the process ends first.
+    Returned { pid: u32, command: String },
     /// To start once a window of its program has come.
     Later(String),
     /// To start unless the process that had its window before the restart connected again.
@@ -149,7 +156,9 @@ enum Start {
 impl Start {
     fn opened(&self, client_pid: Option<u32>) -> bool {
         match (self, client_pid) {
-            (Start::Process(ancestor), Some(pid)) => comes_of(pid, *ancestor),
+            (Start::Process(ancestor) | Start::Returned { pid: ancestor, .. }, Some(pid)) => {
+                comes_of(pid, *ancestor)
+            }
             _ => false,
         }
     }
@@ -160,7 +169,11 @@ impl Start {
             Start::Later(command) if subline_layout::session::program(command) == program => {
                 Some(command)
             }
-            Start::Later(_) | Start::Held(_) | Start::Process(_) | Start::Failed => None,
+            Start::Later(_)
+            | Start::Held(_)
+            | Start::Process(_)
+            | Start::Returned { .. }
+            | Start::Failed => None,
         }
     }
 }
@@ -588,13 +601,15 @@ impl Subline {
     /// A client connected, as process `pid`.
     pub fn coming_connected(&mut self, pid: u32) {
         if let Some(returning) = &mut self.launched.returning {
+            tracing::debug!(pid, "restore: connected during the restart");
             returning.connected.insert(pid);
         }
     }
 
     /// The clients that waited for the restart are let in. A process that had windows and is
     /// among them connected again by itself and brings its windows back: the tiles of its app,
-    /// as many as it had windows, wait for it and start nothing. The other tiles start.
+    /// as many as it had windows, wait for it and start nothing until it ends
+    /// (`comings_returned_ended`). The other tiles start.
     fn comings_returned(&mut self) {
         let Some(returning) = self.launched.returning.take() else {
             return;
@@ -603,6 +618,7 @@ impl Subline {
             .windows
             .into_iter()
             .filter(|w| returning.connected.contains(&w.pid));
+        let mut watched = std::collections::HashSet::new();
         for window in back {
             // The tile saved with the title the window had: a process that did not come back
             // may have had windows of the same app.
@@ -625,13 +641,19 @@ impl Subline {
                             subline_layout::session::likeness(had, saved)
                         })
                 });
-            if let Some(coming) = tile {
+            if let Some(coming) = tile
+                && let Start::Held(command) = &coming.start
+            {
                 tracing::info!(
                     app_id = window.app_id,
                     pid = window.pid,
                     "restore: its process came back"
                 );
-                coming.start = Start::Process(window.pid);
+                coming.start = Start::Returned {
+                    pid: window.pid,
+                    command: command.clone(),
+                };
+                watched.insert(window.pid);
             }
         }
         let held = self
@@ -640,10 +662,62 @@ impl Subline {
             .iter()
             .filter_map(|c| match &c.start {
                 Start::Held(command) => Some((c.id, command.clone())),
-                Start::Later(_) | Start::Process(_) | Start::Failed => None,
+                Start::Later(_) | Start::Process(_) | Start::Returned { .. } | Start::Failed => {
+                    None
+                }
             })
             .collect();
         self.comings_start(held);
+        for pid in watched {
+            self.coming_watch_end(pid);
+        }
+    }
+
+    /// Process `pid`, come back after a restart, is watched to its end. One already ended
+    /// ends now.
+    fn coming_watch_end(&mut self, pid: u32) {
+        let watched = pidfd_open(pid).and_then(|fd| {
+            let source = Generic::new(fd, Interest::READ, Mode::Level);
+            self.loop_handle
+                .insert_source(source, move |_, _, state| {
+                    state.comings_returned_ended(pid);
+                    Ok(PostAction::Remove)
+                })
+                .map_err(|e| std::io::Error::other(e.to_string()))
+        });
+        if let Err(err) = watched {
+            tracing::debug!(pid, %err, "restore: its process is not watched: taken as ended");
+            self.comings_returned_ended(pid);
+        }
+    }
+
+    /// Process `pid`, come back after a restart, ended: the tiles its windows did not come to
+    /// start as at login.
+    fn comings_returned_ended(&mut self, pid: u32) {
+        let held: Vec<(u64, String)> = self
+            .launched
+            .comings
+            .iter()
+            .filter(|c| !c.filled())
+            .filter_map(|c| match &c.start {
+                Start::Returned { pid: p, command } if *p == pid => Some((c.id, command.clone())),
+                Start::Returned { .. }
+                | Start::Process(_)
+                | Start::Later(_)
+                | Start::Held(_)
+                | Start::Failed => None,
+            })
+            .collect();
+        if held.is_empty() {
+            return;
+        }
+        tracing::info!(
+            pid,
+            tiles = held.len(),
+            "restore: its process ended before its windows came"
+        );
+        self.comings_start(held);
+        self.request_redraw();
     }
 
     /// The card of app `app_id`: its icon and name where it is one of the apps.
@@ -1185,6 +1259,19 @@ impl Subline {
         }
         elements
     }
+}
+
+/// A descriptor of process `pid` that reads ready once the process ends.
+fn pidfd_open(pid: u32) -> std::io::Result<std::os::fd::OwnedFd> {
+    use std::os::fd::FromRawFd;
+    let pid = libc::pid_t::try_from(pid).map_err(std::io::Error::other)?;
+    // Safety: pidfd_open takes a pid and flags and returns a new descriptor or -1.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Safety: `fd` is the new descriptor pidfd_open returned, owned by no one else.
+    Ok(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as std::os::fd::RawFd) })
 }
 
 #[cfg(test)]
