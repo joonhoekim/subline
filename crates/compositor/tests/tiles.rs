@@ -733,9 +733,10 @@ fn a_tile_waiting_for_its_window_is_pressed_held_and_dropped_as_one_with_a_windo
 }
 
 /// Two coloured windows side by side with gaps between them and at the edges; the gaps in px.
+/// One cell, so that a tile held in the gap at the screen's edge has no cell beyond to slide to.
 fn gapped() -> (Compositor, TestWindow, TestWindow, i32, i32) {
     let compositor = Compositor::new("1520x952")
-        .config("[tiles]\ngap_mm = 4\nedge_gap_mm = 2\n")
+        .config("[grid]\nrows = 1\ncolumns = 1\n[tiles]\ngap_mm = 4\nedge_gap_mm = 2\n")
         .start();
     let a = open_colored(&compositor, "test.a", RED.0);
     let b = open_colored(&compositor, "test.b", GREEN.0);
@@ -812,7 +813,7 @@ fn a_finger_in_a_gap_pulls_the_line_lifts_the_tile_on_its_side_and_drops_beside_
     let hold = in_area(&compositor, line - gap / 4 - 1, 460);
     hold_and_drop(&compositor, hold, &[in_area(&compositor, 1140, 460)]);
     assert_eq!(
-        apps(&compositor, 4),
+        apps(&compositor, 0),
         ["test.b", "test.a"],
         "a, held from the gap, dropped on b's middle"
     );
@@ -822,7 +823,7 @@ fn a_finger_in_a_gap_pulls_the_line_lifts_the_tile_on_its_side_and_drops_beside_
     let hold = in_area(&compositor, line + gap / 4 + 1, 460);
     hold_and_drop(&compositor, hold, &[in_area(&compositor, edge / 2, 300)]);
     assert_eq!(
-        apps(&compositor, 4),
+        apps(&compositor, 0),
         ["test.a", "test.b"],
         "in the gap at the edge, the nearest tile's nearest side"
     );
