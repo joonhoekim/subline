@@ -199,3 +199,27 @@ fn a_tip_down_from_a_pen_out_of_range_holds_nothing() {
         (transform(&compositor) == "270").then_some(())
     });
 }
+
+#[test]
+fn a_touch_on_the_panels_far_edge_stays_in_the_cell() {
+    let compositor = Compositor::start("1920x1080");
+    let _a = compositor.open("test.a", 0xffc02020);
+    compositor.send(Request::cell(1, 0));
+    let _b = compositor.open("test.b", 0xff2040c0);
+    let cell = |c: &Compositor| {
+        let s = c.state();
+        (s.cell.x, s.cell.y)
+    };
+    for (orientation, far_right) in [("normal", (1.0, 0.5)), ("left-up", (0.5, 0.0))] {
+        sensor(&compositor, orientation);
+        compositor.send(Request::cell(0, 0));
+        compositor.wait_still();
+        compositor.tap(far_right);
+        compositor.wait_still();
+        assert_eq!(
+            (cell(&compositor), compositor.focused_app().as_deref()),
+            ((0, 0), Some("test.a")),
+            "{orientation}: the screen's right edge is this cell's, not the next one's"
+        );
+    }
+}

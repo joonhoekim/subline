@@ -166,8 +166,7 @@ impl Subline {
 
     /// A point of the display at hand, which a touch focused as it went down.
     pub fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
-        let geo = self.viewport()?;
-        Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
+        Some(crate::geom::across(self.viewport()?, x, y))
     }
 
     /// A finger is down. The display it went down on stays at hand until the last lifts: its

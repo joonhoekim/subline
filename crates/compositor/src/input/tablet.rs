@@ -339,7 +339,7 @@ impl Subline {
             (x, y) = self.rotation.current.to_screen(x, y);
         }
         let geo = self.space.output_geometry(&self.displays.list[i].output)?;
-        Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
+        Some(crate::geom::across(geo, x, y))
     }
 
     /// The surface under the pen, if its client bound the tool and the shell does not take a

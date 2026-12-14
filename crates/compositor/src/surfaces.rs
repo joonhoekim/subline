@@ -59,9 +59,7 @@ impl Here {
 
     /// The point at `x`, `y` across the viewport, 0..1 each way.
     pub fn at(&self, x: f64, y: f64) -> smithay::utils::Point<f64, Logical> {
-        let geo = self.viewport;
-        geo.loc.to_f64()
-            + smithay::utils::Point::from((x * geo.size.w as f64, y * geo.size.h as f64))
+        crate::geom::across(self.viewport, x, y)
     }
 
     /// The viewport less the insets: where windows go.
