@@ -551,3 +551,30 @@ fn variable_refresh_is_told_only_of_displays_that_can() {
         "a display with no such connector says nothing of it"
     );
 }
+
+#[test]
+fn a_new_scale_leaves_the_view_on_its_cell() {
+    let compositor = Compositor::start("1520x952");
+    let _a = compositor.open("test.a", 0xffc02020);
+    compositor.send(Request::cell(1, 0));
+    let _b = compositor.open("test.b", 0xff2040c0);
+    compositor.wait_still();
+    compositor
+        .output_set(vec![OutputChange {
+            scale: Some(1.5),
+            ..change("headless")
+        }])
+        .unwrap();
+    // A view resting at the right column is no further along it than before: nothing slides.
+    for _ in 0..6 {
+        let shot = compositor.screenshot();
+        let (a, b) = (
+            shot.bounds([0xc0, 0x20, 0x20]),
+            shot.bounds([0x20, 0x40, 0xc0]),
+        );
+        assert!(
+            a.is_none() && b.is_some_and(|b| b[0] <= 1),
+            "b holds its place, a out of sight: {a:?} {b:?}"
+        );
+    }
+}

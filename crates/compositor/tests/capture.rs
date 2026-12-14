@@ -276,7 +276,7 @@ fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
     let Some(compositor) = Compositor::new("1280x800").gpu() else {
         return;
     };
-    let _w = compositor.open_still("test.copied", 0xff3366cc);
+    let w = compositor.open_still("test.copied", 0xff3366cc);
     let mut shm = Capturer::connect(&compositor.wayland);
     let mut dma = Capturer::connect(&compositor.wayland);
     dma.use_dmabuf();
@@ -309,6 +309,9 @@ fn a_screencopy_into_a_dmabuf_is_what_shm_gets() {
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || {
         (compositor.outputs().outputs[0].transform == "90").then_some(())
+    });
+    wait_for("the window drawn at the turned width", || {
+        (w.drawn_width.load(Ordering::Relaxed) == 800).then_some(())
     });
     compositor.wait_still();
     for region in [None, Some((100, 300, 200, 64))] {

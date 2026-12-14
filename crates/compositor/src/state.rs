@@ -953,7 +953,7 @@ impl Subline {
         let cell = self.layout().current_cell();
         let (row, column) = self.layout().cell_of(cell);
         let rest = crate::displays::Rest {
-            along: column as i32 * view.size.w,
+            column,
             row,
             cell,
             grid: self.layout().grid(),
@@ -968,7 +968,7 @@ impl Subline {
             && old.grid == rest.grid
         {
             moved = old.cell != cell;
-            let x = (rest.along - old.along) as f64;
+            let x = (column as f64 - old.column as f64) * view.size.w as f64;
             let y = (row as f64 - old.row as f64) * view.size.h as f64;
             if x != 0.0 || y != 0.0 {
                 let settle = self.cell_settle();

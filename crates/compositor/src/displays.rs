@@ -57,11 +57,11 @@ pub struct Mirror {
     pub scale: f64,
 }
 
-/// Where the view last rested: how far along its row (px), the row, the cell, and the grid's
-/// size then.
+/// Where the view last rested: the column, the row, the cell, and the grid's size then. In
+/// cells, not px: a display changing size leaves the view where it was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rest {
-    pub along: i32,
+    pub column: usize,
     pub row: usize,
     pub cell: usize,
     pub grid: (usize, usize),
