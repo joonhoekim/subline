@@ -44,6 +44,9 @@ fn glyphs_follow_the_machine_and_are_drawn_once() {
     c.action(Action::ControlCenter);
     status(&c, &["wifi-4", "battery-80"]);
     c.wait_still();
+    wait_for("the keyboard's glyphs rasterized ahead", || {
+        c.state().osk_prepared.then_some(())
+    });
     let shot = c.screenshot();
     assert_eq!((count(&shot, red), count(&shot, green)), (0, 0));
     let bakes = c.state().glyph_bakes;

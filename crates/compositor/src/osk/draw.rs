@@ -879,6 +879,11 @@ pub struct OskBaked {
 }
 
 impl OskBaked {
+    /// Every layer's labels and keys are rasterized for the display it comes up on.
+    pub fn prepared(&self) -> bool {
+        self.prepared.is_some() && self.waiting.is_empty()
+    }
+
     /// What it drew shows text of another size now: drawn anew.
     pub fn forget(&mut self) {
         self.labels = Textures::default();

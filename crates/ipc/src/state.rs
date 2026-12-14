@@ -285,6 +285,10 @@ pub struct ShellState {
     /// How many times the on-screen keyboard's keys or labels have been drawn anew.
     #[serde(default)]
     pub osk_bakes: u64,
+    /// Every layer of the on-screen keyboard is rasterized ahead, in the background after the
+    /// first frame, for the display it comes up on.
+    #[serde(default)]
+    pub osk_prepared: bool,
     /// How many big rounded shapes (the overview's empty cells) have been rasterized.
     #[serde(default)]
     pub shape_bakes: u64,
