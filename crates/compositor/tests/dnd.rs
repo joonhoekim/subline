@@ -175,11 +175,11 @@ fn a_drop_on_the_top_bar_or_the_dock_is_cancelled() {
     });
     assert_eq!(n(&a.log.drops), 0);
 
-    compositor.action(Action::ToggleDock);
-    compositor.wait_still();
     compositor.pointer_by(0.0, 470.0);
     let leaves = n(&a.log.leaves);
     pointer_drag(&compositor, &a, None, "dock");
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     compositor.pointer_by(380.0, 420.0);
     wait_for("the drag left a over the dock", || {
         (n(&a.log.leaves) > leaves).then_some(())
