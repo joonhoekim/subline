@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 단위 | `cargo test -p subline-<크레이트>`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | Smithay에 기대지 않는 크레이트(calendar, check, color, config, countdown, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, settings의 순수 부분)의 계산 |
 | headless | `cargo test -p subline` | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 조작한다. pixman으로 그려 그리기 경로도 거치고, 디버그 빌드라 `verify_invariants`가 돈다 |
-| GPU headless | `SUBLINE_TEST_GPU=1 cargo test -p subline` | 렌더 노드가 있는 곳 | GLES 그리기, dmabuf, 화면 셰이더, 회전 애니메이션, damage 추적([GPU headless](#gpu-headless)) |
+| GPU headless | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` | 렌더 노드가 있는 곳 | GLES 그리기, dmabuf, 화면 셰이더, 회전 애니메이션, damage 추적([GPU headless](#gpu-headless)) |
 | 포털 끝까지 | `SUBLINE_TEST_XDPW=<xdpw 바이너리> cargo test -p subline --test portal xdpw` | 세션의 PipeWire가 있는 곳 | xdg-desktop-portal-wlr이 headless에 붙어 고른 창의 PipeWire 영상을 만든다 |
 | 장면 비교 | `tools/scenes.sh` | 같은 기계에서 두 빌드 | 정한 장면들의 화소([장면 비교](#장면-비교)) |
 | 성능 기준선 | `tools/bench.sh` | 기준선을 만든 기계 | 시나리오마다 프레임 비용, CPU 시간, 메모리([성능 기준선](#성능-기준선)) |
@@ -18,12 +18,45 @@
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치, 스크린샷, 실제 클라이언트, 로그, 쉴 때의 CPU([실기기 검사](#실기기-검사)) |
 | 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션 | uinput 터치와 키, 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱 |
 
+## 단계
+
+워크스페이스의 시험(단위, headless)은 세 단계로 돌린다. 어느 시험이 어느 경로를 보는지는 단계가 고르고, 그 밖에 돌릴 도구는 [무엇을 바꾸면 무엇을 돌리나](#무엇을-바꾸면-무엇을-돌리나)에 있다.
+
+| 단계 | 명령 | 돌리는 것 |
+| --- | --- | --- |
+| 고치는 동안 | `just check [REV]` | `cargo fmt --all --check`, 바뀐 크레이트의 clippy, `just test-changed`가 고른 시험 |
+| 바꾼 것의 시험 | `just test-changed [REV]` | [바뀐 경로가 고르는 시험](#바뀐-경로가-고르는-시험) |
+| 커밋 전 | `just test` | 모든 크레이트의 시험을 [cargo nextest](#cargo-nextest)로, 그리고 doc 시험 |
+
+`just test-changed`만 통과한 것은 커밋하지 않는다. 표가 모르는 관계는 `just test`가 잡는다.
+
+### 바뀐 경로가 고르는 시험
+
+`tools/test-changed.py`가 REV(기본은 `HEAD`)에 대한 작업 트리와 index, git이 아직 모르는 파일을 보고 고른다. `tools/test-changed.py explain [REV]`는 경로마다 무엇을 골랐는지 보인다.
+
+- 크레이트의 경로는 cargo의 의존 관계로 고른다: 그 크레이트와 그것에 기대는 크레이트의 시험이다.
+- 컴포지터의 통합 시험은 `tools/test-changed.toml`의 행이 고른다. 경로가 든 행의 시험 파일과 컴포지터의 단위 시험이 돈다. 다른 크레이트의 경로도 행에 있으면 컴포지터에서는 그 행의 시험만 돈다.
+- 행에 없는 컴포지터의 경로(`state.rs` 같은 넓은 모듈, `tests/common/`)는 컴포지터의 시험 전체를 돌린다. 시험 파일을 고치면 그 파일이 돈다.
+- 크레이트 밖의 경로는 표의 `nothing`(문서, 기기 도구)이면 아무것도 돌리지 않고, `everything`(`Cargo.lock`, flake, nextest 설정)이거나 표에 없으면 전체를 돌린다.
+- 표가 낡지 않게 `tests/changed.rs`가 확인한다: 표의 시험 이름과 경로가 있고, 모든 시험 파일이 어느 행이나 `broad`(전체와 함께만 도는 것)에 있다. 시험 파일을 더하면 표에 넣는다.
+
+### cargo nextest
+
+`just test`와 `just test-changed`는 [cargo nextest](https://nexte.st)로 시험마다 프로세스 하나를 띄워, 모든 크레이트의 시험을 한꺼번에 나눠 돌린다. 설정은 `.config/nextest.toml`이다. `cargo test`도 같은 시험을 돌린다.
+
+- 시험끼리 프로세스의 상태를 나누지 않는다. 임시 파일과 폴더는 이름에 pid를 넣는다.
+- DRM 시험은 카드 하나를 쓰므로 test-group `drm`으로 하나씩 돈다.
+- 오래 걸리는 시험과 GPU 시험은 test-group `heavy`다. 먼저 시작해 실행의 끝을 늦추지 않고, 한 번에 넷까지만 돌아 나머지 시험이 기계를 쓴다.
+- 멈춘 시험은 1분마다 느리다고 알리고 5분에 끊는다.
+- nextest는 doc 시험을 돌리지 않는다. `just test`가 `cargo test --workspace --doc`으로 따로 돌린다.
+
 ## 무엇을 바꾸면 무엇을 돌리나
+
+[단계](#단계)의 시험에 더해 돌릴 것이다.
 
 | 바꾼 것 | 돌릴 것 |
 | --- | --- |
-| 무엇이든 | `cargo test --workspace`(`just test`) |
-| 그리기(GLES, dmabuf, 셰이더, 회전) | 더해 `SUBLINE_TEST_GPU=1 cargo test -p subline` |
+| 그리기(GLES, dmabuf, 셰이더, 회전) | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` |
 | 그리기나 셸 화면의 리팩터 | `tools/scenes.sh --against <리비전>`, 차이 0 |
 | 그리기, 프레임, 셸 화면, 데이터 제공, IPC | `tools/bench.sh --only <고친 곳>` |
 | udev 백엔드, 출력 적용, 프레임 박자, 회전, 스크린샷·화면 복사, 입력 장치 매핑, 입력 경로 | `tools/drm-check.sh` |

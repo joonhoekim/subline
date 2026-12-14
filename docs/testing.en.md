@@ -10,7 +10,7 @@ This document states what to check a change with, and how to use those tools. Th
 | --- | --- | --- | --- |
 | Unit | `cargo test -p subline-<crate>`, the `#[cfg(test)]` of the compositor's modules | Anywhere | The calculations of the crates that do not depend on Smithay (calendar, check, color, config, countdown, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, the pure part of settings) |
 | headless | `cargo test -p subline` | Anywhere | Drives a real `subline --headless` over IPC and as Wayland clients. It draws with pixman, so the drawing path is covered too, and because it is a debug build `verify_invariants` runs |
-| GPU headless | `SUBLINE_TEST_GPU=1 cargo test -p subline` | Where there is a render node | GLES drawing, dmabuf, screen shaders, the rotation animation, damage tracking ([GPU headless](#gpu-headless)) |
+| GPU headless | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` | Where there is a render node | GLES drawing, dmabuf, screen shaders, the rotation animation, damage tracking ([GPU headless](#gpu-headless)) |
 | Portal end to end | `SUBLINE_TEST_XDPW=<xdpw binary> cargo test -p subline --test portal xdpw` | Where the session's PipeWire is | xdg-desktop-portal-wlr attaches to headless and produces the PipeWire video of the chosen window |
 | Scene comparison | `tools/scenes.sh` | Two builds on the same machine | The pixels of a fixed set of scenes ([Scene comparison](#scene-comparison)) |
 | Performance baseline | `tools/bench.sh` | The machine the baseline was made on | Frame cost, CPU time and memory per scenario ([Performance baseline](#performance-baseline)) |
@@ -18,12 +18,45 @@ This document states what to check a change with, and how to use those tools. Th
 | Real device, quiet stage | `tools/device-check.sh` | The device's live session | Read only: IPC, displays, input devices, screenshots, real clients, logs, CPU at rest ([Real device check](#real-device-check)) |
 | Real device, driving stage | `tools/device-check.sh --intrusive` | The device's live session | uinput touch and keys, rotation, turning the screen off, switching VTs, lock, real apps |
 
+## Stages
+
+The workspace's tests (unit, headless) run in three stages. The stages choose which tests look at which paths; the other tools to run are in [What to run for what you changed](#what-to-run-for-what-you-changed).
+
+| Stage | Command | What it runs |
+| --- | --- | --- |
+| While changing | `just check [REV]` | `cargo fmt --all --check`, clippy on the changed crates, the tests `just test-changed` chooses |
+| The tests of the change | `just test-changed [REV]` | [The tests the changed paths choose](#the-tests-the-changed-paths-choose) |
+| Before a commit | `just test` | Every crate's tests with [cargo nextest](#cargo-nextest), and the doc tests |
+
+What has only passed `just test-changed` is not committed. `just test` catches the relations the table does not know.
+
+### The tests the changed paths choose
+
+`tools/test-changed.py` chooses from the working tree and the index against REV (`HEAD` by default), and the files git does not know yet. `tools/test-changed.py explain [REV]` shows what each path chose.
+
+- A crate's path is chosen by cargo's dependencies: the tests of that crate and of the crates that depend on it.
+- The compositor's integration tests are chosen by the rows of `tools/test-changed.toml`. The test files of the rows the path is in run, and the compositor's unit tests. When another crate's path is in a row too, only that row's tests run in the compositor.
+- A compositor path in no row (a broad module such as `state.rs`, `tests/common/`) runs all of the compositor's tests. Changing a test file runs that file.
+- A path outside the crates runs nothing if it is in the table's `nothing` (documents, device tools), and runs everything if it is in `everything` (`Cargo.lock`, the flake, the nextest settings) or not in the table.
+- `tests/changed.rs` keeps the table from going stale: the table's test names and paths exist, and every test file is in a row or in `broad` (those that run only with everything). A new test file goes into the table.
+
+### cargo nextest
+
+`just test` and `just test-changed` start one process per test with [cargo nextest](https://nexte.st) and spread every crate's tests over the machine at once. The settings are `.config/nextest.toml`. `cargo test` runs the same tests too.
+
+- Tests do not share a process's state. Temporary files and folders have the pid in their names.
+- The DRM tests use one card, so they run one at a time in the test group `drm`.
+- The longest tests and the GPU tests are in the test group `heavy`. They start first so they do not hold up the end of the run, and at most four run at once so the other tests still have the machine.
+- A test that hangs is reported as slow every minute and ended after five.
+- nextest does not run doc tests. `just test` runs them separately with `cargo test --workspace --doc`.
+
 ## What to run for what you changed
+
+What to run in addition to the [stages](#stages)' tests.
 
 | What changed | What to run |
 | --- | --- |
-| Anything | `cargo test --workspace` (`just test`) |
-| Drawing (GLES, dmabuf, shaders, rotation) | In addition, `SUBLINE_TEST_GPU=1 cargo test -p subline` |
+| Drawing (GLES, dmabuf, shaders, rotation) | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` |
 | A refactor of drawing or of a shell screen | `tools/scenes.sh --against <revision>`, zero difference |
 | Drawing, frames, shell screens, data providers, IPC | `tools/bench.sh --only <what you changed>` |
 | The udev backend, applying outputs, frame pacing, rotation, screenshots and screencopy, input device mapping, the input path | `tools/drm-check.sh` |

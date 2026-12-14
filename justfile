@@ -6,9 +6,26 @@ nix := if path_exists("/etc/NIXOS") == "true" { if env("IN_NIX_SHELL", "") == ""
 default:
     @just --list
 
-# Every crate's tests; or one test file of the compositor.
+# Before a commit: every crate's tests in cargo nextest, and the doc tests; or one compositor test file.
 test name="":
-    {{ nix }} cargo test {{ if name == "" { "--workspace" } else { "-p subline --test " + name } }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -z "{{ name }}" ]]; then
+        {{ nix }} cargo nextest run --workspace
+        {{ nix }} cargo test --workspace --doc
+    else
+        {{ nix }} cargo nextest run -p subline --test {{ name }}
+    fi
+
+# The tests the changes since REV are tried by; tools/test-changed.py explain says why.
+test-changed rev="HEAD" *args:
+    {{ nix }} tools/test-changed.py run {{ rev }} {{ args }}
+
+# While working: formatting, the changed crates' lints, and test-changed.
+check rev="HEAD":
+    {{ nix }} cargo fmt --all --check
+    {{ nix }} tools/test-changed.py clippy {{ rev }}
+    {{ nix }} tools/test-changed.py run {{ rev }}
 
 build:
     {{ nix }} cargo build -p subline -p subline-settings

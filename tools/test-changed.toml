@@ -1,0 +1,352 @@
+# Which tests a changed path is tried by: tools/test-changed.py reads it (`just test-changed`,
+# `just check`), crates/compositor/tests/changed.rs keeps it true to the tree.
+#
+# A path is matched by prefix (a folder ends in "/"). The crates are chosen by cargo: a crate's
+# path runs its tests and its dependents'. Here is only what cargo cannot tell:
+#
+# - `everything`: changed, every test of the workspace runs.
+# - `nothing`: changed, no test runs.
+# - `[[compositor]]`: the compositor's test files (crates/compositor/tests/<name>.rs) a path is
+#   tried by, its own unit tests besides. A compositor's path in no row runs every one of them;
+#   a test file changed runs itself.
+# - `broad`: the compositor's test files that run only with all of them, trying what no row
+#   narrower than the whole compositor holds.
+#
+# A path that is in none of these and in no crate runs every test.
+
+everything = [
+  "Cargo.lock",
+  "Cargo.toml",
+  "flake.lock",
+  "flake.nix",
+  ".config/nextest.toml",
+  "nix/package.nix",
+]
+
+nothing = [
+  "AGENTS.md",
+  "LICENSE",
+  "NOTICE.md",
+  "README.md",
+  "README.ko.md",
+  "docs/",
+  "site/",
+  "justfile",
+  "nix/module.nix",
+  "crates/compositor/benches/",
+  "tools/against.sh",
+  "tools/agent/",
+  "tools/bench.sh",
+  "tools/check/",
+  "tools/dev/",
+  "tools/device-check.sh",
+  "tools/drm-check.sh",
+  "tools/figures/",
+  "tools/hangul-vectors/",
+  "tools/icons/",
+  "tools/scenes.sh",
+  "tools/session/",
+  "tools/try.sh",
+]
+
+broad = ["events", "min_size", "replay", "scenes"]
+
+[[compositor]]
+paths = ["tools/test-changed.toml", "tools/test-changed.py"]
+tests = ["changed"]
+
+[[compositor]]
+paths = ["crates/compositor/src/arrange.rs", "crates/compositor/src/preset.rs"]
+tests = ["arrange", "preset"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/capture.rs",
+  "crates/compositor/src/capture_mode.rs",
+  "crates/compositor/src/chooser.rs",
+  "crates/compositor/src/screencast.rs",
+  "crates/compositor/src/screenshot.rs",
+  "crates/compositor/src/protocols/image_copy_capture.rs",
+  "crates/compositor/src/protocols/screencopy.rs",
+]
+tests = ["capture", "shot", "portal", "protocols", "remote"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/clipboard.rs",
+  "crates/compositor/src/protocols/data_control.rs",
+  "crates/compositor/src/protocols/primary_selection.rs",
+]
+tests = ["clipboard", "panel", "protocols"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/color/",
+  "crates/compositor/src/protocols/gamma_control.rs",
+  "crates/color/",
+]
+tests = ["color", "gpu", "protocols"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/shader.rs",
+  "crates/compositor/src/user_shader.rs",
+  "crates/compositor/src/glass/",
+  "crates/compositor/src/gpu.rs",
+  "crates/compositor/src/sharp.rs",
+  "crates/compositor/tests/shaders/",
+]
+tests = ["gpu", "osk_shader", "looks", "lock"]
+
+[[compositor]]
+paths = ["crates/compositor/src/countdowns.rs", "crates/countdown/"]
+tests = ["countdowns", "panel"]
+
+[[compositor]]
+paths = ["crates/compositor/src/dnd.rs"]
+tests = ["dnd"]
+
+[[compositor]]
+paths = ["crates/compositor/src/dock/"]
+tests = ["dock", "cells", "drawer", "overview"]
+
+[[compositor]]
+paths = ["crates/compositor/src/drawer/"]
+tests = ["drawer", "dock"]
+
+[[compositor]]
+paths = ["crates/compositor/src/empty.rs", "crates/compositor/src/empty_art.rs"]
+tests = ["empty"]
+
+[[compositor]]
+paths = ["crates/compositor/src/fullscreen.rs", "crates/compositor/src/pip/"]
+tests = ["fullscreen", "pip"]
+
+[[compositor]]
+paths = ["crates/compositor/src/gesture.rs", "traces/"]
+tests = ["gesture", "edge", "grid", "overview", "drm"]
+
+[[compositor]]
+paths = ["crates/compositor/src/greeter.rs", "crates/compositor/src/greetd.rs"]
+tests = ["greeter"]
+
+[[compositor]]
+paths = ["crates/compositor/src/grid_menu.rs", "crates/compositor/src/grids.rs"]
+tests = ["grid", "overview", "displays", "mirror"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/home/",
+  "crates/compositor/src/found.rs",
+  "crates/compositor/src/typed.rs",
+]
+tests = ["home", "hooks"]
+
+[[compositor]]
+paths = ["crates/compositor/src/input_pad/"]
+tests = ["input_pad"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/input/devices.rs",
+  "crates/compositor/src/input/device_keys.rs",
+  "crates/compositor/src/input/pointer.rs",
+  "crates/compositor/src/input/synthetic.rs",
+  "crates/compositor/src/protocols/virtual_pointer.rs",
+]
+tests = ["devices", "hooks", "remote", "switches"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/input/touchpad.rs",
+  "crates/compositor/src/input/edge_continue.rs",
+]
+tests = ["touchpad"]
+
+[[compositor]]
+paths = ["crates/compositor/src/input/tablet.rs"]
+tests = ["pen"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/launch.rs",
+  "crates/compositor/src/launches.rs",
+  "crates/compositor/src/open.rs",
+  "crates/compositor/src/restart.rs",
+  "crates/compositor/src/listening.rs",
+  "crates/compositor/src/session.rs",
+  "crates/compositor/src/session_env.rs",
+]
+tests = ["launch", "open", "restart", "session", "grid", "home"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/lock/",
+  "crates/compositor/src/protocols/session_lock.rs",
+]
+tests = ["lock", "greeter", "power", "desktop", "gpu", "looks", "key_sounds"]
+
+[[compositor]]
+paths = ["crates/compositor/src/looks.rs", "crates/compositor/src/wallpaper.rs"]
+tests = ["looks", "empty", "lock", "gpu"]
+
+[[compositor]]
+paths = ["crates/compositor/src/moves.rs"]
+tests = ["moves", "grid", "random"]
+
+[[compositor]]
+paths = ["crates/compositor/src/notify/", "crates/compositor/src/attention.rs"]
+tests = ["notify", "lock", "panel"]
+
+[[compositor]]
+paths = ["crates/compositor/src/ongoing.rs"]
+tests = ["ongoing", "panel"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/osk/",
+  "crates/compositor/src/protocols/input_method.rs",
+  "crates/compositor/src/protocols/text_input.rs",
+  "crates/compositor/src/protocols/virtual_keyboard.rs",
+  "crates/osk-layout/",
+  "crates/hangul/",
+]
+tests = [
+  "osk",
+  "osk_menu",
+  "osk_mobile",
+  "osk_shader",
+  "osk_skin",
+  "input_method",
+  "language",
+  "key_sounds",
+]
+
+[[compositor]]
+paths = ["crates/compositor/src/overview/"]
+tests = ["overview", "tiles", "dock", "displays"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/panel.rs",
+  "crates/compositor/src/panel/",
+  "crates/compositor/src/providers/media.rs",
+  "crates/compositor/src/providers/sampler.rs",
+  "crates/compositor/src/providers/trends.rs",
+  "crates/sysinfo/",
+]
+tests = ["panel", "calendar", "files", "tray", "clipboard", "countdowns", "ongoing", "status"]
+
+[[compositor]]
+paths = ["crates/compositor/src/perf.rs", "crates/compositor/src/latency.rs"]
+tests = ["perf", "frames"]
+
+[[compositor]]
+paths = ["crates/compositor/src/picker.rs"]
+tests = ["picker", "gpu"]
+
+[[compositor]]
+paths = ["crates/compositor/src/portal/", "crates/compositor/src/accent.rs"]
+tests = ["portal"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/power.rs",
+  "crates/compositor/src/brightness.rs",
+  "crates/compositor/src/providers/logind.rs",
+  "crates/compositor/src/providers/light.rs",
+  "crates/compositor/src/protocols/idle_inhibit.rs",
+  "crates/compositor/src/protocols/idle_notify.rs",
+  "crates/power/",
+]
+tests = ["power", "lock", "hooks", "switches", "protocols"]
+
+[[compositor]]
+paths = ["crates/compositor/src/providers/calendar.rs", "crates/calendar/"]
+tests = ["calendar"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/control_center/",
+  "crates/compositor/src/providers/control.rs",
+  "crates/compositor/src/providers/bluez.rs",
+  "crates/compositor/src/providers/sound.rs",
+  "crates/services/",
+]
+tests = ["control"]
+
+[[compositor]]
+paths = ["crates/compositor/src/providers/files.rs"]
+tests = ["files"]
+
+[[compositor]]
+paths = ["crates/compositor/src/providers/keysound.rs"]
+tests = ["key_sounds"]
+
+[[compositor]]
+paths = ["crates/compositor/src/providers/tray/"]
+tests = ["tray"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/protocols/output_management.rs",
+  "crates/compositor/src/displays.rs",
+]
+tests = ["output_management", "displays", "mirror", "outputs", "switches"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/protocols/activation.rs",
+  "crates/compositor/src/protocols/cursor_shape.rs",
+  "crates/compositor/src/protocols/foreign_toplevel.rs",
+  "crates/compositor/src/protocols/fractional_scale.rs",
+  "crates/compositor/src/protocols/security_context.rs",
+  "crates/compositor/src/protocols/shortcuts_inhibit.rs",
+  "crates/compositor/src/protocols/xdg_decoration.rs",
+  "crates/compositor/src/protocols/xdg_foreign.rs",
+]
+tests = ["protocols", "focus", "desktop"]
+
+[[compositor]]
+paths = ["crates/compositor/src/layers.rs", "crates/compositor/src/protocols/layer_shell.rs"]
+tests = ["desktop", "protocols"]
+
+[[compositor]]
+paths = [
+  "crates/compositor/src/rotation.rs",
+  "crates/compositor/src/turn.rs",
+  "crates/compositor/src/providers/accel.rs",
+]
+tests = ["rotation", "gpu", "hooks", "displays"]
+
+[[compositor]]
+paths = ["crates/compositor/src/status.rs"]
+tests = ["status", "ssh"]
+
+[[compositor]]
+paths = ["crates/compositor/src/providers/logins.rs", "crates/compositor/src/ssh_menu.rs"]
+tests = ["ssh", "status"]
+
+[[compositor]]
+paths = ["crates/compositor/src/switcher.rs"]
+tests = ["switcher", "focus"]
+
+[[compositor]]
+paths = ["crates/compositor/src/focus.rs"]
+tests = ["focus", "switcher", "tiles"]
+
+[[compositor]]
+paths = ["crates/compositor/src/tour.rs", "crates/tutorial/"]
+tests = ["tutorial"]
+
+[[compositor]]
+paths = ["crates/compositor/src/i18n.rs", "crates/compositor/i18n/"]
+tests = ["language", "text_size"]
+
+[[compositor]]
+paths = ["crates/compositor/src/udev/"]
+tests = ["drm"]
+
+[[compositor]]
+paths = ["crates/compositor/src/window_fades.rs"]
+tests = ["tiles", "tile_mode", "cells", "dialog"]

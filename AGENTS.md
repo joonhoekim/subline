@@ -10,8 +10,11 @@
 
 ## 빌드와 시험
 
-- 빌드는 `cargo build`, 시험은 `cargo test --workspace`(`just test`가 같고, `just test <파일>`은 컴포지터의 시험 파일 하나).
-  Smithay에 의존하지 않는 크레이트는 백엔드 없이 시험한다.
+- 빌드는 `cargo build`다. 시험은 [단계](docs/testing.md#단계)로 돌린다:
+  - 고치는 동안 `just check`: 서식, 바뀐 크레이트의 clippy, 바뀐 경로가 고르는 시험(`just test-changed`, 표는 `tools/test-changed.toml`).
+  - 커밋 전에 `just test`: 모든 크레이트의 시험을 cargo nextest로(`just test <파일>`은 컴포지터의 시험 파일 하나).
+  - 시험 파일을 더하면 `tools/test-changed.toml`에 넣는다(`tests/changed.rs`가 확인한다).
+- Smithay에 의존하지 않는 크레이트는 백엔드 없이 시험한다.
 - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 띄워 IPC와 Wayland 클라이언트로 조작하는 통합 시험이다. 도우미는 `tests/common/`에 한 번만 둔다.
 - 디버그 빌드의 `verify_invariants()`가 격자·디스플레이를 바꿀 때마다 규칙을 확인한다. 규칙을 바꾸면 `invariants.rs`와 [코드 구조](docs/architecture.md)의 규칙 표를 함께 고친다.
 - 시험은 부하가 커도 실패하지 않아야 한다. 실패하면 다시 돌리기 전에 원인(시간을 기다리는지, 기계의 것이 그려지는지)을 찾는다.
@@ -21,7 +24,7 @@
   | --- | --- |
   | udev 백엔드, 출력 적용, 프레임 박자, 회전, 화면 복사, 입력 장치 매핑 | [`tools/drm-check.sh`](docs/testing.md#drm-검사) (vkms와 따로 둔 시트, 쓰고 있는 세션에 닿지 않는다) |
   | 그리기나 셸 화면의 리팩터 | [`tools/scenes.sh --against <리비전>`](docs/testing.md#장면-비교)이 차이 0. 모습을 일부러 바꿨으면 `side/` 그림을 개발자에게 보인다 |
-  | GPU 그리기(GLES, dmabuf, 셰이더, 회전 애니메이션) | [`SUBLINE_TEST_GPU=1 cargo test -p subline`](docs/testing.md#gpu-headless) |
+  | GPU 그리기(GLES, dmabuf, 셰이더, 회전 애니메이션) | [`SUBLINE_TEST_GPU=1 cargo nextest run -p subline`](docs/testing.md#gpu-headless) |
   | 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC) | [`tools/bench.sh --only <바꾼 시나리오>`](docs/testing.md#성능-기준선), 기준선과 비교. 일부러 비용이 바뀌었으면 `--update`하고 커밋 메시지에 이유를 적는다 |
   | 기기에 설치한 뒤 | [`tools/device-check.sh`](docs/testing.md#실기기-검사) (조용한 단계와 `--intrusive`) |
   | 설치 스크립트 | [`tools/session/install-selftest.sh`](docs/testing.md#설치-스크립트-시험) |
