@@ -367,12 +367,10 @@ impl Subline {
     }
 
     fn pip_scale(&self, window: &Window, output: &Output) {
-        let scale = output.current_scale().fractional_scale();
-        window.with_surfaces(|_, states| {
-            smithay::wayland::fractional_scale::with_fractional_scale(states, |f| {
-                f.set_preferred_scale(scale)
-            })
-        });
+        crate::protocols::fractional_scale::tell_scale(
+            window,
+            output.current_scale().fractional_scale(),
+        );
     }
 
     /// A picture in picture window committed: its first buffer gives its shape and so its

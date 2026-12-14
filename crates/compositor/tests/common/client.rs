@@ -32,6 +32,10 @@ use wayland_client::{
         wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch,
     },
 };
+use wayland_protocols::wp::fractional_scale::v1::client::{
+    wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+};
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_hold_v1::{self, ZwpPointerGestureHoldV1},
     zwp_pointer_gesture_pinch_v1::{self, ZwpPointerGesturePinchV1},
@@ -45,6 +49,9 @@ use wayland_protocols::wp::presentation_time::client::{
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
     zwp_text_input_v3::{self, ZwpTextInputV3},
+};
+use wayland_protocols::wp::viewporter::client::{
+    wp_viewport::WpViewport, wp_viewporter::WpViewporter,
 };
 use wayland_protocols::xdg::shell::client::xdg_positioner;
 
@@ -149,6 +156,35 @@ pub struct Spec {
     pub striped: bool,
     /// Asks to be maximized before its first commit, as GTK does for a window it last saw so.
     pub maximized: bool,
+    /// It hears the preferred fractional scale and, below 1, draws at it so; at 1 and above it
+    /// draws at 1. Its popups hear the scale too, and draw at 1 whatever it is.
+    pub fractional: Option<Fractional>,
+}
+
+/// How a window that hears the preferred fractional scale draws below 1. Either way it declares
+/// its geometry, the logical size.
+#[derive(Clone, Copy)]
+pub enum Fractional {
+    /// Its buffer in physical pixels, the viewport's destination its logical size, as GTK.
+    Viewport,
+    /// Its buffer in physical pixels and no viewport destination, as Electron: the surface comes
+    /// out smaller than the window it declares.
+    NoDestination,
+}
+
+/// What hears the preferred scale of a `wp_fractional_scale_v1`.
+#[derive(Clone, Copy)]
+enum ScaleFor {
+    Window,
+    Popup,
+}
+
+/// A window that hears the preferred fractional scale: how it draws, its viewport, and the
+/// manager its popups ask with.
+struct Scaled {
+    kind: Fractional,
+    viewport: WpViewport,
+    manager: WpFractionalScaleManagerV1,
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -172,6 +208,10 @@ pub struct TestWindow {
     /// Buffers the compositor said were shown (wp_presentation), for a window that asks.
     pub presented: Arc<AtomicU32>,
     pub pointer: Arc<PointerLog>,
+    /// The preferred scale last heard, in 120ths; 0 before one.
+    pub scale: Arc<AtomicU32>,
+    /// The preferred scale its last popup heard, in 120ths; 0 before one.
+    pub popup_scale: Arc<AtomicU32>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -240,6 +280,8 @@ impl TestWindow {
             suspended,
             presented,
             pointer,
+            scale,
+            popup_scale,
         } = logs;
         Self {
             configured,
@@ -253,6 +295,8 @@ impl TestWindow {
             suspended,
             presented,
             pointer,
+            scale,
+            popup_scale,
             stop,
             thread: Some(thread),
         }
@@ -306,6 +350,8 @@ struct Logs {
     suspended: Arc<AtomicBool>,
     presented: Arc<AtomicU32>,
     pointer: Arc<PointerLog>,
+    scale: Arc<AtomicU32>,
+    popup_scale: Arc<AtomicU32>,
 }
 
 impl Drop for TestWindow {
@@ -356,6 +402,13 @@ struct State {
     min: (u32, u32),
     /// Configures are not drawn; the last one heard waits here.
     held: Option<Option<(u32, u32)>>,
+    fractional: Option<Scaled>,
+    /// The preferred scale heard, in 120ths.
+    scale: Arc<AtomicU32>,
+    /// The preferred scale the popup heard, in 120ths.
+    popup_scale: Arc<AtomicU32>,
+    /// The size last drawn, drawn again at a new scale.
+    last: Option<(u32, u32)>,
 }
 
 fn run(
@@ -385,6 +438,8 @@ fn run(
         suspended,
         presented,
         pointer,
+        scale,
+        popup_scale,
     } = logs;
     let frames = spec.framed.then_some(frames);
     let presented = feedback.then_some(presented);
@@ -395,6 +450,18 @@ fn run(
     let xdg = XdgShell::bind(&globals, &qh).unwrap();
     let shm = Shm::bind(&globals, &qh).unwrap();
     let window = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
+    let fractional = spec.fractional.map(|kind| {
+        let manager: WpFractionalScaleManagerV1 = globals
+            .bind(&qh, 1..=1, ())
+            .expect("wp_fractional_scale_manager_v1");
+        manager.get_fractional_scale(window.wl_surface(), &qh, ScaleFor::Window);
+        let viewporter: WpViewporter = globals.bind(&qh, 1..=1, ()).expect("wp_viewporter");
+        Scaled {
+            kind,
+            viewport: viewporter.get_viewport(window.wl_surface(), &qh, ()),
+            manager,
+        }
+    });
     window.set_app_id(app_id);
     if let Some(title) = &spec.title {
         window.set_title(title.clone());
@@ -455,6 +522,10 @@ fn run(
         },
         min: spec.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
         held: None,
+        fractional,
+        scale,
+        popup_scale,
+        last: None,
     };
     if let Some(presented) = presented {
         state.presentation = Some((
@@ -513,14 +584,24 @@ fn run(
                     xdg_positioner::ConstraintAdjustment::FlipY
                         | xdg_positioner::ConstraintAdjustment::SlideX,
                 );
-                state.popup = Popup::new(
-                    state.window.xdg_surface(),
+                let surface = compositor.create_surface(&qh);
+                if let Some(scaled) = &state.fractional {
+                    state.popup_scale.store(0, Ordering::Relaxed);
+                    scaled
+                        .manager
+                        .get_fractional_scale(&surface, &qh, ScaleFor::Popup);
+                }
+                state.popup = Popup::from_surface(
+                    Some(state.window.xdg_surface()),
                     &positioner,
                     &qh,
-                    &compositor,
+                    surface,
                     &xdg,
                 )
                 .ok();
+                if let Some(popup) = &state.popup {
+                    popup.wl_surface().commit();
+                }
             }
             Some(Ask::Hold) => state.held = Some(None),
             Some(Ask::Draw) => {
@@ -566,8 +647,14 @@ impl State {
     }
 
     fn draw(&mut self, conn: &Connection, qh: &QueueHandle<Self>, width: u32, height: u32) {
+        self.last = Some((width, height));
         let m = self.shadow;
-        let (bw, bh) = (width as i32 + 2 * m, height as i32 + 2 * m);
+        let scale = match self.scale.load(Ordering::Relaxed) {
+            n @ 1..120 if self.fractional.is_some() => n as f64 / 120.0,
+            _ => 1.0,
+        };
+        let px = |v: u32| (v as f64 * scale).round() as i32;
+        let (bw, bh) = (px(width) + 2 * m, px(height) + 2 * m);
         let (buffer, canvas) = self
             .pool
             .create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888)
@@ -579,7 +666,16 @@ impl State {
         let surface = self.window.wl_surface();
         buffer.attach_to(surface).unwrap();
         surface.damage_buffer(0, 0, bw, bh);
-        if m > 0 {
+        if let Some(scaled) = &self.fractional {
+            match scaled.kind {
+                Fractional::Viewport if scale < 1.0 => scaled
+                    .viewport
+                    .set_destination(width as i32 + 2 * m, height as i32 + 2 * m),
+                Fractional::Viewport => scaled.viewport.set_destination(-1, -1),
+                Fractional::NoDestination => {}
+            }
+        }
+        if m > 0 || self.fractional.is_some() {
             self.window
                 .set_window_geometry(m as u32, m as u32, width, height);
         }
@@ -1124,6 +1220,68 @@ impl wayland_client::Dispatch<WpPresentationFeedback, Arc<AtomicU32>> for State 
         if let wp_presentation_feedback::Event::Presented { .. } = event {
             presented.fetch_add(1, Ordering::Relaxed);
         }
+    }
+}
+
+impl wayland_client::Dispatch<WpFractionalScaleV1, ScaleFor> for State {
+    fn event(
+        state: &mut Self,
+        _: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        heard: &ScaleFor,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        let wp_fractional_scale_v1::Event::PreferredScale { scale } = event else {
+            return;
+        };
+        match heard {
+            ScaleFor::Popup => state.popup_scale.store(scale, Ordering::Relaxed),
+            ScaleFor::Window => {
+                if state.scale.swap(scale, Ordering::Relaxed) != scale
+                    && state.held.is_none()
+                    && let Some((w, h)) = state.last
+                {
+                    state.draw(conn, qh, w, h);
+                }
+            }
+        }
+    }
+}
+
+impl wayland_client::Dispatch<WpFractionalScaleManagerV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &WpFractionalScaleManagerV1,
+        _: <WpFractionalScaleManagerV1 as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl wayland_client::Dispatch<WpViewporter, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &WpViewporter,
+        _: <WpViewporter as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl wayland_client::Dispatch<WpViewport, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &WpViewport,
+        _: <WpViewport as wayland_client::Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
     }
 }
 

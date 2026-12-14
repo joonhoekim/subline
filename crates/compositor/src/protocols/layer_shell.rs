@@ -9,7 +9,7 @@ use smithay::{
     output::Output,
     reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
     wayland::{
-        compositor::{get_parent, send_surface_state, with_states},
+        compositor::{send_surface_state, with_states},
         fractional_scale::with_fractional_scale,
         shell::{
             wlr_layer::{
@@ -83,10 +83,7 @@ impl Subline {
     /// configure, later ones lay its display's layers out again. False for other surfaces,
     /// popups of layer surfaces among them (they are mapped as any popup).
     pub fn layer_commit(&mut self, surface: &WlSurface) -> bool {
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = crate::protocols::compositor::root_surface(surface);
         let Some((output, _)) = self
             .layer_of(&root)
             .filter(|(_, l)| *l.wl_surface() == root)

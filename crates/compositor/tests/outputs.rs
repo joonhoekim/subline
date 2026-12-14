@@ -2,7 +2,11 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering};
 
-use common::{Compositor, wait_for};
+use common::{
+    Compositor,
+    client::{Ask, Fractional, Spec, TestWindow},
+    tile_of, wait_for,
+};
 use subline_ipc::{OutputChange, OutputInfo, Request};
 
 fn change(name: &str) -> OutputChange {
@@ -422,6 +426,116 @@ fn the_panel_goes_below_one_to_hold_more() {
                 ..change("headless")
             }])
             .is_err()
+    );
+}
+
+#[test]
+fn an_app_that_cannot_draw_below_one_is_told_one() {
+    let compositor = Compositor::new("1920x1080").config("version = 1\n").start();
+    compositor
+        .output_set(vec![OutputChange {
+            scale: Some(0.75),
+            ..change("headless")
+        }])
+        .unwrap();
+    let open = |app: &str, fractional| {
+        let w = TestWindow::open_spec(
+            &compositor.wayland,
+            app,
+            0xff20c040,
+            Spec {
+                fractional: Some(fractional),
+                ..Spec::default()
+            },
+        );
+        wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+        w
+    };
+
+    let small = open("test.small", Fractional::NoDestination);
+    wait_for("the window told 1", || {
+        (small.scale.load(Ordering::Relaxed) == 120).then_some(())
+    });
+    small.caught_up();
+    compositor.wait_still();
+    let state = compositor.state();
+    let tile = tile_of(&state, "test.small").and_then(|t| t.tile).unwrap();
+    let px = |v: i32| (v as f64 * 0.75).round() as i32;
+    let [_, _, w, h] = compositor
+        .screenshot()
+        .bounds([0x20, 0xc0, 0x40])
+        .unwrap()
+        .map(|v| v as i32);
+    assert!(
+        (w - px(tile[2])).abs() <= 2 && (h - px(tile[3])).abs() <= 2,
+        "it fills its tile: {w}x{h} of {}x{}",
+        px(tile[2]),
+        px(tile[3])
+    );
+
+    let sharp = open("test.sharp", Fractional::Viewport);
+    sharp.caught_up();
+    assert_eq!(
+        sharp.scale.load(Ordering::Relaxed),
+        90,
+        "an app that draws below 1 is told the display's scale"
+    );
+
+    compositor
+        .output_set(vec![OutputChange {
+            scale: Some(0.5),
+            ..change("headless")
+        }])
+        .unwrap();
+    wait_for("the other window told 0.5", || {
+        (sharp.scale.load(Ordering::Relaxed) == 60).then_some(())
+    });
+    small.caught_up();
+    assert_eq!(
+        small.scale.load(Ordering::Relaxed),
+        120,
+        "the window told 1 still is at another scale below 1"
+    );
+}
+
+#[test]
+fn a_popup_of_a_window_told_one_is_told_one() {
+    let compositor = Compositor::new("1920x1080").config("version = 1\n").start();
+    compositor
+        .output_set(vec![OutputChange {
+            scale: Some(0.75),
+            ..change("headless")
+        }])
+        .unwrap();
+    let small = TestWindow::open_spec(
+        &compositor.wayland,
+        "test.small",
+        0xff20c040,
+        Spec {
+            fractional: Some(Fractional::NoDestination),
+            ..Spec::default()
+        },
+    );
+    wait_for("the window told 1", || {
+        (small.scale.load(Ordering::Relaxed) == 120).then_some(())
+    });
+    small.caught_up();
+
+    small.ask(Ask::Popup {
+        at: (40, 40),
+        size: (200, 200),
+    });
+    wait_for("its popup told a scale", || {
+        match small.popup_scale.load(Ordering::Relaxed) {
+            0 => None,
+            n => Some(n),
+        }
+    });
+    small.caught_up();
+    assert_eq!(
+        small.popup_scale.load(Ordering::Relaxed),
+        120,
+        "the popup of a window told 1 is told 1"
     );
 }
 

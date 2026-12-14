@@ -651,12 +651,10 @@ impl Subline {
             self.drawers.slots[i].size = Some(size);
         }
         if let Some(output) = self.drawers.slots[i].output.clone() {
-            let scale = output.current_scale().fractional_scale();
-            window.with_surfaces(|_, states| {
-                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| {
-                    f.set_preferred_scale(scale)
-                })
-            });
+            crate::protocols::fractional_scale::tell_scale(
+                &window,
+                output.current_scale().fractional_scale(),
+            );
         }
     }
 

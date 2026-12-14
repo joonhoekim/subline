@@ -62,10 +62,7 @@ impl CompositorHandler for Subline {
         if self.layer_commit(surface) {
             return;
         }
-        let mut root = surface.clone();
-        while let Some(parent) = get_parent(&root) {
-            root = parent;
-        }
+        let root = root_surface(surface);
         if self.dnd_commit(&root) {
             return;
         }
@@ -94,6 +91,7 @@ impl CompositorHandler for Subline {
             && let Some(w) = found
         {
             w.on_commit();
+            crate::protocols::fractional_scale::mark_if_draws_small(&w);
             self.pip_commit(&w);
             if self.dialogs.contains(&w) && crate::state::dialog_resized(&w) {
                 self.relayout();
@@ -137,9 +135,19 @@ impl CompositorHandler for Subline {
         if let Some(PopupKind::Xdg(popup)) = self.protocols.popups.find_popup(surface)
             && !popup.is_initial_configure_sent()
         {
+            self.popup_scale(popup.wl_surface());
             popup.send_configure().expect("initial popup configure");
         }
     }
+}
+
+/// The surface at the top of `surface`'s subsurface tree.
+pub fn root_surface(surface: &WlSurface) -> WlSurface {
+    let mut root = surface.clone();
+    while let Some(parent) = get_parent(&root) {
+        root = parent;
+    }
+    root
 }
 
 impl BufferHandler for Subline {

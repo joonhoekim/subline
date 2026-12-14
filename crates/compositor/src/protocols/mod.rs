@@ -2,12 +2,12 @@
 //! Smithay calls on `Subline`, a file each.
 
 mod activation;
-mod compositor;
+pub mod compositor;
 mod cursor_shape;
 mod data_control;
 mod dmabuf;
 pub mod foreign_toplevel;
-mod fractional_scale;
+pub mod fractional_scale;
 pub mod gamma_control;
 mod idle_inhibit;
 mod idle_notify;

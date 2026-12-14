@@ -166,6 +166,9 @@ With two or more displays, the mode is chosen in the arrangement of the settings
   - The shell draws in logical pixels and gets smaller along with it, but finger targets are measured in mm, so the area to press stays the same.
   - The cursor does not shrink below its on-screen size at scale 1 ([Screen color and ease of viewing](color.en.md)).
   - X11 apps draw in physical pixels, so at the same font size they look larger than Wayland apps.
+  - Some apps cannot draw below 1. Electron (VS Code) and some Chromium builds draw their buffer in physical pixels but do not give its logical size through the viewport, so the window fills only the scale's share of its tile.
+    - When a window told a scale below 1 draws a surface that matches the size it declares times the scale, that window alone is told scale 1. It draws at its logical size and is shrunk, a little soft, but it fills its tile.
+    - The mark stays until the window closes. When the display's scale changes, that window is still told 1 or more, and the popups it opens later are told 1 too.
 - A mirror draws at the scale of the display it shows, and only remembers its own scale for when it stops being a mirror.
 - A scale changed on the display page of the settings app goes through the 15-second confirmation. The display detail of the control center changes it one step at a time above 1× without confirmation ([Control center](control-center.en.md)).
 

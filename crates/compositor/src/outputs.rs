@@ -235,11 +235,7 @@ impl Subline {
         );
         let main = self.grid_of_display(i);
         for window in self.grids.get(main).windows().chain(&self.dialogs) {
-            window.with_surfaces(|_, states| {
-                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| {
-                    f.set_preferred_scale(scale)
-                });
-            });
+            crate::protocols::fractional_scale::tell_scale(window, scale);
         }
         self.relayout();
     }
