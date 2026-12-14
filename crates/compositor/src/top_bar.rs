@@ -681,13 +681,12 @@ impl TopBar {
             return Some(TopBarClick::Clipboard);
         }
         if let TopZone::Right { .. } = zone {
-            let (pieces, ..) =
-                facts
-                    .status
-                    .place(paint, 0, 0, crate::status::room(cx.viewport.size.w));
+            let placed = facts
+                .status
+                .place(paint, 0, 0, crate::status::room(cx.viewport.size.w));
             let x = pos.x - layout.status.loc.x as f64;
             if let Some((spot, ..)) =
-                crate::status::spots(&pieces)
+                crate::status::spots(&placed.pieces)
                     .into_iter()
                     .find(|(_, from, to)| {
                         (*from as f64 - CLICK_PAD..=*to as f64 + CLICK_PAD).contains(&x)
@@ -734,27 +733,17 @@ impl TopBar {
         } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let (status, status_w, monitor_w) = facts.status.place(
+        let status = facts.status.place(
             paint,
             view.loc.y,
             TOP_BAR_H,
             crate::status::room(view.size.w),
         );
-        let layout = Self::layout(
-            cx,
-            facts,
-            crate::status::Width {
-                width: status_w,
-                monitor: monitor_w,
-                clipboard: crate::status::clipboard_at(&status),
-                ssh: crate::status::ssh_at(&status),
-            },
-            chip_w(paint),
-        );
+        let layout = Self::layout(cx, facts, status.width(), chip_w(paint));
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
         self.ssh = layout.ssh.map(|r| Rectangle::new(r.loc - view.loc, r.size));
-        self.spots = crate::status::spots(&status)
+        self.spots = crate::status::spots(&status.pieces)
             .into_iter()
             .map(|(spot, from, to)| (spot, layout.status.loc.x - view.loc.x + from, to - from))
             .collect();
@@ -941,7 +930,7 @@ impl TopBar {
         }
         let shape = paint.rounded(circle.size, HOME_D / 2, role(Role::TopBarHomeRing), scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
-        for (piece, rect) in status {
+        for (piece, rect) in status.pieces {
             let at = rect.loc + Point::from((layout.status.loc.x, 0));
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),

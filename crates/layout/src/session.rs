@@ -17,6 +17,9 @@ use crate::{
 pub trait Grids<W: PartialEq + Clone> {
     /// Numbers there are, with a grid or not.
     fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
     fn get(&self, grid: usize) -> &Layout<W>;
     fn get_mut(&mut self, grid: usize) -> &mut Layout<W>;
     fn home(&self, grid: usize) -> Option<&str>;

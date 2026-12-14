@@ -32,6 +32,14 @@ pub struct Pending {
     pub content: Option<(ContentHint, ContentPurpose)>,
 }
 
+/// The focused client's text inputs, and the enabled one's cursor and content.
+pub struct Report {
+    pub inputs: u32,
+    pub enabled: bool,
+    pub cursor: Option<Rectangle<i32, Logical>>,
+    pub content: Option<(ContentHint, ContentPurpose)>,
+}
+
 #[derive(Debug)]
 struct Instance {
     object: ZwpTextInputV3,
@@ -66,25 +74,20 @@ impl TextInputs {
     }
 
     /// For IPC: the focused client's text inputs, and the enabled one's cursor and content.
-    pub fn report(
-        &self,
-    ) -> Option<(
-        u32,
-        Option<(
-            Option<Rectangle<i32, Logical>>,
-            Option<(ContentHint, ContentPurpose)>,
-        )>,
-    )> {
+    pub fn report(&self) -> Option<Report> {
         let focus = self.focus.as_ref()?;
         let mine = || {
             self.instances
                 .iter()
                 .filter(|i| i.object.id().same_client_as(&focus.id()))
         };
-        Some((
-            mine().count() as u32,
-            mine().find(|i| i.enabled).map(|i| (i.cursor, i.content)),
-        ))
+        let enabled = mine().find(|i| i.enabled);
+        Some(Report {
+            inputs: mine().count() as u32,
+            enabled: enabled.is_some(),
+            cursor: enabled.and_then(|i| i.cursor),
+            content: enabled.and_then(|i| i.content),
+        })
     }
 
     pub fn set_focus(&mut self, surface: Option<WlSurface>) {
@@ -318,13 +321,12 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
 
 impl Subline {
     pub fn text_input_state(&self) -> Option<subline_ipc::TextInputState> {
-        let (inputs, enabled) = self.text_inputs.report()?;
+        let report = self.text_inputs.report()?;
         let focus = self.text_inputs.focus()?;
         let app_id = self
             .window_for_surface(focus)
             .and_then(|w| crate::state::window_app_id(&w));
-        let (cursor, content) = enabled.unwrap_or_default();
-        let (hints, purpose) = match content {
+        let (hints, purpose) = match report.content {
             Some((hint, purpose)) => (
                 hint.iter_names().map(|(n, _)| n.to_lowercase()).collect(),
                 Some(format!("{purpose:?}").to_lowercase()),
@@ -333,9 +335,11 @@ impl Subline {
         };
         Some(subline_ipc::TextInputState {
             app_id,
-            inputs,
-            enabled: enabled.is_some(),
-            cursor: cursor.map(|c| [c.loc.x, c.loc.y, c.size.w, c.size.h]),
+            inputs: report.inputs,
+            enabled: report.enabled,
+            cursor: report
+                .cursor
+                .map(|c| [c.loc.x, c.loc.y, c.size.w, c.size.h]),
             purpose,
             hints,
             lift: self.text_lift,

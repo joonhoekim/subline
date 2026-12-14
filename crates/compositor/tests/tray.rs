@@ -34,13 +34,19 @@ fn mid(r: [i32; 4]) -> (f64, f64) {
 
 type Calls = Arc<Mutex<Vec<String>>>;
 
+/// An icon as the tray item protocol sends it: width, height and ARGB pixels.
+type Pixmap = (i32, i32, Vec<u8>);
+
+/// A dbusmenu item: its id, properties and children.
+type MenuItem = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+
 #[derive(Clone)]
 struct Props {
     id: String,
     status: String,
     icon_name: String,
     theme_path: String,
-    pixmap: Vec<(i32, i32, Vec<u8>)>,
+    pixmap: Vec<Pixmap>,
     title: String,
     item_is_menu: bool,
     menu: bool,
@@ -124,12 +130,12 @@ impl FakeItem {
     }
 
     #[zbus(property)]
-    fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
+    fn icon_pixmap(&self) -> Vec<Pixmap> {
         self.props.lock().unwrap().pixmap.clone()
     }
 
     #[zbus(property)]
-    fn tool_tip(&self) -> (String, Vec<(i32, i32, Vec<u8>)>, String, String) {
+    fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
         (String::new(), Vec::new(), "Tip".into(), String::new())
     }
 
@@ -220,12 +226,7 @@ struct FakeMenu {
 
 #[zbus::interface(name = "com.canonical.dbusmenu")]
 impl FakeMenu {
-    fn get_layout(
-        &self,
-        parent: i32,
-        depth: i32,
-        _props: Vec<String>,
-    ) -> (u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>)) {
+    fn get_layout(&self, parent: i32, depth: i32, _props: Vec<String>) -> (u32, MenuItem) {
         self.calls
             .lock()
             .unwrap()
@@ -399,7 +400,7 @@ fn cell(c: &Compositor, id: &str) -> (f64, f64) {
     }))
 }
 
-fn pixmap(side: i32) -> Vec<(i32, i32, Vec<u8>)> {
+fn pixmap(side: i32) -> Vec<Pixmap> {
     vec![(
         side,
         side,

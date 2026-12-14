@@ -15,11 +15,10 @@ use crate::status::Glyph;
 #[derive(Default)]
 pub struct Paint {
     text: Text,
-    labels: HashMap<(String, u32, [u8; 4], u64, Block, [u8; 4]), (Label, u64)>,
-    shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
-    /// By shape and line width, and which corner alone (`Corner`) or none for the whole ring.
-    rings: HashMap<((i32, i32, i32, [u8; 4], u64), i32, Option<Corner>), (Label, u64)>,
-    sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
+    labels: HashMap<LabelKey, (Label, u64)>,
+    shapes: HashMap<ShapeKey, (Label, u64)>,
+    rings: HashMap<RingKey, (Label, u64)>,
+    sizes: HashMap<MeasureKey, (Size<i32, Logical>, u64)>,
     /// By glyph, scale and the look's generation: glyphs are drawn in its colours.
     glyphs: HashMap<(Glyph, u64, u64), (Label, u64)>,
     figures: HashMap<(u64, u64), (Label, u64)>,
@@ -47,10 +46,47 @@ pub struct Paint {
 /// texts measured.
 pub const RASTER_KINDS: [&str; 5] = ["labels", "shapes", "glyphs", "figures", "measures"];
 
+/// A label's text and look; sizes and scales in hundredths.
+#[derive(PartialEq, Eq, Hash)]
+struct LabelKey {
+    text: String,
+    size: u32,
+    color: [u8; 4],
+    scale: u64,
+    block: Block,
+    halo: [u8; 4],
+}
+
+/// A rounded rectangle; the scale in hundredths.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct ShapeKey {
+    w: i32,
+    h: i32,
+    radius: i32,
+    color: [u8; 4],
+    scale: u64,
+}
+
+/// A ring by shape and line width, and which corner alone, or none for the whole ring.
+#[derive(PartialEq, Eq, Hash)]
+struct RingKey {
+    shape: ShapeKey,
+    width: i32,
+    corner: Option<Corner>,
+}
+
+/// A text measured; the size in hundredths.
+#[derive(PartialEq, Eq, Hash)]
+struct MeasureKey {
+    text: String,
+    size: u32,
+    block: Block,
+}
+
 /// A big picture kept unused a while, by its cache's key.
 #[derive(PartialEq)]
 enum Spare {
-    Shape((i32, i32, i32, [u8; 4], u64)),
+    Shape(ShapeKey),
     Figure((u64, u64)),
 }
 
@@ -155,14 +191,14 @@ impl Paint {
         block: Block,
         halo: [u8; 4],
     ) -> &Label {
-        let key = (
-            text.to_owned(),
-            (size * 100.0) as u32,
+        let key = LabelKey {
+            text: text.to_owned(),
+            size: (size * 100.0) as u32,
             color,
-            (scale * 100.0) as u64,
+            scale: (scale * 100.0) as u64,
             block,
             halo,
-        );
+        };
         let frame = self.stamp();
         let sized = self.sized(size);
         let Self {
@@ -186,7 +222,13 @@ impl Paint {
         color: [u8; 4],
         scale: f64,
     ) -> &Label {
-        let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
+        let key = ShapeKey {
+            w: size.w,
+            h: size.h,
+            radius,
+            color,
+            scale: (scale * 100.0) as u64,
+        };
         let frame = self.stamp();
         let Self {
             shapes,
@@ -215,10 +257,20 @@ impl Paint {
         color: [u8; 4],
         scale: f64,
     ) -> &Label {
-        let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
+        let key = RingKey {
+            shape: ShapeKey {
+                w: size.w,
+                h: size.h,
+                radius,
+                color,
+                scale: (scale * 100.0) as u64,
+            },
+            width,
+            corner: None,
+        };
         let frame = self.stamp();
         let Self { rings, rasters, .. } = self;
-        let entry = rings.entry((key, width, None)).or_insert_with(|| {
+        let entry = rings.entry(key).or_insert_with(|| {
             rasters[1] += 1;
             (ring(size, radius, width, color, scale), frame)
         });
@@ -236,10 +288,20 @@ impl Paint {
         color: [u8; 4],
         scale: f64,
     ) -> &Label {
-        let key = (radius, radius, radius, color, (scale * 100.0) as u64);
+        let key = RingKey {
+            shape: ShapeKey {
+                w: radius,
+                h: radius,
+                radius,
+                color,
+                scale: (scale * 100.0) as u64,
+            },
+            width,
+            corner: Some(corner),
+        };
         let frame = self.stamp();
         let Self { rings, rasters, .. } = self;
-        let entry = rings.entry((key, width, Some(corner))).or_insert_with(|| {
+        let entry = rings.entry(key).or_insert_with(|| {
             rasters[1] += 1;
             (ring_corner(corner, radius, width, color, scale), frame)
         });
@@ -320,7 +382,11 @@ impl Paint {
             ..
         } = self;
         let entry = sizes
-            .entry((text.to_owned(), (size * 100.0) as u32, block))
+            .entry(MeasureKey {
+                text: text.to_owned(),
+                size: (size * 100.0) as u32,
+                block,
+            })
             .or_insert_with(|| {
                 rasters[4] += 1;
                 (raster.measure(text, sized, block), frame)
@@ -393,8 +459,7 @@ impl Paint {
             .sizes
             .keys()
             .map(|k| {
-                (k.0.len()
-                    + std::mem::size_of::<((String, u32, Block), (Size<i32, Logical>, u64))>())
+                (k.text.len() + std::mem::size_of::<(MeasureKey, (Size<i32, Logical>, u64))>())
                     as u64
             })
             .sum();

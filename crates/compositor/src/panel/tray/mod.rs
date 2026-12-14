@@ -73,15 +73,15 @@ pub(super) fn grid_h(count: usize, width: i32) -> i32 {
     2 * SPACE_M + (count.max(1) as i32 + n - 1) / n * CELL_H
 }
 
+/// A menu entry's row, and the entry's index among the node's children.
+pub(super) type MenuRow = (Rectangle<i32, Logical>, usize);
+
 /// A menu's head (back, and its name), then a row for each entry, from `loc`.
 pub(super) fn rows(
     loc: Point<i32, Logical>,
     width: i32,
     node: Option<&Node>,
-) -> (
-    Rectangle<i32, Logical>,
-    Vec<(Rectangle<i32, Logical>, usize)>,
-) {
+) -> (Rectangle<i32, Logical>, Vec<MenuRow>) {
     let head = Rectangle::new(loc, (width, HEAD_H).into());
     let mut y = loc.y + HEAD_H;
     let mut out = Vec::new();

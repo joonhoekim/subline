@@ -213,13 +213,11 @@ impl Stream {
                 libc::dlclose(lib);
                 return None;
             }
-            let (new, latency): (New, Latency) =
-                (std::mem::transmute(new), std::mem::transmute(latency));
-            let (write, free, strerror): (Write, Free, Strerror) = (
-                std::mem::transmute(write),
-                std::mem::transmute(free),
-                std::mem::transmute(strerror),
-            );
+            let new = std::mem::transmute::<*mut c_void, New>(new);
+            let latency = std::mem::transmute::<*mut c_void, Latency>(latency);
+            let write = std::mem::transmute::<*mut c_void, Write>(write);
+            let free = std::mem::transmute::<*mut c_void, Free>(free);
+            let strerror = std::mem::transmute::<*mut c_void, Strerror>(strerror);
             let spec = SampleSpec {
                 format: PA_SAMPLE_FLOAT32LE,
                 rate: RATE,

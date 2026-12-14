@@ -505,7 +505,7 @@ impl Recognizer {
                 }),
                 TouchEvent::Frame,
             ) => {
-                let (inward, along) = self.from_edge(zone.edge, start, at);
+                let (inward, along) = self.travel_from_edge(zone.edge, start, at);
                 let moved = inward.hypot(along) > self.config.move_threshold_mm;
                 if moved && inward > along.abs() {
                     let drag = self.edge_drag(zone, down_us, start, t_us, at, out);
@@ -571,7 +571,7 @@ impl Recognizer {
                 TouchEvent::Frame,
             ) => {
                 let now = self.fingers.get(&slot).copied().unwrap_or(start);
-                let (inward, along) = self.from_edge(zone.edge, start, now);
+                let (inward, along) = self.travel_from_edge(zone.edge, start, now);
                 if inward.hypot(along) <= self.config.move_threshold_mm {
                     State::SideCandidate {
                         zone,
@@ -739,7 +739,7 @@ impl Recognizer {
     }
 
     /// How far a finger went in from `edge` and along it, in mm.
-    fn from_edge(&self, edge: Edge, start: (f64, f64), now: (f64, f64)) -> (f64, f64) {
+    fn travel_from_edge(&self, edge: Edge, start: (f64, f64), now: (f64, f64)) -> (f64, f64) {
         let (dx, dy) = self.mm(now.0 - start.0, now.1 - start.1);
         match edge {
             Edge::Top => (dy, dx),

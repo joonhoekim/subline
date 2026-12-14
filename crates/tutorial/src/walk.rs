@@ -9,7 +9,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stage {
     /// At it; the facts and the time when it began.
-    Step(Facts, Instant),
+    Step(Box<Facts>, Instant),
     /// Just done, shown so until then; whether it was done here and not found done.
     Passed(Instant, bool),
     /// Past the last step of the last chapter.
@@ -66,7 +66,7 @@ impl Walk {
 
     fn at(&mut self, (chapter, step): (usize, usize), facts: &Facts, now: Instant) {
         (self.chapter, self.step) = (chapter, step);
-        self.stage = Stage::Step(facts.clone(), now);
+        self.stage = Stage::Step(Box::new(facts.clone()), now);
         self.already = chapters()[chapter].steps[step].done(facts, facts);
         self.returned = false;
     }

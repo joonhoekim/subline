@@ -16,7 +16,7 @@ use subline_gesture::TouchEvent;
 use subline_i18n::tr;
 use subline_services::wifi::{Network, Passphrase, Security, hotspot_fits, password_fits};
 
-use super::view::{Canvas, line_h};
+use super::view::{Canvas, IconMark, Shape, line_h};
 use crate::theme::SPACE_L;
 use crate::{
     field::{Field, Purpose},
@@ -966,7 +966,12 @@ impl Subline {
                         *rect
                     };
                     if focused {
-                        canvas.rings.push((whole, 12, p.accent, 1.0));
+                        canvas.rings.push(Shape {
+                            rect: whole,
+                            radius: 12,
+                            color: p.accent,
+                            alpha: 1.0,
+                        });
                     }
                     canvas.shape(whole, 12, p.field_bg);
                 }
@@ -976,14 +981,14 @@ impl Subline {
                     } else {
                         "view-reveal-symbolic"
                     };
-                    canvas.marks.push((
-                        icon,
-                        Rectangle::new(
+                    canvas.marks.push(IconMark {
+                        name: icon,
+                        rect: Rectangle::new(
                             (rect.loc.x + (rect.size.w - MARK) / 2, mid - MARK / 2).into(),
                             (MARK, MARK).into(),
                         ),
-                        1.0,
-                    ));
+                        alpha: 1.0,
+                    });
                 }
                 Part::Kind(kind) => {
                     let on = open.security == kind;
@@ -1007,16 +1012,16 @@ impl Subline {
         // It fades in rising to its place.
         let alpha = shown as f32;
         let rise = Point::<i32, Logical>::from((0, ((1.0 - shown) * RISE).round() as i32));
-        for at in canvas.texts.iter_mut().map(|t| (&mut t.2, &mut t.4)) {
-            *at.0 += rise;
-            *at.1 *= alpha;
+        for t in &mut canvas.texts {
+            t.at += rise;
+            t.alpha *= alpha;
         }
         for (rect, alpha_of) in canvas
             .shapes
             .iter_mut()
-            .map(|s| (&mut s.0, &mut s.3))
-            .chain(canvas.rings.iter_mut().map(|s| (&mut s.0, &mut s.3)))
-            .chain(canvas.marks.iter_mut().map(|m| (&mut m.1, &mut m.2)))
+            .chain(&mut canvas.rings)
+            .map(|s| (&mut s.rect, &mut s.alpha))
+            .chain(canvas.marks.iter_mut().map(|m| (&mut m.rect, &mut m.alpha)))
         {
             rect.loc += rise;
             *alpha_of *= alpha;

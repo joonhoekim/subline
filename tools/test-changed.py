@@ -155,9 +155,9 @@ def main():
     if mode == "clippy":
         crates = sorted({c for p in paths for c, f in folder.items() if p.startswith(f)})
         if choice.everything:
-            command = ["cargo", "clippy", "--workspace", "--all-targets"]
+            command = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
         elif crates:
-            command = ["cargo", "clippy", "--all-targets"] + [a for c in crates for a in ("-p", c)]
+            command = ["cargo", "clippy", "--all-targets"] + [a for c in crates for a in ("-p", c)] + ["--", "-D", "warnings"]
         else:
             print(f"no crate changed since {rev}")
             return 0

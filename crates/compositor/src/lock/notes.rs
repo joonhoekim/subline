@@ -16,12 +16,12 @@ const CARD: [u8; 4] = [35, 38, 45, 217];
 const CARDS: usize = 3;
 
 /// The media card and its three controls.
-fn media_rects(
-    view: Rectangle<i32, Logical>,
-) -> (
-    Rectangle<i32, Logical>,
-    [(Rectangle<i32, Logical>, MediaCommand); 3],
-) {
+struct MediaCard {
+    card: Rectangle<i32, Logical>,
+    controls: [(Rectangle<i32, Logical>, MediaCommand); 3],
+}
+
+fn media_rects(view: Rectangle<i32, Logical>) -> MediaCard {
     let u = unit(view);
     let x = view.loc.x + px(6.0 * u);
     let card = Rectangle::new(
@@ -37,14 +37,14 @@ fn media_rects(
             (size, size).into(),
         )
     };
-    (
+    MediaCard {
         card,
-        [
+        controls: [
             (at(0), MediaCommand::Previous),
             (at(1), MediaCommand::PlayPause),
             (at(2), MediaCommand::Next),
         ],
-    )
+    }
 }
 
 /// Where a tap on the locked screen works the player, if one is shown.
@@ -55,7 +55,7 @@ pub fn media_hits(
     if m.media.is_none() || m.panel.reveal > 0.0 {
         return Vec::new();
     }
-    media_rects(view).1.into()
+    media_rects(view).controls.into()
 }
 
 fn control(command: &MediaCommand, playing: bool, rect: Rectangle<i32, Logical>) -> Item {
@@ -213,7 +213,7 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         }
 
         if let Some(media) = &m.media {
-            let (card, controls) = media_rects(view);
+            let MediaCard { card, controls } = media_rects(view);
             let card = Rectangle::new((card.loc.x, card.loc.y + lift).into(), card.size);
             let art = Rectangle::new(
                 (

@@ -148,10 +148,10 @@ impl<W> Node<W> {
         }
     }
 
-    pub fn len(&self) -> usize {
+    pub fn leaf_count(&self) -> usize {
         match self {
             Self::Leaf(_) => 1,
-            Self::Split { first, second, .. } => first.len() + second.len(),
+            Self::Split { first, second, .. } => first.leaf_count() + second.leaf_count(),
         }
     }
 
@@ -436,7 +436,7 @@ impl<W> Node<W> {
                 Self::Leaf(_) if *at == 0 => return Some((*ratio, is_first)),
                 Self::Leaf(_) => *at -= 1,
                 split => {
-                    let n = split.len();
+                    let n = split.leaf_count();
                     if *at < n {
                         return split.share_at(at);
                     }
@@ -479,7 +479,7 @@ impl<W> Node<W> {
                 }
                 Self::Leaf(_) => *at -= 1,
                 split => {
-                    let n = split.len();
+                    let n = split.leaf_count();
                     if *at < n {
                         return split.set_share_at(at, share);
                     }
@@ -868,9 +868,9 @@ pub(crate) mod tests {
                         );
                         if let Some(rest) = &rest {
                             assert!(
-                                heir < rest.len(),
+                                heir < rest.leaf_count(),
                                 "seed {seed} step {step}: heir {heir} of {}",
-                                rest.len()
+                                rest.leaf_count()
                             );
                         }
                         rest

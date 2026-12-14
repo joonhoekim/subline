@@ -32,6 +32,9 @@ use crate::{
 
 const TILE: i32 = 52;
 
+/// A rectangle for IPC: x, y, width and height from the display's corner.
+type IpcRect = [i32; 4];
+
 /// From the screen's bottom to the dock's: its margin, or the bottom edge's band where that is
 /// taller, so that what shows as the dock is the dock's to touch.
 fn lift(band: i32) -> i32 {
@@ -619,7 +622,7 @@ impl Subline {
 
     /// For IPC: where the dock at hand shows each drawer it lists, from 0, and the place to drop
     /// a lifted tile, from the display's corner.
-    pub fn dock_drawers_state(&mut self) -> (Vec<(usize, [i32; 4])>, Option<[i32; 4]>) {
+    pub fn dock_drawers_state(&mut self) -> (Vec<(usize, IpcRect)>, Option<IpcRect>) {
         let Some(here) = self.here_at_hand() else {
             return Default::default();
         };

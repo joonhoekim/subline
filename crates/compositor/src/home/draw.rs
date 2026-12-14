@@ -358,9 +358,9 @@ impl Home {
         let [at_icons, at_above, at_grid, at_search] = at;
         let mut elements = Vec::new();
 
-        let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let mut initials: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
+        let mut texts: Vec<Words> = Vec::new();
+        let mut grid_texts: Vec<Words> = Vec::new();
+        let mut initials: Vec<Words> = Vec::new();
         let halo = role(Role::HomeLabelShadow)
             .map(|c| (c as f64 * cx.settings.number("home.label_shadow")).round() as u8);
         let center_x = view.loc.x + view.size.w / 2 + at_above.x;
@@ -383,14 +383,14 @@ impl Home {
                     alpha,
                 ));
             } else {
-                texts.push((
+                texts.push(Words::new(
                     crate::time::clock(),
                     FONT_CLOCK,
                     pal().white,
                     (center_x, widget_top).into(),
                 ));
             }
-            texts.push((
+            texts.push(Words::new(
                 crate::time::date(),
                 FONT_DATE,
                 pal().dim,
@@ -432,7 +432,12 @@ impl Home {
                         .shell(renderer, mark.loc, scale, alpha),
                 );
             }
-            texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
+            texts.push(Words::new(
+                text,
+                FONT_BODY,
+                color,
+                Point::from((center_x, top)),
+            ));
             if crate::parts::outlined() {
                 let e = crate::parts::edge();
                 let line = Rectangle::new(
@@ -492,7 +497,7 @@ impl Home {
             }
         }
         if sheet.picks.is_empty() && !query.is_empty() {
-            texts.push((
+            texts.push(Words::new(
                 tr!("home-no-apps"),
                 FONT_LABEL + 2.0,
                 pal().dim,
@@ -521,7 +526,7 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                initials.push((
+                initials.push(Words::new(
                     crate::draw::initial_of(name),
                     TILE_FONT,
                     crate::theme::WHITE,
@@ -534,11 +539,16 @@ impl Home {
                 .entry(slot.app)
                 .or_insert_with(|| paint.fit(name, FONT_LABEL, SLOT.0 - 8))
                 .clone();
-            grid_texts.push((label, FONT_LABEL, pal().white, slot.label + at_grid));
+            grid_texts.push(Words::new(
+                label,
+                FONT_LABEL,
+                pal().white,
+                slot.label + at_grid,
+            ));
         }
 
         // Rows and titles, by their left or right end and their middle.
-        let mut aligned: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = Vec::new();
+        let mut aligned: Vec<(Words, End)> = Vec::new();
         let row_px = (ROW_ICON as f64 * scale).round() as u32;
         for line in &sheet.lines {
             if cull && !line.rect.overlaps(area) {
@@ -565,7 +575,7 @@ impl Home {
                     alpha,
                 ));
             } else if let crate::icons::Lookup::Missing = lookup {
-                initials.push((
+                initials.push(Words::new(
                     crate::draw::initial_of(&found.title),
                     FONT_BODY,
                     crate::theme::WHITE,
@@ -583,28 +593,34 @@ impl Home {
                 rect.loc.x + rect.size.w - SPACE_M - note_w - SPACE_L - title_x,
             );
             aligned.push((
-                title,
-                FONT_BODY,
-                pal().white,
-                Point::from((title_x, middle)),
-                false,
+                Words::new(
+                    title,
+                    FONT_BODY,
+                    pal().white,
+                    Point::from((title_x, middle)),
+                ),
+                End::Left,
             ));
             aligned.push((
-                note,
-                FONT_LABEL,
-                pal().dim,
-                Point::from((rect.loc.x + rect.size.w - SPACE_M, middle)),
-                true,
+                Words::new(
+                    note,
+                    FONT_LABEL,
+                    pal().dim,
+                    Point::from((rect.loc.x + rect.size.w - SPACE_M, middle)),
+                ),
+                End::Right,
             ));
         }
         for (head, loc) in &sheet.heads {
             let loc = *loc + at_grid;
             aligned.push((
-                head.clone(),
-                FONT_LABEL,
-                pal().dim,
-                Point::from((loc.x, loc.y + HEAD_H / 2 - 4)),
-                false,
+                Words::new(
+                    head.clone(),
+                    FONT_LABEL,
+                    pal().dim,
+                    Point::from((loc.x, loc.y + HEAD_H / 2 - 4)),
+                ),
+                End::Left,
             ));
         }
         let mut rule = Vec::new();
@@ -621,11 +637,8 @@ impl Home {
             let w = paint.width(&name, FONT_BODY);
             let x = b.name_x + at_grid.x;
             aligned.push((
-                name,
-                FONT_BODY,
-                pal().white,
-                Point::from((x, rect.loc.y)),
-                false,
+                Words::new(name, FONT_BODY, pal().white, Point::from((x, rect.loc.y))),
+                End::Left,
             ));
             rule.extend(group_box(
                 paint,
@@ -654,13 +667,17 @@ impl Home {
             })
             .map(ShellElement::Memory)
             .collect();
-        let mut set = |texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)>,
-                       halo: [u8; 4]|
-         -> Vec<ShellElement<R>> {
+        let mut set = |texts: Vec<Words>, halo: [u8; 4]| -> Vec<ShellElement<R>> {
             let mut out = Vec::new();
-            for (text, font, color, top_center) in texts {
+            for Words {
+                text,
+                font,
+                color,
+                at,
+            } in texts
+            {
                 let label = paint.haloed(&text, font, color, scale, crate::text::LINE, halo);
-                let loc = top_center - Point::from((label.size.w / 2, 0));
+                let loc = at - Point::from((label.size.w / 2, 0));
                 out.extend(label.shell(renderer, loc, scale, alpha));
             }
             out
@@ -669,9 +686,21 @@ impl Home {
         above.extend(numerals);
         let mut grid = set(initials, [0; 4]);
         grid.extend(set(grid_texts, halo));
-        for (text, font, color, at, right) in aligned {
+        for (
+            Words {
+                text,
+                font,
+                color,
+                at,
+            },
+            end,
+        ) in aligned
+        {
             let label = paint.haloed(&text, font, color, scale, crate::text::LINE, halo);
-            let x = if right { at.x - label.size.w } else { at.x };
+            let x = match end {
+                End::Left => at.x,
+                End::Right => at.x - label.size.w,
+            };
             grid.extend(label.shell(
                 renderer,
                 Point::from((x, at.y - label.size.h / 2)),
@@ -683,6 +712,32 @@ impl Home {
         grid.extend(rule);
         [elements, above, grid, search]
     }
+}
+
+/// A line of home's text in its font and colour, set by `at`: its top centre, or for a row or a
+/// title the middle of its left or right end.
+struct Words {
+    text: String,
+    font: f32,
+    color: [u8; 4],
+    at: Point<i32, Logical>,
+}
+
+impl Words {
+    fn new(text: String, font: f32, color: [u8; 4], at: Point<i32, Logical>) -> Self {
+        Self {
+            text,
+            font,
+            color,
+            at,
+        }
+    }
+}
+
+/// Which end of a row's text its point is.
+enum End {
+    Left,
+    Right,
 }
 
 /// A box's rounded outline, its top line left out between `gap`'s two x.

@@ -537,7 +537,7 @@ impl Page {
         });
     }
 
-    async fn connect(self: &Rc<Self>, device: &Device) -> Result<(), (String, zbus::Error)> {
+    async fn connect(self: &Rc<Self>, device: &Device) -> Result<(), (String, Box<zbus::Error>)> {
         let (conn, path) = (self.sys.blocking(), device.path.clone());
         if device.paired {
             let connected = device.connected;
@@ -556,7 +556,7 @@ impl Page {
                     } else {
                         tr!("bluetooth-connect-failed")
                     },
-                    e,
+                    Box::new(e),
                 )
             });
         }
@@ -585,8 +585,10 @@ impl Page {
                 );
                 Ok(())
             }
-            Err(PairError::Pair(err)) => Err((tr!("bluetooth-pair-failed"), err)),
-            Err(PairError::Connect(err)) => Err((tr!("bluetooth-paired-not-connected"), err)),
+            Err(PairError::Pair(err)) => Err((tr!("bluetooth-pair-failed"), Box::new(err))),
+            Err(PairError::Connect(err)) => {
+                Err((tr!("bluetooth-paired-not-connected"), Box::new(err)))
+            }
         }
     }
 

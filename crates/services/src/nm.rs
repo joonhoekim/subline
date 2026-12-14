@@ -28,6 +28,9 @@ const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 /// NM_DEVICE_TYPE_WIFI.
 const DEVICE_WIFI: u32 = 2;
 
+/// A connection's settings by group, then by key, as `GetSettings` and `GetSecrets` give them.
+type ConnectionSettings = HashMap<String, HashMap<String, OwnedValue>>;
+
 /// The Wi-Fi devices and their states.
 pub fn wifi_devices(conn: &Connection) -> Vec<(u32, OwnedObjectPath)> {
     let paths: Vec<OwnedObjectPath> = proxy(conn, NM, NM_PATH, NM)
@@ -136,9 +139,7 @@ pub fn read(conn: &Connection) -> zbus::Result<Wifi> {
         let Ok(p) = proxy(conn, NM, path.clone(), CONNECTION) else {
             continue;
         };
-        let Ok(settings) =
-            p.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &())
-        else {
+        let Ok(settings) = p.call::<_, _, ConnectionSettings>("GetSettings", &()) else {
             continue;
         };
         if let Some(ssid) = settings
@@ -225,21 +226,14 @@ pub fn ap_device(conn: &Connection) -> Option<OwnedObjectPath> {
 }
 
 /// A saved connection's settings.
-fn settings(
-    conn: &Connection,
-    path: &OwnedObjectPath,
-) -> Option<HashMap<String, HashMap<String, OwnedValue>>> {
+fn settings(conn: &Connection, path: &OwnedObjectPath) -> Option<ConnectionSettings> {
     proxy(conn, NM, path.clone(), CONNECTION)
         .ok()?
         .call("GetSettings", &())
         .ok()
 }
 
-fn text(
-    settings: &HashMap<String, HashMap<String, OwnedValue>>,
-    group: &str,
-    key: &str,
-) -> Option<String> {
+fn text(settings: &ConnectionSettings, group: &str, key: &str) -> Option<String> {
     String::try_from(settings.get(group)?.get(key)?.try_clone().ok()?).ok()
 }
 
@@ -280,10 +274,7 @@ pub struct HotspotSaved {
 fn hotspot_connection(
     conn: &Connection,
     others: &mut std::collections::HashSet<String>,
-) -> Option<(
-    OwnedObjectPath,
-    HashMap<String, HashMap<String, OwnedValue>>,
-)> {
+) -> Option<(OwnedObjectPath, ConnectionSettings)> {
     let saved: Vec<OwnedObjectPath> = proxy(conn, NM, SETTINGS_PATH, SETTINGS)
         .and_then(|p| p.call("ListConnections", &()))
         .unwrap_or_default();
@@ -315,10 +306,9 @@ pub fn hotspot_saved(
         .ok()
         .and_then(|v| Vec::<u8>::try_from(v).ok())?;
     const SECURITY: &str = "802-11-wireless-security";
-    let secrets: Option<HashMap<String, HashMap<String, OwnedValue>>> =
-        proxy(conn, NM, path, CONNECTION)
-            .ok()
-            .and_then(|p| p.call("GetSecrets", &(SECURITY,)).ok());
+    let secrets: Option<ConnectionSettings> = proxy(conn, NM, path, CONNECTION)
+        .ok()
+        .and_then(|p| p.call("GetSecrets", &(SECURITY,)).ok());
     Some(HotspotSaved {
         ssid: String::from_utf8_lossy(&ssid).into_owned(),
         password: secrets

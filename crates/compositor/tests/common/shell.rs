@@ -115,7 +115,11 @@ impl TestLayer {
             layer.set_keyboard_interactivity(spec.keyboard);
             layer.commit();
             let mut client = Client::new(&globals, &qh, shm, spec.color, input2);
-            client.layer = Some((layer, size2, frames2));
+            client.layer = Some(Shown {
+                surface: layer,
+                size: size2,
+                frames: frames2,
+            });
             if spec.popup {
                 let wm_base: xdg_wm_base::XdgWmBase = globals
                     .bind(&qh, 1..=5, smithay_client_toolkit::globals::GlobalData)
@@ -268,9 +272,16 @@ struct Client {
     wl_touch: Option<wl_touch::WlTouch>,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     wl_pointer: Option<wl_pointer::WlPointer>,
-    layer: Option<(LayerSurface, Arc<Mutex<(u32, u32)>>, Arc<AtomicU32>)>,
+    layer: Option<Shown>,
     menu: Option<Menu>,
     lock: Option<LockState>,
+}
+
+/// The layer surface, and where its thread tells the test its size and frames.
+struct Shown {
+    surface: LayerSurface,
+    size: Arc<Mutex<(u32, u32)>>,
+    frames: Arc<AtomicU32>,
 }
 
 struct Menu {
@@ -384,8 +395,8 @@ impl LayerShellHandler for Client {
         );
         self.fill(&surface, w, h);
         layer.commit();
-        if let Some((_, size, _)) = &self.layer {
-            let size = size.clone();
+        if let Some(shown) = &self.layer {
+            let size = shown.size.clone();
             Synced::then(conn, qh, move || *size.lock().unwrap() = (w, h));
         }
         if let Some(menu) = &mut self.menu
@@ -503,8 +514,8 @@ impl CompositorHandler for Client {
     ) {
     }
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {
-        if let Some((_, _, frames)) = &self.layer {
-            frames.fetch_add(1, Ordering::Relaxed);
+        if let Some(shown) = &self.layer {
+            shown.frames.fetch_add(1, Ordering::Relaxed);
         }
     }
     fn surface_enter(

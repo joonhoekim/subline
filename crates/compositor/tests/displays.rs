@@ -5,8 +5,11 @@ use std::sync::atomic::Ordering;
 use common::{Compositor, client::TestWindow, wait_for};
 use subline_ipc::{Action, CellAt, PerfCommand, Request, Response, Socket, View};
 
+/// A window's id and its tile.
+type Tiled = (u64, Option<[i32; 4]>);
+
 /// Each cell's windows and tiles, and the active cell, of the focused display's grid.
-fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, CellAt) {
+fn cells(compositor: &Compositor) -> (Vec<Vec<Tiled>>, CellAt) {
     let state = compositor.state();
     (
         state

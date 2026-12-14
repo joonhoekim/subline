@@ -17,7 +17,7 @@ pub(super) const PATH: &str = "/org/freedesktop/Notifications";
 pub(super) const IFACE: &str = "org.freedesktop.Notifications";
 
 pub enum Message {
-    Notify(Note),
+    Notify(Box<Note>),
     Close(u32),
     /// The name taken (or not), from the thread that asked the bus for it.
     Served(zbus::Result<zbus::blocking::Connection>),
@@ -127,7 +127,11 @@ impl Server {
             x: Slide::default(),
             y: Slide::default(),
         };
-        let _ = self.tx.lock().unwrap().send(Message::Notify(note));
+        let _ = self
+            .tx
+            .lock()
+            .unwrap()
+            .send(Message::Notify(Box::new(note)));
         id
     }
 
@@ -232,7 +236,7 @@ impl Subline {
                 );
                 let critical = note.critical;
                 let was = self.notes_places(now);
-                let (listed, banner) = match self.notes.add(note) {
+                let (listed, banner) = match self.notes.add(*note) {
                     Added::Listed(gone) => {
                         for gone in gone {
                             self.notes_closed(gone.id, 1);

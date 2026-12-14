@@ -54,12 +54,15 @@ struct Bench {
     pen: std::sync::Mutex<Vec<f64>>,
 }
 
+/// A window, or the bus address a scenario talks to, kept open through the run.
+type Held = Box<dyn std::any::Any>;
+
 struct Scenario {
     name: &'static str,
     /// Starts the compositor and what stays open through the run.
-    setup: fn(&Setup) -> (Bench, Vec<Box<dyn std::any::Any>>),
+    setup: fn(&Setup) -> (Bench, Vec<Held>),
     /// What is measured; run once to warm up first.
-    body: fn(&Bench, &[Box<dyn std::any::Any>]),
+    body: fn(&Bench, &[Held]),
 }
 
 /// The world every scenario starts in: the same apps, no icons, no session to restore.
@@ -194,9 +197,9 @@ fn at(x: f64, y: f64) -> (f64, f64) {
     (x / W, y / H)
 }
 
-fn windows_named(c: &Compositor, i: usize) -> Vec<Box<dyn std::any::Any>> {
+fn windows_named(c: &Compositor, i: usize) -> Vec<Held> {
     let app = format!("bench.cell{i}");
-    let window: Box<dyn std::any::Any> = Box::new(TestWindow::open(
+    let window: Held = Box::new(TestWindow::open(
         &c.wayland,
         &app,
         0xff3060c0u32 + 0x101010 * i as u32,
@@ -205,7 +208,7 @@ fn windows_named(c: &Compositor, i: usize) -> Vec<Box<dyn std::any::Any>> {
     vec![window]
 }
 
-fn windows(c: &Compositor, n: usize) -> Vec<Box<dyn std::any::Any>> {
+fn windows(c: &Compositor, n: usize) -> Vec<Held> {
     let colors = [
         0xff3060c0u32,
         0xffc06030,
@@ -214,7 +217,7 @@ fn windows(c: &Compositor, n: usize) -> Vec<Box<dyn std::any::Any>> {
         0xff808020,
         0xff2090a0,
     ];
-    let mut open: Vec<Box<dyn std::any::Any>> = Vec::new();
+    let mut open: Vec<Held> = Vec::new();
     for i in 0..n {
         let app = format!("bench.{i}");
         open.push(Box::new(TestWindow::open(
@@ -230,7 +233,7 @@ fn windows(c: &Compositor, n: usize) -> Vec<Box<dyn std::any::Any>> {
 
 /// The panel at 120 Hz with a window that inks: `framed` at its frame callbacks, as a toolkit
 /// does, else as each sample comes.
-fn pen_setup(s: &Setup, framed: bool) -> (Bench, Vec<Box<dyn std::any::Any>>) {
+fn pen_setup(s: &Setup, framed: bool) -> (Bench, Vec<Held>) {
     let b = s.start(PANEL, None, &[], None);
     b.c.send(Request::OutputSet(vec![subline_ipc::OutputChange {
         name: "headless".into(),
@@ -249,7 +252,7 @@ fn pen_setup(s: &Setup, framed: bool) -> (Bench, Vec<Box<dyn std::any::Any>>) {
 }
 
 /// A pen at the device's 133 samples a second, three seconds of ink.
-fn pen_body(b: &Bench, open: &[Box<dyn std::any::Any>]) {
+fn pen_body(b: &Bench, open: &[Held]) {
     let window = open[0].downcast_ref::<PenWindow>().unwrap();
     let took = common::pen::circle(
         &|kind, at, pressure| b.c.pen(kind, at, pressure),
@@ -519,7 +522,7 @@ fn scenarios() -> Vec<Scenario> {
                     notify(&address, "ready").then_some(())
                 });
                 let w = windows(&b.c, 2);
-                let mut open: Vec<Box<dyn std::any::Any>> = w;
+                let mut open: Vec<Held> = w;
                 open.push(Box::new(address));
                 (b, open)
             },
@@ -585,7 +588,7 @@ fn scenarios() -> Vec<Scenario> {
                 let mut w = windows(&b.c, 3);
                 b.c.pointer_by(4000.0, 700.0);
                 let video = DmabufWindow::open(&b.c.wayland, "bench.video", 0xff102030, true);
-                let video: Box<dyn std::any::Any> = match video {
+                let video: Held = match video {
                     Some(v) => Box::new(v),
                     None => Box::new(TestWindow::open_framed(
                         &b.c.wayland,
@@ -689,7 +692,7 @@ fn scenarios() -> Vec<Scenario> {
             setup: |s| {
                 let b = s.start(PANEL, None, &[], None);
                 let mut w = windows(&b.c, 1);
-                let video: Box<dyn std::any::Any> =
+                let video: Held =
                     match DmabufWindow::open(&b.c.wayland, "bench.video", 0xff102030, true) {
                         Some(v) => Box::new(v),
                         None => Box::new(TestWindow::open_framed(

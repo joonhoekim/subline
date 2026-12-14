@@ -138,7 +138,7 @@ pub struct Choice {
     pub placeholder: String,
     pub rows: Vec<adw::ActionRow>,
     /// The rows a query shows, in no particular order.
-    pub filter: Box<dyn Fn(&str) -> Vec<usize>>,
+    pub filter: crate::widgets::ListFilter,
     /// The row to scroll to, else the first.
     pub current: Option<usize>,
     /// Each row's part of the list, named over its first row; empty for a list in one part.

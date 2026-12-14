@@ -9,10 +9,11 @@ use subline_config::{KeyboardShow, NightSchedule};
 use subline_i18n::tr;
 use subline_services::wifi::Security;
 
-use super::CcFacts;
 use super::model::Hit;
 use super::tiles::Tile;
-use super::view::{Body, Canvas, line_h, switch, two_lines_at, two_lines_h};
+use super::view::{
+    Body, Canvas, DrawFrom, IconMark, Text, line_h, switch, two_lines_at, two_lines_h,
+};
 use crate::look::{Role, role};
 use crate::theme::{ROW_TALL, SPACE_L, SPACE_S, SPACE_XS};
 use crate::{
@@ -676,28 +677,35 @@ fn hotspot_peeked(row: Row, providers: &Providers) -> Row {
     }
 }
 
+/// One of `appearance.motion`'s choices, with its name and what it does.
+struct MotionChoice {
+    value: &'static str,
+    name: fn() -> String,
+    about: fn() -> String,
+}
+
 fn motion_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     let now = settings.value("appearance.motion");
-    let choices: [(&'static str, fn() -> String, fn() -> String); 3] = [
-        (
-            "full",
-            || tr!("control-motion-full"),
-            || tr!("control-motion-full-about"),
-        ),
-        (
-            "reduced",
-            || tr!("control-motion-reduced"),
-            || tr!("control-motion-reduced-about"),
-        ),
-        (
-            "off",
-            || tr!("control-motion-off"),
-            || tr!("control-motion-off-about"),
-        ),
+    let choices = [
+        MotionChoice {
+            value: "full",
+            name: || tr!("control-motion-full"),
+            about: || tr!("control-motion-full-about"),
+        },
+        MotionChoice {
+            value: "reduced",
+            name: || tr!("control-motion-reduced"),
+            about: || tr!("control-motion-reduced-about"),
+        },
+        MotionChoice {
+            value: "off",
+            name: || tr!("control-motion-off"),
+            about: || tr!("control-motion-off-about"),
+        },
     ];
     let mut rows: Vec<Row> = choices
         .into_iter()
-        .map(|(value, name, about)| {
+        .map(|MotionChoice { value, name, about }| {
             let on = now == Some(subline_config::Value::Choice(value));
             Row::item(
                 format!("motion:{value}"),
@@ -767,23 +775,30 @@ fn keyboard_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     rows
 }
 
-/// The strengths of the vibration's two kinds as three steps each, softest first.
-const STRENGTHS: [(&str, fn() -> String, [f64; 3]); 2] = [
-    (
-        "haptics.strength",
-        || tr!("control-haptics-strength"),
-        [0.4, 0.7, 1.0],
-    ),
-    (
-        "haptics.key_strength",
-        || tr!("control-haptics-key-strength"),
-        [0.3, 0.56, 0.8],
-    ),
+/// A kind of vibration's strength setting, as three steps softest first.
+struct Strength {
+    key: &'static str,
+    title: fn() -> String,
+    steps: [f64; 3],
+}
+
+/// The strengths of the vibration's two kinds.
+const STRENGTHS: [Strength; 2] = [
+    Strength {
+        key: "haptics.strength",
+        title: || tr!("control-haptics-strength"),
+        steps: [0.4, 0.7, 1.0],
+    },
+    Strength {
+        key: "haptics.key_strength",
+        title: || tr!("control-haptics-key-strength"),
+        steps: [0.3, 0.56, 0.8],
+    },
 ];
 
 fn haptics_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     let mut rows = Vec::new();
-    for (key, title, steps) in STRENGTHS {
+    for Strength { key, title, steps } in STRENGTHS {
         if key == "haptics.key_strength" {
             rows.push(Row::flag(
                 settings,
@@ -950,8 +965,8 @@ impl crate::panel::Panel {
         x: i32,
         top: i32,
         inner: i32,
-        ts: f64,
     ) -> Body {
+        let ts = cx.settings.number("appearance.text_scale");
         let row = detail.row();
         let mut body = Body::default();
         let head_h = HEAD_H.max(line_h(FONT, ts) + 16);
@@ -1014,17 +1029,19 @@ impl crate::panel::Panel {
         body
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn cc_detail_draw(
         &self,
-        providers: &Providers,
-        facts: &CcFacts,
+        from: &DrawFrom,
         detail: Detail,
         body: &Body,
         canvas: &mut Canvas,
         paint: &mut crate::text::Paint,
-        ts: f64,
     ) {
+        let DrawFrom {
+            providers,
+            facts,
+            ts,
+        } = *from;
         let row = detail.row();
         self.cc_sliders_draw(providers, body, canvas);
         let center = |r: &Rectangle<i32, Logical>, side: i32| {
@@ -1040,9 +1057,11 @@ impl crate::panel::Panel {
         for (rect, hit) in &body.hits {
             match hit {
                 Hit::Back => {
-                    canvas
-                        .marks
-                        .push(("go-previous-symbolic", center(rect, MARK), 1.0));
+                    canvas.marks.push(IconMark {
+                        name: "go-previous-symbolic",
+                        rect: center(rect, MARK),
+                        alpha: 1.0,
+                    });
                     canvas.text(
                         (row.title)(),
                         FONT,
@@ -1088,10 +1107,16 @@ impl crate::panel::Panel {
                         1
                     };
                     canvas.blocks.push((
-                        r.name.clone(),
-                        FONT,
-                        Point::from((rect.loc.x + SPACE_L, mid - lines * line_h(FONT, ts) / 2)),
-                        pal().muted,
+                        Text {
+                            text: r.name.clone(),
+                            size: FONT,
+                            at: Point::from((
+                                rect.loc.x + SPACE_L,
+                                mid - lines * line_h(FONT, ts) / 2,
+                            )),
+                            color: pal().muted,
+                            alpha: 1.0,
+                        },
                         block,
                     ));
                 }
@@ -1114,22 +1139,25 @@ impl crate::panel::Panel {
                     let value_w = minus.loc.x + minus.size.w..plus.loc.x;
                     let value = paint.fit(&r.sub, FONT, value_w.end - value_w.start);
                     let w = paint.width(&value, FONT);
-                    canvas.texts.push((
-                        value,
-                        FONT,
-                        Point::from((value_w.start + (value_w.end - value_w.start - w) / 2, mid)),
-                        if live { pal().white } else { pal().muted },
-                        1.0,
-                    ));
+                    canvas.texts.push(Text {
+                        text: value,
+                        size: FONT,
+                        at: Point::from((
+                            value_w.start + (value_w.end - value_w.start - w) / 2,
+                            mid,
+                        )),
+                        color: if live { pal().white } else { pal().muted },
+                        alpha: 1.0,
+                    });
                     for (button, icon, act) in [
                         (minus, "list-remove-symbolic", &r.steps[0]),
                         (plus, "list-add-symbolic", &r.steps[1]),
                     ] {
-                        canvas.marks.push((
-                            icon,
-                            center(&button, MARK - 4),
-                            if act.is_some() { 1.0 } else { 0.3 },
-                        ));
+                        canvas.marks.push(IconMark {
+                            name: icon,
+                            rect: center(&button, MARK - 4),
+                            alpha: if act.is_some() { 1.0 } else { 0.3 },
+                        });
                     }
                     let name =
                         paint.fit(&r.name, FONT, minus.loc.x - rect.loc.x - SPACE_L - SPACE_S);
@@ -1148,18 +1176,18 @@ impl crate::panel::Panel {
                         Point::from((rect.loc.x + SPACE_L, mid)),
                         role(Role::CcDetailOn),
                     );
-                    canvas.marks.push((
-                        if r.act == Some(RowAct::Hidden) {
+                    canvas.marks.push(IconMark {
+                        name: if r.act == Some(RowAct::Hidden) {
                             "list-add-symbolic"
                         } else {
                             "pan-end-symbolic"
                         },
-                        Rectangle::new(
+                        rect: Rectangle::new(
                             (rect.loc.x + rect.size.w - SPACE_L - MARK, mid - MARK / 2).into(),
                             (MARK, MARK).into(),
                         ),
-                        1.0,
-                    ));
+                        alpha: 1.0,
+                    });
                 }
                 Kind::Item => {
                     let mut x = rect.loc.x + SPACE_L;
@@ -1179,22 +1207,25 @@ impl crate::panel::Panel {
                             x += MARK + 14;
                         }
                         Mark::Icon(name) => {
-                            canvas.marks.push((
+                            canvas.marks.push(IconMark {
                                 name,
-                                Rectangle::new((x, mid - MARK / 2).into(), (MARK, MARK).into()),
-                                1.0,
-                            ));
+                                rect: Rectangle::new(
+                                    (x, mid - MARK / 2).into(),
+                                    (MARK, MARK).into(),
+                                ),
+                                alpha: 1.0,
+                            });
                             x += MARK + 14;
                         }
                         Mark::Check => {
-                            canvas.marks.push((
-                                "object-select-symbolic",
-                                Rectangle::new(
+                            canvas.marks.push(IconMark {
+                                name: "object-select-symbolic",
+                                rect: Rectangle::new(
                                     (right - MARK, mid - MARK / 2).into(),
                                     (MARK, MARK).into(),
                                 ),
-                                1.0,
-                            ));
+                                alpha: 1.0,
+                            });
                             right -= MARK + SPACE_S;
                         }
                         Mark::None => {}

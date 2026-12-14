@@ -30,22 +30,28 @@ const PROFILES: [(&str, &str); 2] = [
     ),
     ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
 ];
-const PROFILE_NAMES: [(&str, fn() -> String, fn() -> String); 3] = [
-    (
-        "power-saver",
-        || tr!("power-saver"),
-        || tr!("power-saver-about"),
-    ),
-    (
-        "balanced",
-        || tr!("power-balanced"),
-        || tr!("power-balanced-about"),
-    ),
-    (
-        "performance",
-        || tr!("power-performance"),
-        || tr!("power-performance-about"),
-    ),
+struct Profile {
+    name: &'static str,
+    title: fn() -> String,
+    about: fn() -> String,
+}
+
+const PROFILE_NAMES: [Profile; 3] = [
+    Profile {
+        name: "power-saver",
+        title: || tr!("power-saver"),
+        about: || tr!("power-saver-about"),
+    },
+    Profile {
+        name: "balanced",
+        title: || tr!("power-balanced"),
+        about: || tr!("power-balanced-about"),
+    },
+    Profile {
+        name: "performance",
+        title: || tr!("power-performance"),
+        about: || tr!("power-performance-about"),
+    },
 ];
 
 struct Page {
@@ -128,7 +134,7 @@ fn build(sys: System, ctx: &mut PageCtx) -> Rc<Page> {
     modes.set_title(&tr!("power-mode"));
     let mut mode_rows = Vec::new();
     let mut first: Option<gtk::CheckButton> = None;
-    for (name, title, about) in PROFILE_NAMES {
+    for Profile { name, title, about } in PROFILE_NAMES {
         let row = adw::ActionRow::new();
         row.set_title(&title());
         row.set_subtitle(&about());

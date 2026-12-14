@@ -326,6 +326,13 @@ impl Tiles {
     }
 }
 
+/// A tile's corner as drawn, and how fast it moves.
+pub struct DrawnTile {
+    pub tile: Tile,
+    pub at: Point<f64, Logical>,
+    pub velocity: Point<f64, Logical>,
+}
+
 impl Subline {
     pub fn lifting(&self) -> bool {
         self.lifted().is_some()
@@ -871,8 +878,12 @@ impl Subline {
         let now = Instant::now();
         let s = lift.scale.value(now);
         let mut before = self.drawn_tiles();
-        before.retain(|(w, ..)| *w != lift.tile);
-        before.push((lift.tile.clone(), pos + lift.grab.upscale(s), velocity));
+        before.retain(|d| d.tile != lift.tile);
+        before.push(DrawnTile {
+            tile: lift.tile.clone(),
+            at: pos + lift.grab.upscale(s),
+            velocity,
+        });
         let landed = landing.is_some_and(|l| self.layout_mut().drop_tile(&lift.tile, &l));
         tracing::debug!(landed, "tile dropped");
         if !landed {
@@ -996,7 +1007,11 @@ impl Subline {
             return true;
         };
         self.relayout();
-        self.tiles_spring_from(vec![(Tile::Window(window.clone()), at, Point::default())]);
+        self.tiles_spring_from(vec![DrawnTile {
+            tile: Tile::Window(window.clone()),
+            at,
+            velocity: Point::default(),
+        }]);
         let tiles = &mut self.desk_mut().tiles;
         let id = crate::state::window_id(&window);
         tiles.carried = tiles
@@ -1028,7 +1043,7 @@ impl Subline {
                 self.with_display_at(i, |s| {
                     let lifted = s.lifted().cloned();
                     let mut before = s.drawn_tiles();
-                    before.retain(|(w, ..)| Some(w) != lifted.as_ref());
+                    before.retain(|d| Some(&d.tile) != lifted.as_ref());
                     before
                 })
             })
@@ -1043,29 +1058,31 @@ impl Subline {
     }
 
     /// Every tile's corner as drawn now, and how fast it moves.
-    pub fn drawn_tiles(&self) -> Vec<(Tile, Point<f64, Logical>, Point<f64, Logical>)> {
+    pub fn drawn_tiles(&self) -> Vec<DrawnTile> {
         let now = Instant::now();
         let tiles = &self.desk().tiles;
         self.layout()
             .tiles()
             .filter_map(|t| {
-                Some((
-                    t.clone(),
-                    self.tile_rect_of(t)?.loc + self.tile_shift(t),
-                    tiles.shift_velocity(t.id(), now),
-                ))
+                Some(DrawnTile {
+                    tile: t.clone(),
+                    at: self.tile_rect_of(t)?.loc + self.tile_shift(t),
+                    velocity: tiles.shift_velocity(t.id(), now),
+                })
             })
             .collect()
     }
 
     /// Tiles whose place changed are drawn where they were and spring to the new place,
     /// keeping their speed.
-    pub fn tiles_spring_from(
-        &mut self,
-        before: Vec<(Tile, Point<f64, Logical>, Point<f64, Logical>)>,
-    ) {
+    pub fn tiles_spring_from(&mut self, before: Vec<DrawnTile>) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        for (tile, was, velocity) in before {
+        for DrawnTile {
+            tile,
+            at: was,
+            velocity,
+        } in before
+        {
             let Some(rect) = self.tile_rect_of(&tile) else {
                 continue;
             };

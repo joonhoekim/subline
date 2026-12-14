@@ -203,15 +203,16 @@ fn options(pairs: &[(&str, &str)]) -> HashMap<String, OwnedValue> {
         .collect()
 }
 
+/// Shortcuts as the portal sends them: each id and its properties.
+type Shortcuts = Vec<(String, HashMap<String, OwnedValue>)>;
+
 /// The shortcuts handed back: id and the keys' description.
 fn bound(reply: zbus::Message) -> (u32, Vec<(String, String)>) {
     let (response, results): (u32, HashMap<String, OwnedValue>) =
         reply.body().deserialize().unwrap();
     let list = results
         .get("shortcuts")
-        .map(|v| {
-            <Vec<(String, HashMap<String, OwnedValue>)>>::try_from(v.try_clone().unwrap()).unwrap()
-        })
+        .map(|v| <Shortcuts>::try_from(v.try_clone().unwrap()).unwrap())
         .unwrap_or_default();
     (
         response,
@@ -373,10 +374,7 @@ fn an_apps_global_shortcut_is_heard_from_the_keys() {
     });
     let (member, m) = next();
     assert_eq!(member, "ShortcutsChanged");
-    let (_, left): (
-        zbus::zvariant::OwnedObjectPath,
-        Vec<(String, HashMap<String, OwnedValue>)>,
-    ) = m.body().deserialize().unwrap();
+    let (_, left): (zbus::zvariant::OwnedObjectPath, Shortcuts) = m.body().deserialize().unwrap();
     assert!(left.is_empty(), "quit has no keys");
     for (code, pressed) in [
         (CTRL, true),

@@ -396,7 +396,7 @@ impl Fit {
         }
     }
 
-    pub fn to_screen(&self, r: &Rect) -> (f64, f64, f64, f64) {
+    pub fn to_screen(self, r: &Rect) -> (f64, f64, f64, f64) {
         (
             self.x + r.x as f64 * self.scale,
             self.y + r.y as f64 * self.scale,

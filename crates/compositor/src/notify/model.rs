@@ -672,7 +672,7 @@ impl Subline {
             x: Slide::default(),
             y: Slide::default(),
         };
-        self.notes_message(Message::Notify(note));
+        self.notes_message(Message::Notify(Box::new(note)));
     }
 
     pub fn notes_clear(&mut self) {

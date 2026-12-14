@@ -224,11 +224,7 @@ impl Subline {
             }
         });
         let mut none = |_: &mut R, _: Rectangle<i32, Logical>, _: f32| None;
-        let wallpaper: &mut dyn FnMut(
-            &mut R,
-            Rectangle<i32, Logical>,
-            f32,
-        ) -> Option<ShellElement<R>> = match wallpaper.as_mut() {
+        let wallpaper: &mut draw::Wallpaper<'_, R> = match wallpaper.as_mut() {
             Some(w) => w,
             None => &mut none,
         };

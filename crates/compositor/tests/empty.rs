@@ -252,6 +252,7 @@ fn the_portal_tells_the_appearance() {
         .unwrap();
     assert!(heard.contains("'color-scheme', <uint32 2>"), "{heard}");
     let _ = monitor.kill();
+    let _ = monitor.wait();
     assert_eq!(read("color-scheme").as_deref(), Some("(<uint32 2>,)"));
 }
 

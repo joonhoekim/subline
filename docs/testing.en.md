@@ -24,7 +24,7 @@ The workspace's tests (unit, headless) run in three stages. The stages choose wh
 
 | Stage | Command | What it runs |
 | --- | --- | --- |
-| While changing | `just check [REV]` | `cargo fmt --all --check`, clippy on the changed crates, the tests `just test-changed` chooses |
+| While changing | `just check [REV]` | `cargo fmt --all --check`, clippy on the changed crates (any warning fails), the tests `just test-changed` chooses |
 | The tests of the change | `just test-changed [REV]` | [The tests the changed paths choose](#the-tests-the-changed-paths-choose) |
 | Before a commit | `just test` | Every crate's tests with [cargo nextest](#cargo-nextest), and the doc tests |
 

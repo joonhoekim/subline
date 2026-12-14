@@ -763,13 +763,7 @@ impl Status {
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
     /// they are together and how wide the monitor's readings first. The readings that would make
     /// them wider than `room` are left out, the last first.
-    pub fn place(
-        &self,
-        paint: &mut Paint,
-        y: i32,
-        h: i32,
-        room: i32,
-    ) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
+    pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> Placed<'_> {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
         for piece in self.marks.iter().map(|m| m.piece()).chain(
             self.clipboard
@@ -892,17 +886,34 @@ impl Status {
             placed.push((piece, centered(size, at)));
             at += size.w + gap;
         }
-        (placed, at, monitor_w)
+        Placed {
+            pieces: placed,
+            width: at,
+            monitor: monitor_w,
+        }
     }
 
     /// How wide the side is, and where its parts with a place of their own are in it.
     pub fn width(&self, paint: &mut Paint, room: i32) -> Width {
-        let (pieces, width, monitor) = self.place(paint, 0, 0, room);
+        self.place(paint, 0, 0, room).width()
+    }
+}
+
+/// The right side placed: each piece and its box, how wide they are together, and how wide the
+/// monitor's readings first.
+pub struct Placed<'a> {
+    pub pieces: Vec<(Piece<'a>, Rectangle<i32, Logical>)>,
+    pub width: i32,
+    pub monitor: i32,
+}
+
+impl Placed<'_> {
+    pub fn width(&self) -> Width {
         Width {
-            width,
-            monitor,
-            clipboard: clipboard_at(&pieces),
-            ssh: ssh_at(&pieces),
+            width: self.width,
+            monitor: self.monitor,
+            clipboard: clipboard_at(&self.pieces),
+            ssh: ssh_at(&self.pieces),
         }
     }
 }

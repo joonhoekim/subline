@@ -175,6 +175,14 @@ pub struct Presented {
     pub queued: bool,
 }
 
+/// A frame's build, waiting for the backend to tell its render and submit; as in `Frame`.
+struct Built {
+    build: Duration,
+    parts: Vec<(&'static str, Duration)>,
+    baked: [bool; 4],
+    rasters: [u32; 5],
+}
+
 #[derive(Default)]
 pub struct Perf {
     pub on: bool,
@@ -182,7 +190,7 @@ pub struct Perf {
     since: Option<Instant>,
     frames: VecDeque<Frame>,
     total: u64,
-    built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 4], [u32; 5])>,
+    built: Option<Built>,
     last_shown: Option<Duration>,
     graph: Graph,
     /// Displays other than the main one, which only count their frames and gaps.
@@ -235,7 +243,12 @@ impl Perf {
         baked: [bool; 4],
         rasters: [u32; 5],
     ) {
-        self.built = Some((build, parts, baked, rasters));
+        self.built = Some(Built {
+            build,
+            parts,
+            baked,
+            rasters,
+        });
     }
 
     /// A frame reached the screen at `at` on the monotonic clock (a vblank's own time, or where
@@ -257,7 +270,13 @@ impl Perf {
     }
 
     pub fn frame(&mut self, presented: Presented) {
-        let Some((build, parts, baked, rasters)) = self.built.take() else {
+        let Some(Built {
+            build,
+            parts,
+            baked,
+            rasters,
+        }) = self.built.take()
+        else {
             return;
         };
         if !self.on {

@@ -11,7 +11,7 @@
 ## 빌드와 시험
 
 - 빌드는 `cargo build`다. 시험은 [단계](docs/testing.md#단계)로 돌린다:
-  - 고치는 동안 `just check`: 서식, 바뀐 크레이트의 clippy, 바뀐 경로가 고르는 시험(`just test-changed`, 표는 `tools/test-changed.toml`).
+  - 고치는 동안 `just check`: 서식, 바뀐 크레이트의 clippy(경고도 실패다), 바뀐 경로가 고르는 시험(`just test-changed`, 표는 `tools/test-changed.toml`).
   - 커밋 전에 `just test`: 모든 크레이트의 시험을 cargo nextest로(`just test <파일>`은 컴포지터의 시험 파일 하나).
   - 시험 파일을 더하면 `tools/test-changed.toml`에 넣는다(`tests/changed.rs`가 확인한다).
 - Smithay에 의존하지 않는 크레이트는 백엔드 없이 시험한다.

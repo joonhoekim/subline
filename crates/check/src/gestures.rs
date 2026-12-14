@@ -61,7 +61,7 @@ impl Screen {
 
     /// From a point of the display as seen (0..1) to the panel's own, undoing the rotation
     /// subline applies to touches (`Rotation::to_screen`).
-    pub fn to_native(&self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub fn to_native(self, (x, y): (f64, f64)) -> (f64, f64) {
         match self.rotation {
             90 => (y, 1.0 - x),
             180 => (1.0 - x, 1.0 - y),

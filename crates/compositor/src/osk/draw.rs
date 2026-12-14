@@ -3,6 +3,14 @@
 use super::*;
 use subline_i18n::tr;
 
+/// A key's label shown big above it while pressed, or fading after.
+struct Preview {
+    label: String,
+    rect: Rectangle<f64, Logical>,
+    color: [u8; 4],
+    alpha: f32,
+}
+
 impl Subline {
     /// The keys, their labels and the panel are drawn once into two textures (`OskBaked`) and
     /// again only when what they show changes; pressed keys, previews and popups go over them.
@@ -38,8 +46,8 @@ impl Subline {
 
         // Keys under a finger, and keys let go fading back, with how pressed they look.
         let mut pressed: Vec<((f64, f64, f64, f64), f32)> = Vec::new();
-        let mut previews: Vec<(String, Rectangle<f64, Logical>, [u8; 4], f32)> = Vec::new();
-        let mut popups: Vec<(Vec<String>, Rectangle<f64, Logical>, Option<usize>)> = Vec::new();
+        let mut previews: Vec<Preview> = Vec::new();
+        let mut popups: Vec<&Popup> = Vec::new();
         for t in &self.osk.touches {
             if t.swiped || t.menu.is_some() {
                 continue;
@@ -50,18 +58,14 @@ impl Subline {
             };
             pressed.push((key.rect, 1.0));
             if let Some(popup) = &t.popup {
-                popups.push((
-                    popup.cells.iter().map(|c| c.label.clone()).collect(),
-                    popup.rect,
-                    popup.picked,
-                ));
+                popups.push(popup);
             } else if show_preview && !t.done && matches!(key.action, Action::Char(_)) {
-                previews.push((
-                    key.label.clone(),
-                    preview_rect(key.rect, width),
-                    role(Role::OskPreview),
-                    1.0,
-                ));
+                previews.push(Preview {
+                    label: key.label.clone(),
+                    rect: preview_rect(key.rect, width),
+                    color: role(Role::OskPreview),
+                    alpha: 1.0,
+                });
             }
         }
         for fade in &self.osk.fades {
@@ -71,7 +75,12 @@ impl Subline {
             if let Some((label, r, color)) = &fade.preview {
                 let f = (t / PREVIEW_FADE.as_secs_f64()).min(1.0);
                 let r = Rectangle::new(r.loc - Point::from((0.0, 0.08 * r.size.h * f)), r.size);
-                previews.push((label.clone(), r, *color, (1.0 - f) as f32));
+                previews.push(Preview {
+                    label: label.clone(),
+                    rect: r,
+                    color: *color,
+                    alpha: (1.0 - f) as f32,
+                });
             }
         }
 
@@ -93,11 +102,12 @@ impl Subline {
                     alpha: 0.4 * alpha,
                 });
             };
-        for (cells, r, picked) in popups {
-            let n = cells.len();
+        for popup in popups {
+            let (r, picked) = (popup.rect, popup.picked);
+            let n = popup.cells.len();
             let mut texts = Vec::new();
             let mut shapes = Vec::new();
-            for (i, label) in cells.into_iter().enumerate() {
+            for (i, alt) in popup.cells.iter().enumerate() {
                 let cell = on_screen(popup_cell_rect(r, n, i));
                 let inner = Rectangle::new(
                     cell.loc + Point::from((3, 3)),
@@ -117,7 +127,7 @@ impl Subline {
                     pal().white
                 };
                 texts.push(Mark::Text {
-                    text: label,
+                    text: alt.label.clone(),
                     font: PREVIEW_FONT * 0.85,
                     color,
                     center: center(cell),
@@ -128,7 +138,13 @@ impl Subline {
             front.extend(shapes);
             callout(&mut front, on_screen(r), role(Role::OskPreview), 1.0);
         }
-        for (label, r, color, alpha) in previews {
+        for Preview {
+            label,
+            rect: r,
+            color,
+            alpha,
+        } in previews
+        {
             let r = on_screen(r);
             front.push(Mark::Text {
                 text: label,

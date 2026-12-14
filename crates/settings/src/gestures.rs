@@ -70,23 +70,60 @@ fn reset_button(
 }
 
 /// The gestures a hand makes, as their knobs' keys end, each with the icon that draws it.
-const MOVES: [(&str, fn() -> String, &str); 6] = [
-    ("left", || tr!("gesture-swipe-left"), "go-previous-symbolic"),
-    ("right", || tr!("gesture-swipe-right"), "go-next-symbolic"),
-    ("up", || tr!("gesture-swipe-up"), "go-up-symbolic"),
-    ("down", || tr!("gesture-swipe-down"), "go-down-symbolic"),
-    ("pinch_in", || tr!("gesture-pinch"), "view-restore-symbolic"),
-    (
-        "pinch_out",
-        || tr!("gesture-spread"),
-        "view-fullscreen-symbolic",
-    ),
+struct Move {
+    ending: &'static str,
+    title: fn() -> String,
+    icon: &'static str,
+}
+
+const MOVES: [Move; 6] = [
+    Move {
+        ending: "left",
+        title: || tr!("gesture-swipe-left"),
+        icon: "go-previous-symbolic",
+    },
+    Move {
+        ending: "right",
+        title: || tr!("gesture-swipe-right"),
+        icon: "go-next-symbolic",
+    },
+    Move {
+        ending: "up",
+        title: || tr!("gesture-swipe-up"),
+        icon: "go-up-symbolic",
+    },
+    Move {
+        ending: "down",
+        title: || tr!("gesture-swipe-down"),
+        icon: "go-down-symbolic",
+    },
+    Move {
+        ending: "pinch_in",
+        title: || tr!("gesture-pinch"),
+        icon: "view-restore-symbolic",
+    },
+    Move {
+        ending: "pinch_out",
+        title: || tr!("gesture-spread"),
+        icon: "view-fullscreen-symbolic",
+    },
 ];
 
 /// The hands, as their knobs' keys say them, each a column of the table.
-const HANDS: [(&str, fn() -> String); 2] = [
-    ("three", || tr!("gesture-three-fingers")),
-    ("four", || tr!("gesture-four-fingers")),
+struct Hand {
+    name: &'static str,
+    title: fn() -> String,
+}
+
+const HANDS: [Hand; 2] = [
+    Hand {
+        name: "three",
+        title: || tr!("gesture-three-fingers"),
+    },
+    Hand {
+        name: "four",
+        title: || tr!("gesture-four-fingers"),
+    },
 ];
 
 /// How many letters of an action's name a column shows before cutting it.
@@ -166,7 +203,7 @@ fn table(ctx: &mut PageCtx, group: &Group) -> adw::PreferencesGroup {
     let head = adw::ActionRow::new();
     head.set_activatable(false);
     head.add_css_class("dim-label");
-    for ((_, title), column) in HANDS.iter().zip(&columns) {
+    for (Hand { title, .. }, column) in HANDS.iter().zip(&columns) {
         let label = gtk::Label::new(Some(&title()));
         label.set_xalign(0.0);
         label.add_css_class("caption-heading");
@@ -174,11 +211,16 @@ fn table(ctx: &mut PageCtx, group: &Group) -> adw::PreferencesGroup {
         head.add_suffix(&label);
     }
     g.add(&head);
-    for (ending, title, icon) in MOVES {
+    for Move {
+        ending,
+        title,
+        icon,
+    } in MOVES
+    {
         let row = adw::ActionRow::new();
         row.set_title(&title());
         row.add_prefix(&gtk::Image::from_icon_name(icon));
-        for ((hand, _), column) in HANDS.iter().zip(&columns) {
+        for (Hand { name: hand, .. }, column) in HANDS.iter().zip(&columns) {
             let Some(knob) = keys
                 .iter()
                 .find(|key| **key == format!("gestures.{hand}.{ending}"))
@@ -224,10 +266,10 @@ mod tests {
             .collect();
         let mut drawn: Vec<String> = HANDS
             .iter()
-            .flat_map(|(hand, _)| {
+            .flat_map(|hand| {
                 MOVES
                     .iter()
-                    .map(move |(ending, ..)| format!("gestures.{hand}.{ending}"))
+                    .map(move |m| format!("gestures.{}.{}", hand.name, m.ending))
             })
             .collect();
         assert_eq!(drawn.len(), listed.len());

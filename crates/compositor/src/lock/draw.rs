@@ -384,6 +384,10 @@ fn key(what: impl Hash) -> u64 {
     h.finish()
 }
 
+/// Draws the display's background picture into a rectangle at an alpha.
+pub type Wallpaper<'a, R> =
+    dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>> + 'a;
+
 /// What drawing needs beside the renderer.
 pub struct Tools<'a, R: smithay::backend::renderer::Renderer> {
     pub paint: &'a mut crate::text::Paint,
@@ -391,8 +395,7 @@ pub struct Tools<'a, R: smithay::backend::renderer::Renderer> {
     /// Plain colours, one a solid item, kept from frame to frame.
     pub solids: &'a mut crate::draw::Solids,
     /// The display's background picture, when it has one.
-    pub wallpaper:
-        &'a mut dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>>,
+    pub wallpaper: &'a mut Wallpaper<'a, R>,
     /// `lock.blur`: a shade blurs what it darkens.
     pub blur: bool,
 }

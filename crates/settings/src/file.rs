@@ -20,6 +20,7 @@ const READ_AFTER: Duration = Duration::from_millis(150);
 
 type Edit = Rc<dyn Fn(&str) -> Result<String, String>>;
 type Listener = Rc<dyn Fn(&Settings)>;
+type ErrorSink = Rc<dyn Fn(&str)>;
 
 pub struct File {
     pub path: PathBuf,
@@ -29,7 +30,7 @@ pub struct File {
     read: RefCell<Option<glib::SourceId>>,
     updating: Cell<bool>,
     listeners: RefCell<Vec<Listener>>,
-    errors: RefCell<Option<Rc<dyn Fn(&str)>>>,
+    errors: RefCell<Option<ErrorSink>>,
     monitors: RefCell<Vec<gio::FileMonitor>>,
     /// What the file is a symlink to, when it is one.
     target: RefCell<Option<PathBuf>>,

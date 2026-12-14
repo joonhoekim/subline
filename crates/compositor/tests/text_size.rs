@@ -113,7 +113,7 @@ fn every_surface_at_every_text_size() {
                 });
                 c.action(Action::Lock);
                 wait_for("locked", || {
-                    Some(()).filter(|_| c.state().power.lock == "locked")
+                    (c.state().power.lock == "locked").then_some(())
                 });
                 keep(&c, &dir, &at(&format!("lock-{style}")));
                 c.replay_events(&[

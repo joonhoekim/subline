@@ -163,13 +163,13 @@ pub(super) fn two_lines_at(top: i32, h: i32, ts: f64) -> (i32, i32) {
 /// What a body draws, front to back by kind, before it is made elements.
 #[derive(Default)]
 pub(super) struct Canvas {
-    /// Text, its size, where its left middle is, its colour and its alpha.
-    pub texts: Vec<(String, f32, Point<i32, Logical>, [u8; 4], f32)>,
-    /// Text whose right middle is given.
-    pub rtexts: Vec<(String, f32, Point<i32, Logical>, [u8; 4])>,
+    /// Text by its left middle.
+    pub texts: Vec<Text>,
+    /// Text by its right middle.
+    pub rtexts: Vec<Text>,
     /// Text cut to a block, from its top left.
-    pub blocks: Vec<(String, f32, Point<i32, Logical>, [u8; 4], Block)>,
-    pub marks: Vec<(&'static str, Rectangle<i32, Logical>, f32)>,
+    pub blocks: Vec<(Text, Block)>,
+    pub marks: Vec<IconMark>,
     /// An icon, or this letter where the icon theme has none.
     pub icons: Vec<(&'static str, String, Rectangle<i32, Logical>, f32)>,
     pub glyphs: Vec<(Glyph, Point<i32, Logical>)>,
@@ -177,22 +177,71 @@ pub(super) struct Canvas {
     pub caps: Vec<Rectangle<i32, Logical>>,
     pub fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)>,
     /// Dot numerals from their top left, and rows of dots.
-    pub numerals: Vec<(String, f64, Point<i32, Logical>, [u8; 4])>,
-    pub dots: Vec<(Rectangle<i32, Logical>, Vec<[u8; 4]>)>,
+    pub numerals: Vec<Numeral>,
+    pub dots: Vec<Dots>,
     /// QR codes of what they say, each a square.
     pub codes: Vec<(Rectangle<i32, Logical>, String)>,
-    pub shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
+    pub shapes: Vec<Shape>,
     /// Outlines alone, around fills that let what is under them show.
-    pub rings: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
+    pub rings: Vec<Shape>,
+}
+
+/// A line of text in its size and colour, by the point its list says.
+pub(super) struct Text {
+    pub text: String,
+    pub size: f32,
+    pub at: Point<i32, Logical>,
+    pub color: [u8; 4],
+    pub alpha: f32,
+}
+
+/// An icon by its name in the theme, drawn only where the theme has it.
+pub(super) struct IconMark {
+    pub name: &'static str,
+    pub rect: Rectangle<i32, Logical>,
+    pub alpha: f32,
+}
+
+/// Dot numerals from their top left, `pitch` apart.
+pub(super) struct Numeral {
+    pub text: String,
+    pub pitch: f64,
+    pub at: Point<i32, Logical>,
+    pub color: [u8; 4],
+}
+
+/// A row of dots, each in its colour.
+pub(super) struct Dots {
+    pub row: Rectangle<i32, Logical>,
+    pub colors: Vec<[u8; 4]>,
+}
+
+/// A rounded rectangle, filled or outlined by the list it is in.
+pub(super) struct Shape {
+    pub rect: Rectangle<i32, Logical>,
+    pub radius: i32,
+    pub color: [u8; 4],
+    pub alpha: f32,
 }
 
 impl Canvas {
     pub fn text(&mut self, text: String, size: f32, at: Point<i32, Logical>, color: [u8; 4]) {
-        self.texts.push((text, size, at, color, 1.0));
+        self.texts.push(Text {
+            text,
+            size,
+            at,
+            color,
+            alpha: 1.0,
+        });
     }
 
     pub fn shape(&mut self, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4]) {
-        self.shapes.push((rect, radius, color, 1.0));
+        self.shapes.push(Shape {
+            rect,
+            radius,
+            color,
+            alpha: 1.0,
+        });
     }
 
     /// A card in `fill`, outlined where the look outlines cards.
@@ -201,14 +250,34 @@ impl Canvas {
         let e = crate::parts::edge();
         if crate::parts::outlined() && rect.size.w > 2 * e && rect.size.h > 2 * e {
             let (inner, r) = crate::parts::inside(rect, radius);
-            self.shapes.push((inner, r, fill, alpha));
+            self.shapes.push(Shape {
+                rect: inner,
+                radius: r,
+                color: fill,
+                alpha,
+            });
             if crate::parts::see_through(fill) {
-                self.rings.push((rect, radius, pal().edge, alpha));
+                self.rings.push(Shape {
+                    rect,
+                    radius,
+                    color: pal().edge,
+                    alpha,
+                });
             } else {
-                self.shapes.push((rect, radius, pal().edge, alpha));
+                self.shapes.push(Shape {
+                    rect,
+                    radius,
+                    color: pal().edge,
+                    alpha,
+                });
             }
         } else {
-            self.shapes.push((rect, radius, fill, alpha));
+            self.shapes.push(Shape {
+                rect,
+                radius,
+                color: fill,
+                alpha,
+            });
         }
     }
 
@@ -239,8 +308,12 @@ impl Canvas {
                     .into(),
                 (dot, dot).into(),
             );
-            self.shapes
-                .push((at, dot / 2, pal().white, 1.0 - i as f32 / DOTS as f32));
+            self.shapes.push(Shape {
+                rect: at,
+                radius: dot / 2,
+                color: pal().white,
+                alpha: 1.0 - i as f32 / DOTS as f32,
+            });
         }
     }
 
@@ -258,17 +331,20 @@ impl Canvas {
                 let on = (value.clamp(0.0, 1.0) * n as f64).round() as i32;
                 let at = row.loc.x + (on.max(1) - 1) * pitch + pitch / 2;
                 let big = DOT + 6;
-                self.shapes.push((
-                    Rectangle::new(
+                self.shapes.push(Shape {
+                    rect: Rectangle::new(
                         (at - big / 2, row.loc.y + DOT / 2 - big / 2).into(),
                         (big, big).into(),
                     ),
-                    big / 2,
-                    p.lit,
-                    1.0,
-                ));
+                    radius: big / 2,
+                    color: p.lit,
+                    alpha: 1.0,
+                });
             }
-            self.dots.push((row, crate::parts::lit(n, value)));
+            self.dots.push(Dots {
+                row,
+                colors: crate::parts::lit(n, value),
+            });
             return;
         }
         let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
@@ -303,24 +379,24 @@ impl Canvas {
         } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
         let mut elements = Vec::new();
-        for (text, size, at, color, block) in self.blocks {
-            let label = paint.block(&text, size, color, scale, block);
-            elements.extend(label.shell(renderer, at, scale, 1.0));
+        for (t, block) in self.blocks {
+            let label = paint.block(&t.text, t.size, t.color, scale, block);
+            elements.extend(label.shell(renderer, t.at, scale, t.alpha));
         }
-        for (text, size, at, color) in self.rtexts {
-            let label = paint.label(&text, size, color, scale);
-            let at = at - Point::from((label.size.w, label.size.h / 2));
-            elements.extend(label.shell(renderer, at, scale, 1.0));
+        for t in self.rtexts {
+            let label = paint.label(&t.text, t.size, t.color, scale);
+            let at = t.at - Point::from((label.size.w, label.size.h / 2));
+            elements.extend(label.shell(renderer, at, scale, t.alpha));
         }
-        for (text, size, at, color, alpha) in self.texts {
-            let label = paint.label(&text, size, color, scale);
-            let at = at - Point::from((0, label.size.h / 2));
-            elements.extend(label.shell(renderer, at, scale, alpha));
+        for t in self.texts {
+            let label = paint.label(&t.text, t.size, t.color, scale);
+            let at = t.at - Point::from((0, label.size.h / 2));
+            elements.extend(label.shell(renderer, at, scale, t.alpha));
         }
         let px = (BUTTON_ICON as f64 * scale).round() as u32;
-        for (name, rect, alpha) in self.marks {
-            if let Some(icon) = icons.named(name, px).ready() {
-                elements.extend(icon.shell(renderer, rect, scale, alpha));
+        for m in self.marks {
+            if let Some(icon) = icons.named(m.name, px).ready() {
+                elements.extend(icon.shell(renderer, m.rect, scale, m.alpha));
             }
         }
         for (name, initial, rect, alpha) in self.icons {
@@ -338,14 +414,14 @@ impl Canvas {
         for (glyph, at) in self.glyphs {
             elements.extend(paint.glyph(glyph, scale).shell(renderer, at, scale, 1.0));
         }
-        for (text, pitch, at, color) in self.numerals {
+        for n in self.numerals {
             elements.extend(crate::parts::numeral(
-                paint, renderer, &text, pitch, color, at, scale, 1.0,
+                paint, renderer, &n.text, n.pitch, n.color, n.at, scale, 1.0,
             ));
         }
-        for (rect, colors) in self.dots {
+        for d in self.dots {
             elements.extend(crate::parts::dots(
-                paint, renderer, rect, &colors, scale, 1.0,
+                paint, renderer, d.row, &d.colors, scale, 1.0,
             ));
         }
         for (rect, text) in self.codes {
@@ -370,18 +446,18 @@ impl Canvas {
                 1.0,
             ));
         }
-        for (rect, radius, color, alpha) in self.rings {
+        for r in self.rings {
             elements.extend(
                 paint
-                    .ring(rect.size, radius, crate::parts::edge(), color, scale)
-                    .shell(renderer, rect.loc, scale, alpha),
+                    .ring(r.rect.size, r.radius, crate::parts::edge(), r.color, scale)
+                    .shell(renderer, r.rect.loc, scale, r.alpha),
             );
         }
-        for (rect, radius, color, alpha) in self.shapes {
+        for s in self.shapes {
             elements.extend(
                 paint
-                    .rounded(rect.size, radius.min(rect.size.h / 2), color, scale)
-                    .shell(renderer, rect.loc, scale, alpha),
+                    .rounded(s.rect.size, s.radius.min(s.rect.size.h / 2), s.color, scale)
+                    .shell(renderer, s.rect.loc, scale, s.alpha),
             );
         }
         elements
@@ -394,12 +470,27 @@ pub(super) struct Body {
     /// How tall it is, unscrolled.
     pub h: i32,
     pub hits: Vec<(Rectangle<i32, Logical>, Hit)>,
-    pub sliders: Vec<(Slider, Point<i32, Logical>, Rectangle<i32, Logical>)>,
+    pub sliders: Vec<SliderAt>,
     pub media: Option<Rectangle<i32, Logical>>,
     /// A detail's rows where they are.
     pub rows: Vec<(Rectangle<i32, Logical>, super::detail::Row)>,
     /// Where the tiles are, a page wide: a finger from here turns the pages.
     pub tiles: Option<Rectangle<i32, Logical>>,
+}
+
+/// What a body's drawing reads beside the panel: the providers, the facts and the text scale.
+#[derive(Clone, Copy)]
+pub(super) struct DrawFrom<'a> {
+    pub providers: &'a Providers,
+    pub facts: &'a CcFacts,
+    pub ts: f64,
+}
+
+/// A slider: where its name's left middle is, and its track.
+pub(super) struct SliderAt {
+    pub slider: Slider,
+    pub at: Point<i32, Logical>,
+    pub track: Rectangle<i32, Logical>,
 }
 
 pub(super) struct CcLayout {
@@ -521,7 +612,6 @@ impl crate::panel::Panel {
                 x + dx(1.0 - depth),
                 top - scrolled(1),
                 inner,
-                ts,
             ));
         }
         let room =
@@ -684,8 +774,11 @@ impl crate::panel::Panel {
             (x + label, y + (slider_h - TRACK_H) / 2).into(),
             (inner - label - KNOB_D / 2 - end, TRACK_H).into(),
         );
-        body.sliders
-            .push((slider, Point::from((x, y + slider_h / 2)), track));
+        body.sliders.push(SliderAt {
+            slider,
+            at: Point::from((x, y + slider_h / 2)),
+            track,
+        });
         let reach = Rectangle::new(
             (track.loc.x - SLIDER_REACH, y).into(),
             (track.size.w + 2 * SLIDER_REACH, slider_h).into(),
@@ -713,7 +806,7 @@ impl crate::panel::Panel {
     /// The sliders of `body`: each its name and its meter, at the held value while held.
     pub(super) fn cc_sliders_draw(&self, providers: &Providers, body: &Body, canvas: &mut Canvas) {
         let held = self.cc.slider;
-        for (slider, at, track) in &body.sliders {
+        for SliderAt { slider, at, track } in &body.sliders {
             let row = slider.row();
             let value = (row.value)(providers);
             let shown = held
@@ -767,12 +860,12 @@ impl crate::panel::Panel {
             let small = line_h(FONT_SMALL, ts);
             let top = r.loc.y + (r.size.h - first - 2 - small) / 2;
             match figured {
-                true => header.numerals.push((
-                    percent.clone(),
-                    NUMERAL_PITCH,
-                    Point::from((r.loc.x, top)),
-                    pal().lit,
-                )),
+                true => header.numerals.push(Numeral {
+                    text: percent.clone(),
+                    pitch: NUMERAL_PITCH,
+                    at: Point::from((r.loc.x, top)),
+                    color: pal().lit,
+                }),
                 false => header.text(
                     draw.paint.fit(percent, FONT, r.size.w),
                     FONT,
@@ -799,9 +892,11 @@ impl crate::panel::Panel {
         };
         for (rect, hit) in &layout.header_hits {
             if let Hit::Button(button) = hit {
-                header
-                    .marks
-                    .push((button.row().icon, center(rect, BUTTON_ICON), 1.0));
+                header.marks.push(IconMark {
+                    name: button.row().icon,
+                    rect: center(rect, BUTTON_ICON),
+                    alpha: 1.0,
+                });
                 let on = *button == super::items::HeaderButton::Power && self.cc.power_menu;
                 if crate::parts::outlined() {
                     header.card(
@@ -821,24 +916,20 @@ impl crate::panel::Panel {
         }
         let mut elements = Vec::new();
         let clip = layout.clip.to_physical_precise_round(draw.scale);
-        let ts = cx.settings.number("appearance.text_scale");
+        let from = DrawFrom {
+            providers,
+            facts: &facts,
+            ts: cx.settings.number("appearance.text_scale"),
+        };
         for (i, body) in layout.bodies.iter().enumerate() {
             let mut canvas = Canvas::default();
             let mut front = Vec::new();
             if i == 1 {
                 if let Some(detail) = self.cc.detail {
-                    self.cc_detail_draw(
-                        providers,
-                        &facts,
-                        detail,
-                        body,
-                        &mut canvas,
-                        draw.paint,
-                        ts,
-                    );
+                    self.cc_detail_draw(&from, detail, body, &mut canvas, draw.paint);
                 }
             } else {
-                self.cc_tiles_draw(cx, providers, &facts, body, &mut canvas, draw.paint, ts);
+                self.cc_tiles_draw(cx, &from, body, &mut canvas, draw.paint);
             }
             front.extend(canvas.elements(draw));
             elements.extend(crate::draw::cropped(front, clip, draw.scale));
@@ -850,13 +941,16 @@ impl crate::panel::Panel {
     fn cc_tiles_draw(
         &self,
         cx: &Cx,
-        providers: &Providers,
-        facts: &CcFacts,
+        from: &DrawFrom,
         body: &Body,
         canvas: &mut Canvas,
         paint: &mut crate::text::Paint,
-        ts: f64,
     ) {
+        let DrawFrom {
+            providers,
+            facts,
+            ts,
+        } = *from;
         let frame = cx.frame;
         let hold = self
             .cc
@@ -883,11 +977,11 @@ impl crate::panel::Panel {
         };
         for (rect, hit) in &body.hits {
             match *hit {
-                Hit::More(_) => {
-                    canvas
-                        .marks
-                        .push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0))
-                }
+                Hit::More(_) => canvas.marks.push(IconMark {
+                    name: "pan-end-symbolic",
+                    rect: center(rect, BUTTON_ICON),
+                    alpha: 1.0,
+                }),
                 Hit::Page(page) => canvas.shape(
                     center(rect, PAGE_DOT),
                     PAGE_DOT / 2,
@@ -941,11 +1035,11 @@ impl crate::panel::Panel {
                                 .into(),
                             (MORE_MARK, MORE_MARK).into(),
                         );
-                        canvas.marks.push((
-                            "pan-end-symbolic",
-                            more,
-                            if on.is_some() { 0.6 } else { 0.3 },
-                        ));
+                        canvas.marks.push(IconMark {
+                            name: "pan-end-symbolic",
+                            rect: more,
+                            alpha: if on.is_some() { 0.6 } else { 0.3 },
+                        });
                     }
                     // A radio says where it is (the network it is on, on its way) where the name
                     // would be: the icon tells which it is.
@@ -958,17 +1052,17 @@ impl crate::panel::Panel {
                     let name = paint.fit(&name, FONT_SMALL, rect.size.w + SPACE_S);
                     let w = paint.width(&name, FONT_SMALL);
                     let name_y = circle.loc.y + ICON_D + 6 + line_h(FONT_SMALL, ts) / 2;
-                    canvas.texts.push((
-                        name,
-                        FONT_SMALL,
-                        Point::from((rect.loc.x + (rect.size.w - w) / 2, name_y)),
-                        if on.is_some() {
+                    canvas.texts.push(Text {
+                        text: name,
+                        size: FONT_SMALL,
+                        at: Point::from((rect.loc.x + (rect.size.w - w) / 2, name_y)),
+                        color: if on.is_some() {
                             pal().white
                         } else {
                             pal().muted
                         },
-                        1.0,
-                    ));
+                        alpha: 1.0,
+                    });
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
                         canvas.fills.push((
                             circle,
@@ -1038,11 +1132,11 @@ impl crate::panel::Panel {
                             (rect.loc.x + rect.size.w - MORE_MARK - 2, rect.loc.y + 3).into(),
                             (MORE_MARK, MORE_MARK).into(),
                         );
-                        canvas.marks.push((
-                            "pan-end-symbolic",
-                            more,
-                            if on.is_some() { 0.6 } else { 0.3 },
-                        ));
+                        canvas.marks.push(IconMark {
+                            name: "pan-end-symbolic",
+                            rect: more,
+                            alpha: if on.is_some() { 0.6 } else { 0.3 },
+                        });
                     }
                     if let Some(turn) = turning {
                         let side = PIP + 12;
@@ -1099,20 +1193,24 @@ impl crate::panel::Panel {
                         _ if media.is_some_and(|m| m.playing()) => "media-playback-pause-symbolic",
                         _ => "media-playback-start-symbolic",
                     };
-                    canvas.marks.push((icon, center(rect, BUTTON_ICON), 1.0));
+                    canvas.marks.push(IconMark {
+                        name: icon,
+                        rect: center(rect, BUTTON_ICON),
+                        alpha: 1.0,
+                    });
                 }
                 Hit::Item(item) => {
                     let row = item.row();
                     let mut at = rect.loc + Point::from((SPACE_L, rect.size.h / 2));
                     if let Some(icon) = row.icon {
-                        canvas.marks.push((
-                            icon,
-                            Rectangle::new(
+                        canvas.marks.push(IconMark {
+                            name: icon,
+                            rect: Rectangle::new(
                                 (at.x, at.y - BUTTON_ICON / 2).into(),
                                 (BUTTON_ICON, BUTTON_ICON).into(),
                             ),
-                            1.0,
-                        ));
+                            alpha: 1.0,
+                        });
                         at.x += BUTTON_ICON + SPACE_M;
                     }
                     canvas.text((row.name)(), FONT, at, pal().white);
@@ -1134,12 +1232,13 @@ impl crate::panel::Panel {
                         right = cap.loc.x - SPACE_S;
                     }
                     if item.held() {
-                        canvas.rtexts.push((
-                            tr!("control-hold"),
-                            FONT_SMALL,
-                            Point::from((right, rect.loc.y + rect.size.h / 2)),
-                            role(Role::CcDetailOn),
-                        ));
+                        canvas.rtexts.push(Text {
+                            text: tr!("control-hold"),
+                            size: FONT_SMALL,
+                            at: Point::from((right, rect.loc.y + rect.size.h / 2)),
+                            color: role(Role::CcDetailOn),
+                            alpha: 1.0,
+                        });
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
                         canvas.fills.push((
@@ -1171,18 +1270,24 @@ impl crate::panel::Panel {
                 m.title.clone()
             };
             canvas.blocks.push((
-                title,
-                FONT,
-                card.loc + Point::from((SPACE_L, card.size.h / 2 - 20)),
-                pal().white,
+                Text {
+                    text: title,
+                    size: FONT,
+                    at: card.loc + Point::from((SPACE_L, card.size.h / 2 - 20)),
+                    color: pal().white,
+                    alpha: 1.0,
+                },
                 one,
             ));
             if !m.artist.is_empty() {
                 canvas.blocks.push((
-                    m.artist.clone(),
-                    FONT_SMALL,
-                    card.loc + Point::from((SPACE_L, card.size.h / 2 + 2)),
-                    pal().muted,
+                    Text {
+                        text: m.artist.clone(),
+                        size: FONT_SMALL,
+                        at: card.loc + Point::from((SPACE_L, card.size.h / 2 + 2)),
+                        color: pal().muted,
+                        alpha: 1.0,
+                    },
                     one,
                 ));
             }
@@ -1209,9 +1314,12 @@ pub(super) fn switch(canvas: &mut Canvas, at: Point<i32, Logical>, on: bool, alp
             (track.loc.x + track.size.w - d, at.y - d / 2).into(),
             (d, d).into(),
         );
-        canvas
-            .shapes
-            .push((dot, d / 2, if on { pal().lit } else { pal().unlit }, alpha));
+        canvas.shapes.push(Shape {
+            rect: dot,
+            radius: d / 2,
+            color: if on { pal().lit } else { pal().unlit },
+            alpha,
+        });
         return;
     }
     let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
@@ -1224,15 +1332,18 @@ pub(super) fn switch(canvas: &mut Canvas, at: Point<i32, Logical>, on: bool, alp
         (kx, at.y - SWITCH_KNOB / 2).into(),
         (SWITCH_KNOB, SWITCH_KNOB).into(),
     );
-    canvas
-        .shapes
-        .push((knob, SWITCH_KNOB / 2, pal().white, alpha));
-    canvas.shapes.push((
-        track,
-        SWITCH.1 / 2,
-        if on { pal().accent } else { pal().track },
+    canvas.shapes.push(Shape {
+        rect: knob,
+        radius: SWITCH_KNOB / 2,
+        color: pal().white,
         alpha,
-    ));
+    });
+    canvas.shapes.push(Shape {
+        rect: track,
+        radius: SWITCH.1 / 2,
+        color: if on { pal().accent } else { pal().track },
+        alpha,
+    });
 }
 
 #[cfg(test)]

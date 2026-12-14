@@ -26,14 +26,15 @@ const SIZE: u32 = 24;
 pub struct Cursor {
     pub status: CursorImageStatus,
     pub visible: bool,
-    /// The theme's image for an icon at a pixel size: buffer, hotspot and size in screen px.
-    loaded: Option<(
-        CursorIcon,
-        u32,
-        MemoryRenderBuffer,
-        Point<i32, Physical>,
-        Size<i32, Physical>,
-    )>,
+    /// The theme's image for an icon at a pixel size.
+    loaded: Option<(CursorIcon, u32, Image)>,
+}
+
+/// A theme's cursor image: hotspot and size in screen px.
+struct Image {
+    buffer: MemoryRenderBuffer,
+    hotspot: Point<i32, Physical>,
+    size: Size<i32, Physical>,
 }
 
 impl Default for Cursor {
@@ -46,14 +47,7 @@ impl Default for Cursor {
     }
 }
 
-fn load(
-    icon: CursorIcon,
-    px: u32,
-) -> Option<(
-    MemoryRenderBuffer,
-    Point<i32, Physical>,
-    Size<i32, Physical>,
-)> {
+fn load(icon: CursorIcon, px: u32) -> Option<Image> {
     let theme = xcursor::CursorTheme::load(
         &std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "Adwaita".into()),
     );
@@ -74,11 +68,11 @@ fn load(
         Transform::Normal,
         None,
     );
-    Some((
+    Some(Image {
         buffer,
-        Point::from((image.xhot as i32, image.yhot as i32)),
-        Size::from((image.width as i32, image.height as i32)),
-    ))
+        hotspot: Point::from((image.xhot as i32, image.yhot as i32)),
+        size: Size::from((image.width as i32, image.height as i32)),
+    })
 }
 
 impl Subline {
@@ -142,9 +136,18 @@ impl Subline {
                     .as_ref()
                     .is_none_or(|(i, p, ..)| *i != icon || *p != px)
                 {
-                    self.cursor.loaded = load(icon, px).map(|(b, h, s)| (icon, px, b, h, s));
+                    self.cursor.loaded = load(icon, px).map(|image| (icon, px, image));
                 }
-                let Some((_, _, buffer, hotspot, image)) = &self.cursor.loaded else {
+                let Some((
+                    _,
+                    _,
+                    Image {
+                        buffer,
+                        hotspot,
+                        size: image,
+                    },
+                )) = &self.cursor.loaded
+                else {
                     return Vec::new();
                 };
                 let at = pos.to_physical(scale) - hotspot.to_f64();

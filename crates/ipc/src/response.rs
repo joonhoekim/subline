@@ -42,6 +42,8 @@ pub type Reply = Result<Response, String>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+// A reply lives from the request to its serialization; boxing `State` would allocate on every poll.
+#[allow(clippy::large_enum_variant)]
 pub enum Response {
     Version {
         schema: u32,

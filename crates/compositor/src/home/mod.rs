@@ -45,6 +45,10 @@ const GROUP_NAME_GAP: i32 = SPACE_XS;
 /// How far a box reaches past its slots each side; the grid leaves `SPACE_L` on either side.
 const GROUP_OUT: i32 = SPACE_S;
 
+/// What the frequent row is worked out from: how many, the opens, the listings and the hidden
+/// apps' changes, each counted.
+type FrequentFrom = (usize, u64, u64, u64);
+
 #[derive(Default)]
 pub struct Home {
     apps: Option<Vec<App>>,
@@ -72,8 +76,8 @@ pub struct Home {
     /// When each app was opened, read once, and how many times since.
     launches: Option<crate::launches::Launches>,
     opened: u64,
-    /// The frequent row as worked out last, for how many, what it was worked out from.
-    frequent: Option<((usize, u64, u64, u64), Vec<usize>)>,
+    /// The frequent row as worked out last, and what from.
+    frequent: Option<(FrequentFrom, Vec<usize>)>,
     /// The search whose answer was copied.
     copied: Option<String>,
     /// How many times home has been drawn into its texture.

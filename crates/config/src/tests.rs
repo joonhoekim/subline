@@ -1210,7 +1210,8 @@ fn every_list_the_file_holds_reads_back_as_written() {
 
 #[test]
 fn every_key_the_code_builds_is_a_knob() {
-    let mut built: Vec<(String, fn(&Kind) -> bool)> = Vec::new();
+    type FitsKind = fn(&Kind) -> bool;
+    let mut built: Vec<(String, FitsKind)> = Vec::new();
     for edge in subline_gesture::Edge::ALL {
         let knobs = EdgeKnobs::of(edge);
         for key in knobs.zones {

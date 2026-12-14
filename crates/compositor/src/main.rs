@@ -387,12 +387,15 @@ fn start_shell(
     Ok(manager)
 }
 
+/// A display `--headless` asks for: its size in px, and its scale if given.
+type HeadlessDisplay = ((i32, i32), Option<f64>);
+
 /// What the command line asks for; the rest of it are commands to start.
 #[derive(Default)]
 struct Args {
     /// The displays' sizes and scales: the first is the built-in panel, more are monitors to the
     /// right of it.
-    headless: Option<Vec<((i32, i32), Option<f64>)>>,
+    headless: Option<Vec<HeadlessDisplay>>,
     /// Headless, drawn on a GPU's render node (this one, or one found) instead of the CPU.
     gpu: Option<Option<String>>,
     touch_rotation: Option<rotation::Rotation>,
@@ -471,7 +474,7 @@ impl Args {
 }
 
 /// `WxH` or `WxH@scale`.
-fn parse_display(s: &str) -> Result<((i32, i32), Option<f64>), String> {
+fn parse_display(s: &str) -> Result<HeadlessDisplay, String> {
     let (size, scale) = match s.split_once('@') {
         Some((size, scale)) => (
             size,

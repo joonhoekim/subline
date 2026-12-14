@@ -176,8 +176,11 @@ pub struct SavedGrid<'a> {
     pub size: [usize; 2],
     pub current: CellAt,
     /// Each cell with windows: where it is, its focused window from 1, and its windows.
-    pub cells: Vec<(CellAt, usize, Vec<(&'a str, Option<&'a str>)>)>,
+    pub cells: Vec<(CellAt, usize, Vec<SavedWindow<'a>>)>,
 }
+
+/// A saved window's app and title.
+pub type SavedWindow<'a> = (&'a str, Option<&'a str>);
 
 /// The session file a login reads: `grids`, and each display by EDID with the grid it showed.
 pub fn session_json(grids: &[SavedGrid], displays: &[(&str, usize)]) -> String {
@@ -310,6 +313,8 @@ impl<'a> Start<'a> {
 }
 
 impl Compositor {
+    // The builder of a compositor to start; renaming it would touch every test file.
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(size: &str) -> Start<'_> {
         Start {
             size,

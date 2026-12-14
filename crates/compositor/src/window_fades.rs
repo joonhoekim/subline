@@ -267,7 +267,7 @@ impl WindowFades {
         scale: f64,
         alpha: f32,
         now: Instant,
-    ) -> Option<(Rectangle<f64, Logical>, Vec<ShellElement<R>>)>
+    ) -> Option<Late<R>>
     where
         R: Bake,
     {
@@ -680,6 +680,9 @@ fn copy_shm(buffer: &WlBuffer) -> Option<PixmanTexture> {
     .ok()
     .flatten()
 }
+
+/// Where a window late to draw its new size is drawn, and what shows there.
+pub type Late<R> = (Rectangle<f64, Logical>, Vec<ShellElement<R>>);
 
 impl Subline {
     /// A window's surface goes: if its toplevel is still there (its client went at once), its

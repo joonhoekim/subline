@@ -236,13 +236,14 @@ struct StepData {
     figure: Option<String>,
 }
 
+#[derive(Debug)]
 struct Tour {
     chapters: Vec<Chapter>,
     skip: BTreeMap<String, String>,
 }
 
 /// Every problem in `text` as the tour's data, or the chapters and the actions passed over.
-fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<String>> {
+fn parse(text: &str) -> Result<Tour, Vec<String>> {
     let data: Data = toml::from_str(text).map_err(|e| vec![e.to_string()])?;
     let mut problems = Vec::new();
     let mut chapters = Vec::new();
@@ -319,7 +320,10 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
         });
     }
     if problems.is_empty() {
-        Ok((chapters, data.skip))
+        Ok(Tour {
+            chapters,
+            skip: data.skip,
+        })
     } else {
         Err(problems)
     }
@@ -338,9 +342,8 @@ fn is_action(name: &str) -> bool {
 fn tour() -> &'static Tour {
     static TOUR: OnceLock<Tour> = OnceLock::new();
     TOUR.get_or_init(|| {
-        let (chapters, skip) = parse(include_str!("../steps.toml"))
-            .unwrap_or_else(|problems| panic!("steps.toml: {}", problems.join("; ")));
-        Tour { chapters, skip }
+        parse(include_str!("../steps.toml"))
+            .unwrap_or_else(|problems| panic!("steps.toml: {}", problems.join("; ")))
     })
 }
 

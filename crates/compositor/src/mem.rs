@@ -7,8 +7,15 @@ use subline_ipc::{MemRow, MemStatus, ProcessMem};
 
 use crate::state::Subline;
 
-/// By kind and whether the GPU holds it: how many, and their bytes.
-static PICTURES: Mutex<BTreeMap<(&'static str, bool), (u64, u64)>> = Mutex::new(BTreeMap::new());
+/// By kind and whether the GPU holds it.
+static PICTURES: Mutex<BTreeMap<(&'static str, bool), Tally>> = Mutex::new(BTreeMap::new());
+
+/// How many pictures there are, and their bytes.
+#[derive(Default)]
+struct Tally {
+    count: u64,
+    bytes: u64,
+}
 
 /// One picture of `kind` counted while it is alive.
 pub struct Counted {
@@ -21,8 +28,8 @@ impl Counted {
     pub fn new(kind: &'static str, gpu: bool, bytes: u64) -> Self {
         let mut pictures = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
         let entry = pictures.entry((kind, gpu)).or_default();
-        entry.0 += 1;
-        entry.1 += bytes;
+        entry.count += 1;
+        entry.bytes += bytes;
         Self { kind, gpu, bytes }
     }
 }
@@ -31,8 +38,8 @@ impl Drop for Counted {
     fn drop(&mut self) {
         let mut pictures = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(entry) = pictures.get_mut(&(self.kind, self.gpu)) {
-            entry.0 -= 1;
-            entry.1 -= self.bytes;
+            entry.count -= 1;
+            entry.bytes -= self.bytes;
         }
     }
 }
@@ -41,11 +48,11 @@ fn pictures() -> Vec<MemRow> {
     let pictures = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
     pictures
         .iter()
-        .filter(|(_, n)| n.0 > 0)
-        .map(|(&(kind, gpu), &(count, bytes))| MemRow {
+        .filter(|(_, n)| n.count > 0)
+        .map(|(&(kind, gpu), n)| MemRow {
             name: kind.to_owned(),
-            count,
-            bytes,
+            count: n.count,
+            bytes: n.bytes,
             gpu,
         })
         .collect()
@@ -167,13 +174,18 @@ fn gpu() -> (Option<u64>, Option<u64>) {
             }
         }
         if let Some(id) = id {
-            clients.insert(id, (total, resident));
+            clients.insert(id, DrmSizes { total, resident });
         }
     }
-    let sum = |each: fn(&(Option<u64>, Option<u64>)) -> Option<u64>| {
-        clients.values().filter_map(each).reduce(|a, b| a + b)
-    };
-    (sum(|c| c.0), sum(|c| c.1))
+    let sum =
+        |each: fn(&DrmSizes) -> Option<u64>| clients.values().filter_map(each).reduce(|a, b| a + b);
+    (sum(|c| c.total), sum(|c| c.resident))
+}
+
+/// What one DRM client holds, in KiB.
+struct DrmSizes {
+    total: Option<u64>,
+    resident: Option<u64>,
 }
 
 /// An fdinfo size: bytes, or with a unit.

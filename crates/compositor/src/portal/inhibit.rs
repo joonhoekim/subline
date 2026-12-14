@@ -80,6 +80,8 @@ pub(super) struct Backend(pub(super) Tell);
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Inhibit")]
 impl Backend {
+    // The arguments are the portal method's, in the order the D-Bus signature gives them.
+    #[allow(clippy::too_many_arguments)]
     async fn inhibit(
         &self,
         handle: OwnedObjectPath,

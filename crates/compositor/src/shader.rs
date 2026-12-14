@@ -582,6 +582,9 @@ impl Subline {
 }
 
 /// A display's frame drawn offscreen, upside down as GL keeps framebuffers, for the shader.
+/// A commit, and what it changed; None for the whole frame.
+type Change = (CommitCounter, Option<Vec<Rectangle<i32, Physical>>>);
+
 struct Frame {
     output: Output,
     texture: GlesTexture,
@@ -591,8 +594,8 @@ struct Frame {
     id: Id,
     commit: CommitCounter,
     last: Option<Inputs>,
-    /// What each recent commit changed; None for the whole frame.
-    history: VecDeque<(CommitCounter, Option<Vec<Rectangle<i32, Physical>>>)>,
+    /// What each recent commit changed.
+    history: VecDeque<Change>,
     /// The frame through each shader but the last, in order, as of `drawn`.
     between: Vec<GlesTexture>,
     drawn: Option<CommitCounter>,
@@ -829,7 +832,7 @@ pub struct ShaderElement {
     size: Size<i32, Physical>,
     program: GlesTexProgram,
     uniforms: Vec<Uniform<'static>>,
-    history: Vec<(CommitCounter, Option<Vec<Rectangle<i32, Physical>>>)>,
+    history: Vec<Change>,
 }
 
 impl Element for ShaderElement {

@@ -282,7 +282,11 @@ fn a_tap_opens_the_file_with_its_name_as_it_is() {
     open_tab(&c);
     let rows = wait_rows(&c, "the files", |r| r.len() == 2);
     c.tap_rect(rows[0].rect);
-    assert_eq!(home.opened(), [odd.clone()], "one argument, no shell");
+    assert_eq!(
+        home.opened(),
+        std::slice::from_ref(&odd),
+        "one argument, no shell"
+    );
     wait_for("the panel in", || (!c.state().notifications).then_some(()));
     assert!(!home.home().join("Downloads/x").exists());
 

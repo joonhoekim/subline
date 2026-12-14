@@ -40,11 +40,9 @@ fn look_now(file: &Shared) -> Look {
 fn straight(c: [u8; 4]) -> [u8; 4] {
     let a = u32::from(c[3]);
     let up = |v: u8| {
-        if a == 0 {
-            0
-        } else {
-            (u32::from(v) * 255 / a).min(255) as u8
-        }
+        (u32::from(v) * 255)
+            .checked_div(a)
+            .map_or(0, |v| v.min(255) as u8)
     };
     [up(c[0]), up(c[1]), up(c[2]), c[3]]
 }

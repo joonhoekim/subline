@@ -38,12 +38,13 @@ impl crate::panel::Panel {
 
     /// `body`: the one the finger is on, as a detail has its slider too.
     fn slider_value(layout: &CcLayout, body: usize, slider: Slider, x: f64) -> Option<f64> {
-        let (_, _, track) = layout
+        let track = layout
             .bodies
             .get(body)?
             .sliders
             .iter()
-            .find(|(s, _, _)| *s == slider)?;
+            .find(|s| s.slider == slider)?
+            .track;
         Some(((x - track.loc.x as f64) / track.size.w as f64).clamp(0.0, 1.0))
     }
 

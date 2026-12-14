@@ -292,7 +292,6 @@ impl Subline {
         }) {
             return Target::TileUnfull(window.clone());
         }
-        drop(scene);
         if let Some((window, _)) = tiles.iter().find(|(_, r)| {
             self.tile_close(*r)
                 .is_some_and(|(_, hit)| hit.contains(pos))

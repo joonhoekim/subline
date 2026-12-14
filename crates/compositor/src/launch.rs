@@ -37,6 +37,15 @@ const CARD_ICON: i32 = 96;
 const FADED: f64 = 0.005;
 const INITIAL_FONT: f32 = 28.0;
 
+/// A tile's card where the camera shows it: `shown` is its alpha, and a `lined` one is drawn with
+/// the focus line and dimming its window would have.
+struct Placed {
+    id: u64,
+    to: Rectangle<i32, Logical>,
+    shown: f32,
+    lined: bool,
+}
+
 /// The commands launched whose windows are still waited for.
 #[derive(Default)]
 pub struct Launched {
@@ -1141,47 +1150,52 @@ impl Subline {
         if self.launched.comings.is_empty() {
             return Vec::new();
         }
-        let (zoom, placed): (f64, Vec<(u64, Rectangle<i32, Logical>, f32, bool)>) =
-            self.parts(here, |p| {
-                let Desk {
-                    tiles,
-                    shell,
-                    scene: scenery,
-                    ..
-                } = &mut *p.desk;
-                let scene = Scene::of(&p.cx, shell, scenery, p.drag, p.space, p.dialogs);
-                let lifted = tiles.lifted_rect(now);
-                let presence = scenery.camera.presence(now) as f32;
-                let placed = scenery
-                    .comings
-                    .iter()
-                    .filter(|c| lifted.is_some_and(|(id, ..)| id == c.id) == held)
-                    .map(|c| match lifted {
-                        Some((id, rect, s)) if id == c.id => (
-                            c.id,
-                            rect.to_i32_round(),
-                            crate::tiles::lifted_alpha(s),
-                            false,
-                        ),
-                        _ => {
-                            let (rect, k) = (scene.carded_rect(c), tiles.scale(c.id, now));
-                            (
-                                c.id,
-                                Rectangle::new(
-                                    rect.loc + tiles.shift(c.id, now),
-                                    rect.size.upscale(k),
-                                )
-                                .to_i32_round(),
-                                presence * crate::tiles::lifted_alpha(k),
-                                c.waiting,
+        let (zoom, placed): (f64, Vec<Placed>) = self.parts(here, |p| {
+            let Desk {
+                tiles,
+                shell,
+                scene: scenery,
+                ..
+            } = &mut *p.desk;
+            let scene = Scene::of(&p.cx, shell, scenery, p.drag, p.space, p.dialogs);
+            let lifted = tiles.lifted_rect(now);
+            let presence = scenery.camera.presence(now) as f32;
+            let placed = scenery
+                .comings
+                .iter()
+                .filter(|c| lifted.is_some_and(|(id, ..)| id == c.id) == held)
+                .map(|c| match lifted {
+                    Some((id, rect, s)) if id == c.id => Placed {
+                        id: c.id,
+                        to: rect.to_i32_round(),
+                        shown: crate::tiles::lifted_alpha(s),
+                        lined: false,
+                    },
+                    _ => {
+                        let (rect, k) = (scene.carded_rect(c), tiles.scale(c.id, now));
+                        Placed {
+                            id: c.id,
+                            to: Rectangle::new(
+                                rect.loc + tiles.shift(c.id, now),
+                                rect.size.upscale(k),
                             )
+                            .to_i32_round(),
+                            shown: presence * crate::tiles::lifted_alpha(k),
+                            lined: c.waiting,
                         }
-                    })
-                    .collect();
-                (scenery.camera.zoom(now), placed)
-            });
+                    }
+                })
+                .collect();
+            (scenery.camera.zoom(now), placed)
+        });
         let mut elements = Vec::new();
-        for (id, to, shown, lined) in placed {
+        for Placed {
+            id,
+            to,
+            shown,
+            lined,
+        } in placed
+        {
             // A tile with no window yet has the focus line and the dimming a window's would.
             if lined {
                 let Subline {

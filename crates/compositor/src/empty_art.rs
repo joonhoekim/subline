@@ -73,11 +73,13 @@ impl Pane<'_> {
                 frosted(
                     paint,
                     key,
-                    blurred,
-                    place,
-                    settled,
-                    self.resting,
-                    radius,
+                    Glass {
+                        blurred,
+                        cell: place,
+                        size: settled,
+                        fine: self.resting,
+                        radius,
+                    },
                     scale,
                 )
                 .shell_sized(renderer, at.loc, at.size, scale, alpha),
@@ -172,19 +174,27 @@ fn frost_rim(w: f64, h: f64, r: i32, dark: f64, light: f64) -> String {
     )
 }
 
-/// The blurred picture under a cell at `cell` (logical, from the screen's top left) on a screen
-/// drawn at `scale`, rounded, at half the logical size of `size` (`fine`) or a quarter while it
-/// moves: blurred, it needs no more. Kept by `key`, which is to tell the place.
-fn frosted<'a>(
-    paint: &'a mut Paint,
-    key: u64,
-    blurred: &crate::wallpaper::Blurred,
+/// The glass over one cell: what lies under it, blurred, and how it is cut.
+struct Glass<'b> {
+    blurred: &'b crate::wallpaper::Blurred,
+    /// Logical, from the screen's top left.
     cell: Rectangle<f64, Logical>,
     size: Size<i32, Logical>,
+    /// At half the logical size of `size`, or a quarter while it moves: blurred, it needs no more.
     fine: bool,
     radius: i32,
-    scale: f64,
-) -> &'a Label {
+}
+
+/// The blurred picture under a cell on a screen drawn at `scale`, rounded. Kept by `key`, which
+/// is to tell the place.
+fn frosted<'a>(paint: &'a mut Paint, key: u64, glass: Glass, scale: f64) -> &'a Label {
+    let Glass {
+        blurred,
+        cell,
+        size,
+        fine,
+        radius,
+    } = glass;
     use resvg::tiny_skia::{
         FillRule, FilterQuality, Paint as Brush, PathBuilder, Pattern, Pixmap, Rect, SpreadMode,
         Transform,
@@ -208,15 +218,17 @@ fn frosted<'a>(
             (-cell.loc.x * kx) as f32,
             (-cell.loc.y * ky) as f32,
         );
-        let mut brush = Brush::default();
-        brush.shader = Pattern::new(
-            blurred.pixmap.as_ref(),
-            SpreadMode::Pad,
-            FilterQuality::Bilinear,
-            1.0,
-            transform,
-        );
-        brush.anti_alias = true;
+        let brush = Brush {
+            shader: Pattern::new(
+                blurred.pixmap.as_ref(),
+                SpreadMode::Pad,
+                FilterQuality::Bilinear,
+                1.0,
+                transform,
+            ),
+            anti_alias: true,
+            ..Default::default()
+        };
         let r = (radius as f32 / div as f32)
             .min(bw as f32 / 2.0)
             .min(bh as f32 / 2.0);

@@ -182,8 +182,11 @@ pub fn has_words(words: &[String], fields: &[&str]) -> bool {
         .all(|w| fields.iter().any(|f| f.contains(w.as_str())))
 }
 
+/// The rows a list's query shows, by index.
+pub type ListFilter = Box<dyn Fn(&str) -> Vec<usize>>;
+
 /// A list's filter: the indices of the texts that have every word of the query.
-pub fn words_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
+pub fn words_filter(texts: Vec<String>) -> ListFilter {
     Box::new(move |query| {
         let words = words(query);
         texts
@@ -203,7 +206,7 @@ pub fn has_letters(text: &str, word: &str) -> bool {
 
 /// A list's filter that forgives typing: the texts that have every word of the query whole come
 /// first, then those that have each word's letters in order.
-pub fn fuzzy_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
+pub fn fuzzy_filter(texts: Vec<String>) -> ListFilter {
     let texts: Vec<String> = texts.iter().map(|t| t.to_lowercase()).collect();
     Box::new(move |query| {
         let words = words(query);

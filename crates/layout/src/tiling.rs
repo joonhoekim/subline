@@ -216,7 +216,7 @@ impl<W> Tiling<W> {
 
     pub fn len(&self) -> usize {
         match self {
-            Self::Bsp(tiles) => tiles.as_ref().map_or(0, Node::len),
+            Self::Bsp(tiles) => tiles.as_ref().map_or(0, Node::leaf_count),
             Self::Main(tiles) => tiles.windows().len(),
         }
     }

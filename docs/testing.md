@@ -24,7 +24,7 @@
 
 | 단계 | 명령 | 돌리는 것 |
 | --- | --- | --- |
-| 고치는 동안 | `just check [REV]` | `cargo fmt --all --check`, 바뀐 크레이트의 clippy, `just test-changed`가 고른 시험 |
+| 고치는 동안 | `just check [REV]` | `cargo fmt --all --check`, 바뀐 크레이트의 clippy(경고가 하나라도 있으면 실패), `just test-changed`가 고른 시험 |
 | 바꾼 것의 시험 | `just test-changed [REV]` | [바뀐 경로가 고르는 시험](#바뀐-경로가-고르는-시험) |
 | 커밋 전 | `just test` | 모든 크레이트의 시험을 [cargo nextest](#cargo-nextest)로, 그리고 doc 시험 |
 

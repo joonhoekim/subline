@@ -215,18 +215,28 @@ pub fn size_mm(output: &Output) -> (f64, f64) {
     }
 }
 
-/// Panels whose driver reports a size they do not have: (mode, reported, real), in px and mm.
-const SIZE_QUIRKS: &[((i32, i32), (i32, i32), (i32, i32))] = &[
+/// A panel whose driver reports a size it does not have: its mode in px, sizes in mm.
+struct SizeQuirk {
+    mode: (i32, i32),
+    reported: (i32, i32),
+    real: (i32, i32),
+}
+
+const SIZE_QUIRKS: &[SizeQuirk] = &[
     // The Y705's panel through the nt36523 driver patch.
-    ((1904, 3040), (168, 268), (118, 190)),
+    SizeQuirk {
+        mode: (1904, 3040),
+        reported: (168, 268),
+        real: (118, 190),
+    },
 ];
 
 /// A connector's size in mm, as reported unless it is known to be wrong.
 pub fn real_size_mm(mode: (i32, i32), reported: (i32, i32)) -> (i32, i32) {
     SIZE_QUIRKS
         .iter()
-        .find(|(m, r, _)| *m == mode && *r == reported)
-        .map_or(reported, |(_, _, real)| *real)
+        .find(|q| q.mode == mode && q.reported == reported)
+        .map_or(reported, |q| q.real)
 }
 
 /// The point of `rects` nearest `p`.
