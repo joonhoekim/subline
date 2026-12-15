@@ -68,6 +68,8 @@ in
         };
 
         security.polkit.enable = true;
+        # The compositor asks it to go ahead of the session's programs for the CPU.
+        security.rtkit.enable = lib.mkDefault true;
         # The settings app's printers page changes CUPS' queues through this, which asks polkit.
         # Printing itself (services.printing, avahi to find printers) is the system's to turn on;
         # without it the page says the print service does not answer.

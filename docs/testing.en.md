@@ -540,7 +540,7 @@ The memory of a session left on for a long time and the CPU while at rest are me
 
 For when, during work that fills the CPU for a long time (a kernel build), the lock does not answer, a key is entered several times, or a short scroll is swallowed.
 
-- `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]`: records the main thread every second (run queue wait, major faults, the `wchan` of the D state, PSI, `Dirty`, libinput's `lagging behind` and the `input read late` lines). `--load` starts stress-ng in `system.slice` as a build would be, and `none` measures a real build. Results go to `~/subline-checks/<time>-load/`.
+- `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--terminal] [--pid PID]`: records the main thread every second (run queue wait, major faults, the `wchan` of the D state, PSI, `Dirty`, libinput's `lagging behind` and the `input read late` lines). `--load` starts stress-ng in `system.slice` as a build would be, and `none` measures a real build. `--terminal` starts the load in this terminal's cgroup, the one that shares the CPU with the session. Results go to `~/subline-checks/<time>-load/`.
 - The compositor leaves `input read late` when libinput events are read more than 100 ms late, and `input caught up` when it catches up.
 - Turn on alongside: `perf on`, `subline=debug,subline::input=trace` in `rust_log`, `journalctl -f -k -u systemd-logind`.
 - What to do: type the same character, short scrolls, idle sleep, unlocking. For touch, compare `libinput record`, the compositor's trace, and what the app received (`WAYLAND_DEBUG=1`).

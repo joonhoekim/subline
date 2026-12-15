@@ -73,6 +73,7 @@ mod pip;
 mod portal;
 mod power;
 mod preset;
+mod priority;
 mod protocols;
 mod providers;
 mod record;
@@ -220,6 +221,10 @@ fn run(
     if let Some(socket) = restart::restarted() {
         tracing::info!(socket, passed = listening.passed, "restarted");
         restart::adopt();
+    }
+
+    if args.drm {
+        priority::raise();
     }
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;

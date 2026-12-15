@@ -4,9 +4,10 @@
 Samples the compositor's main thread (its run queue wait, major faults, and where it sleeps,
 100 times a second) beside the system's pressure, dirty pages and libinput's lag lines, while a
 load runs in system.slice as a build would (stress-ng through sudo systemd-run), or while
-whatever load there is runs (--load none).
+whatever load there is runs (--load none). --terminal runs the load from here instead, in the
+cgroup of this terminal's session, as a build typed into it would.
 
-    tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]
+    tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--terminal] [--pid PID]
 
 Writes ~/subline-checks/<time>-load/{samples.tsv,report.md}.
 """
@@ -64,7 +65,7 @@ def meminfo():
     return out
 
 
-def start_load(kind, seconds):
+def start_load(kind, seconds, terminal):
     if kind == "none":
         return None
     unit = f"subline-load-{os.getpid()}"
@@ -77,6 +78,8 @@ def start_load(kind, seconds):
     if not stress:
         sys.exit("stress-ng is not on PATH")
     args[0] = stress
+    if terminal:
+        return subprocess.Popen(args)
     subprocess.run(["sudo", "systemd-run", "--quiet", "--collect", "--slice=system.slice", f"--unit={unit}", *args], check=True)
     return unit
 
@@ -85,6 +88,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seconds", type=int, default=120)
     ap.add_argument("--load", choices=["cpu", "io", "both", "none"], default="both")
+    ap.add_argument("--terminal", action="store_true")
     ap.add_argument("--pid", type=int)
     a = ap.parse_args()
 
@@ -98,8 +102,8 @@ def main():
     out = pathlib.Path.home() / "subline-checks" / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-load")
     out.mkdir(parents=True)
 
-    unit = start_load(a.load, a.seconds)
-    print(f"pid {pid}, load {a.load} ({unit or 'none'}), {a.seconds} s -> {out}", flush=True)
+    unit = start_load(a.load, a.seconds, a.terminal)
+    print(f"pid {pid}, load {a.load} ({unit if isinstance(unit, str) else "this terminal" if unit else "none"}), {a.seconds} s -> {out}", flush=True)
 
     rows = []
     states = collections.Counter()
@@ -142,8 +146,11 @@ def main():
                 last = cur
             time.sleep(0.01)
     finally:
-        if unit:
+        if isinstance(unit, str):
             subprocess.run(["sudo", "systemctl", "stop", unit], capture_output=True)
+        elif unit:
+            unit.terminate()
+            unit.wait()
 
     lags = []
     if log.exists():

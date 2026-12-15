@@ -540,7 +540,7 @@ tools/scenes.sh --list
 
 CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나, 키가 여러 번 입력되거나, 짧은 스크롤이 묻힐 때.
 
-- `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--pid PID]`: 메인 스레드를 1초마다 적는다(런큐 대기, major fault, D 상태의 `wchan`, PSI, `Dirty`, libinput `lagging behind`와 `input read late` 줄). `--load`는 stress-ng를 빌드처럼 `system.slice`에서 띄우고, `none`은 진짜 빌드를 잰다. 결과는 `~/subline-checks/<시각>-load/`.
+- `tools/check/under-load.py [--seconds 120] [--load cpu|io|both|none] [--terminal] [--pid PID]`: 메인 스레드를 1초마다 적는다(런큐 대기, major fault, D 상태의 `wchan`, PSI, `Dirty`, libinput `lagging behind`와 `input read late` 줄). `--load`는 stress-ng를 빌드처럼 `system.slice`에서 띄우고, `none`은 진짜 빌드를 잰다. `--terminal`은 부하를 이 터미널의 cgroup에서 띄운다: 세션과 CPU를 나누는 것은 이쪽이다. 결과는 `~/subline-checks/<시각>-load/`.
 - 컴포지터는 libinput 이벤트가 100 ms 넘게 늦게 읽히면 `input read late`, 따라잡으면 `input caught up`을 남긴다.
 - 같이 켤 것: `perf on`, `rust_log`에 `subline=debug,subline::input=trace`, `journalctl -f -k -u systemd-logind`.
 - 할 것: 같은 글자 치기, 짧은 스크롤, 유휴 잠자기, 잠금 풀기. 터치는 `libinput record`, 컴포지터의 trace, 앱이 받은 것(`WAYLAND_DEBUG=1`)을 견준다.

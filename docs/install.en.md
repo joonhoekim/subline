@@ -62,6 +62,7 @@ The NixOS module declares the things below, but Debian has no such place, so the
 | `bluez` | Bluetooth |
 | `pipewire`, `pipewire-pulse`, `wireplumber` | Sound. The settings app calls `pw-dump` and `wpctl` |
 | `upower`, `power-profiles-daemon` | Battery, power mode |
+| `rtkit` | Keeps input and frames ahead under load. Without it the session runs at the usual priority |
 | `iio-sensor-proxy` | Automatic rotation |
 | `accountsservice` | The user's name and picture |
 | `cups`, `cups-pk-helper` | Printers ([Printers](design/printers.en.md)) |

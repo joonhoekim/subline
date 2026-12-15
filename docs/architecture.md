@@ -106,6 +106,7 @@ graph TB
     main["main.rs·log.rs"]
     msg["msg.rs subline msg"]
     restart["restart.rs 제자리 다시 시작"]
+    priority["priority.rs 메인 스레드의 우선순위"]
   end
   subgraph be["백엔드와 기기"]
     backend["backend.rs enum Backend"]
@@ -359,6 +360,7 @@ sequenceDiagram
 ```
 
 - **언제 그릴지**는 `frame.rs`가 출력마다 정하고 백엔드는 그리기만 한다. 출력마다의 단계는 enum 하나(`Stage`: 쉼, vblank 앞의 때를 기다림, 다음 회차에 그림, 화면으로 가는 중)다.
+- **우선순위**: 기기의 세션은 메인 스레드의 nice를 RealtimeKit에 부탁해 -15로 올린다(`priority.rs`). 터미널에서 돌리는 빌드는 세션과 같은 cgroup이라 CPU를 똑같이 나눠 입력과 프레임이 밀리기 때문이다. 앱과 다른 스레드는 0이다. 실시간 스케줄링은 CPU 시간 한도를 넘으면 커널이 세션을 죽이므로 쓰지 않는다. RealtimeKit이 없으면 그대로 돈다.
 - **박자**: `pacing.rs`가 디스플레이마다 최근 걸린 시간과 여유로 vblank 얼마 앞에 그릴지 정한다. 셸이 스스로 움직이는 동안은 늘 바로다. 값과 이유는 [프레임](design/frames.md)에 있다.
 - **한 프레임**: `frame_begin`(시계 `self.frame`과 `tick_motion`, 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`, 셸의 사진 `screenshot.rs`, 화면 복사 `capture.rs`. 같은 `ReadBack`으로 읽는다) → `Backend::render`(GLES는 `GpuStages::frame` 하나로 회전과 화면 셰이더를 입힌다) → `frame_rendered`.
 - **udev의 그리기**: CRTC 색 속성(바뀔 때만) → 셸 요소 → 회전 → 화면 셰이더와 색 단계. 픽셀마다 제 자리만 읽는 셰이더는 아래 프레임의 damage를 그대로 넘기고(`Prepared.local`), 아니면 프레임 전체를 다시 그린다.

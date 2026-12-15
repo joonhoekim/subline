@@ -106,6 +106,7 @@ graph TB
     main["main.rs·log.rs"]
     msg["msg.rs subline msg"]
     restart["restart.rs restart in place"]
+    priority["priority.rs the main thread's priority"]
   end
   subgraph be["Backends and the device"]
     backend["backend.rs enum Backend"]
@@ -359,6 +360,7 @@ sequenceDiagram
 ```
 
 - **When to draw** is decided per output by `frame.rs`, and the backend only draws. The stage of each output is one enum (`Stage`: idle, waiting for the moment before vblank, drawing on the next turn of the loop, on its way to the screen).
+- **Priority**: a session on the device asks RealtimeKit to raise its main thread to nice -15 (`priority.rs`). A build in a terminal is in the session's own cgroup and would share the CPU with it evenly, so input and frames would come late. Apps and the other threads stay at 0. Real-time scheduling is not used: past its limit of CPU time the kernel kills the session. Without RealtimeKit it runs as it is.
 - **Pacing**: `pacing.rs` decides, per display, how long before vblank to draw from the time recently taken and a margin. While the shell is moving by itself it is always immediate. The values and the reasons are in [Frames](design/frames.en.md).
 - **One frame**: `frame_begin` (the clock `self.frame` and `tick_motion`, once per turn of the loop) → stages (rotation capture `turn.rs`, the shell's shot `screenshot.rs`, screen copy `capture.rs`. They read with the same `ReadBack`) → `Backend::render` (GLES applies rotation and the screen shader with the one `GpuStages::frame`) → `frame_rendered`.
 - **Drawing in udev**: CRTC color properties (only when they change) → shell elements → rotation → the screen shader and color stages. A shader in which each pixel reads only its own position passes on the damage of the frame below as it is (`Prepared.local`), otherwise the whole frame is redrawn.

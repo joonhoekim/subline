@@ -62,6 +62,7 @@ NixOS 모듈은 아래 것을 선언하지만 Debian에는 그런 자리가 없�
 | `bluez` | 블루투스 |
 | `pipewire`, `pipewire-pulse`, `wireplumber` | 소리. 설정 앱이 `pw-dump`와 `wpctl`을 부른다 |
 | `upower`, `power-profiles-daemon` | 배터리, 전원 모드 |
+| `rtkit` | 부하 아래에서도 입력과 프레임을 앞세우기. 없으면 보통 우선순위로 돈다 |
 | `iio-sensor-proxy` | 자동 회전 |
 | `accountsservice` | 사용자 이름과 사진 |
 | `cups`, `cups-pk-helper` | 프린터([프린터](design/printers.md)) |

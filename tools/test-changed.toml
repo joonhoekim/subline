@@ -172,6 +172,7 @@ paths = [
   "crates/compositor/src/launch.rs",
   "crates/compositor/src/launches.rs",
   "crates/compositor/src/open.rs",
+  "crates/compositor/src/priority.rs",
   "crates/compositor/src/restart.rs",
   "crates/compositor/src/listening.rs",
   "crates/compositor/src/session.rs",
