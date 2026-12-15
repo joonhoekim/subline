@@ -933,7 +933,7 @@ fn the_gpu_buffer_holds_a_whole_frame() {
 
 /// Turned a quarter, a screenshot is upright and the buffer stays in the panel's own pixels.
 fn a_turned_display(compositor: &Compositor) -> PerfStatus {
-    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    let window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || {
         (compositor.focused_app()? == "test.a").then_some(())
     });
@@ -942,6 +942,9 @@ fn a_turned_display(compositor: &Compositor) -> PerfStatus {
     compositor.send(Request::Sensor("left-up".into()));
     wait_for("turned", || {
         (compositor.outputs().outputs[0].transform == "90").then_some(())
+    });
+    wait_for("the window drawn at the turned width", || {
+        (window.drawn_width.load(Ordering::Relaxed) == 800).then_some(())
     });
     compositor.wait_still();
     let shot = compositor.screenshot();
