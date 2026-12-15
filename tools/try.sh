@@ -106,6 +106,10 @@ EOF
 run)
     shift
     need
+    # The dev shell's GTK schemas: without them a GTK app ends at its first file or colour dialog.
+    if [ -n "${SUBLINE_SCHEMAS:-}" ]; then
+        export XDG_DATA_DIRS="$SUBLINE_SCHEMAS:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    fi
     env -u SUBLINE_SOCKET -u DISPLAY XDG_RUNTIME_DIR="$DIR" WAYLAND_DISPLAY="$WAYLAND" \
         XDG_CONFIG_HOME="$DIR/config" XDG_STATE_HOME="$DIR/state" \
         setsid dbus-run-session -- "$@" >> "$STATE/run.log" 2>&1 < /dev/null &

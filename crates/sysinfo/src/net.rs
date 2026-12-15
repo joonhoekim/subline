@@ -8,7 +8,8 @@ use crate::{Availability, Root, Sampler, rate};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Network {
     pub at: Instant,
-    /// Without loopback.
+    /// The hardware's: what a bridge, a container or a tunnel carries goes through one of them and
+    /// would count twice. All but loopback where none is (a container of its own).
     pub interfaces: Vec<Interface>,
 }
 
@@ -95,9 +96,14 @@ impl Sampler for Network {
             .read("/proc/net/wireless")
             .map(|t| parse_wireless(&t))
             .unwrap_or_default();
-        let interfaces = parse(&root.read("/proc/net/dev")?)
+        let mut counted = parse(&root.read("/proc/net/dev")?);
+        counted.retain(|(name, _, _)| name != "lo");
+        let hardware = |name: &str| root.path(format!("/sys/class/net/{name}/device")).exists();
+        if counted.iter().any(|(name, _, _)| hardware(name)) {
+            counted.retain(|(name, _, _)| hardware(name));
+        }
+        let interfaces = counted
             .into_iter()
-            .filter(|(name, _, _)| name != "lo")
             .map(|(name, received, sent)| {
                 let before = prev.and_then(|p| p.interfaces.iter().find(|i| i.name == name));
                 let sys = format!("/sys/class/net/{name}");
@@ -164,6 +170,21 @@ mod tests {
         let next = Network::sample(&root, Some(&first), at + Duration::from_millis(500)).unwrap();
         assert_eq!(next.interfaces[0].receive_rate, Some(4000.0));
         assert_eq!(next.interfaces[0].send_rate, Some(0.0));
+    }
+
+    #[test]
+    fn virtual_interfaces_count_only_where_there_is_no_other() {
+        let tree = Tree::new();
+        let line = |name: &str| format!("{name}: 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0\n");
+        let dev: String = ["lo", "veth0", "docker0", "eth0"].map(line).concat();
+        tree.file("/proc/net/dev", &dev);
+        let names = || -> Vec<String> {
+            let network = Network::sample(&tree.root(), None, Instant::now()).unwrap();
+            network.interfaces.into_iter().map(|i| i.name).collect()
+        };
+        assert_eq!(names(), ["veth0", "docker0", "eth0"]);
+        tree.dir("/sys/class/net/eth0/device");
+        assert_eq!(names(), ["eth0"]);
     }
 
     #[test]

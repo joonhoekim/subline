@@ -11,6 +11,8 @@ const SECTOR: u64 = 512;
 pub struct Disks {
     pub at: Instant,
     pub devices: Vec<Device>,
+    /// The file systems on this machine's disks, one for each, the root first and then by path.
+    /// A boot partition is there only while it is nearly full.
     pub mounts: Vec<Mount>,
 }
 
@@ -27,6 +29,7 @@ pub struct Device {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mount {
+    /// The source as /proc/self/mounts names it; a ZFS pool's name.
     pub device: String,
     pub path: String,
     pub fstype: String,
@@ -39,6 +42,21 @@ pub struct Space {
     pub used: u64,
     /// What an ordinary user can still write.
     pub available: u64,
+}
+
+/// From this share on a file system is nearly full.
+const NEARLY_FULL: f64 = 0.9;
+
+impl Space {
+    /// Used, 0..1, of what an ordinary user can fill: 1 with nothing left to write, though blocks
+    /// are kept for the system.
+    pub fn share(&self) -> f64 {
+        self.used as f64 / (self.used + self.available).max(1) as f64
+    }
+
+    pub fn nearly_full(&self) -> bool {
+        self.share() >= NEARLY_FULL
+    }
 }
 
 /// The file system holding `path`.
@@ -93,24 +111,113 @@ fn unescape(field: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// File systems on block devices, once each: pseudo and network file systems (whose statvfs can
-/// hang) have no /dev path, and read-only images (snaps) are left out.
-pub(crate) fn parse_mounts(mounts: &str) -> Vec<(String, String, String)> {
-    let mut seen: Vec<(String, String, String)> = Vec::new();
+/// Where a boot loader's partitions are mounted.
+const BOOT: [&str; 4] = ["/boot", "/boot/efi", "/boot/firmware", "/efi"];
+
+/// File systems that are read-only images by nature.
+const IMAGES: [&str; 5] = ["squashfs", "erofs", "iso9660", "cramfs", "romfs"];
+
+/// A file system to show, before its space is asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Source {
+    device: String,
+    /// The shortest of the paths it is mounted at.
+    path: String,
+    fstype: String,
+    /// Every path whose space adds up to its own: a ZFS pool's datasets, else `path` alone.
+    parts: Vec<String>,
+}
+
+/// What /proc/self/mounts shows of one path.
+struct Line<'a> {
+    source: &'a str,
+    path: String,
+    fstype: &'a str,
+    read_only: bool,
+    /// Mounted on demand, and let go when nobody asks.
+    automount: bool,
+}
+
+/// The file systems on disks, once each, the root first and then by path. Pseudo and network file
+/// systems (whose statvfs can hang) have no /dev path and are left out, as are read-only images.
+pub(crate) fn parse_mounts(mounts: &str) -> Vec<Source> {
+    let mut lines: Vec<Line> = Vec::new();
     for l in mounts.lines() {
         let mut w = l.split_whitespace();
-        let (Some(device), Some(path), Some(fstype)) = (w.next(), w.next(), w.next()) else {
+        let (Some(source), Some(path), Some(fstype)) = (w.next(), w.next(), w.next()) else {
             continue;
         };
-        if !device.starts_with("/dev/")
-            || fstype == "squashfs"
-            || seen.iter().any(|(d, _, _)| d == device)
-        {
+        let path = unescape(path);
+        let mut automount = fstype == "autofs";
+        // The last mounted at a path hides the others.
+        lines.retain(|l| {
+            automount |= l.path == path && l.automount;
+            l.path != path
+        });
+        lines.push(Line {
+            source,
+            path,
+            fstype,
+            read_only: w.next().is_some_and(|o| o.split(',').any(|o| o == "ro")),
+            automount,
+        });
+    }
+    let mut found: Vec<Source> = Vec::new();
+    let mut datasets: Vec<&str> = Vec::new();
+    for l in &lines {
+        let zfs = l.fstype == "zfs";
+        let image = IMAGES.contains(&l.fstype) || l.read_only && l.source.starts_with("/dev/loop");
+        // Asking a boot partition for its space would keep its automount from ever letting go.
+        let held = l.automount && BOOT.contains(&l.path.as_str());
+        if !(zfs || l.source.starts_with("/dev/")) || image || held {
             continue;
         }
-        seen.push((device.to_owned(), unescape(path), fstype.to_owned()));
+        let device = if zfs {
+            if l.source.contains('@') || datasets.contains(&l.source) {
+                continue;
+            }
+            datasets.push(l.source);
+            l.source.split('/').next().unwrap_or(l.source)
+        } else {
+            l.source
+        };
+        match found.iter_mut().find(|f| f.device == device) {
+            Some(f) => {
+                if l.path.len() < f.path.len() {
+                    f.path.clone_from(&l.path);
+                }
+                if zfs {
+                    f.parts.push(l.path.clone());
+                } else {
+                    f.parts = vec![f.path.clone()];
+                }
+            }
+            None => found.push(Source {
+                device: unescape(device),
+                path: l.path.clone(),
+                fstype: l.fstype.to_owned(),
+                parts: vec![l.path.clone()],
+            }),
+        }
     }
-    seen
+    found.sort_by(|a, b| (a.path != "/", &a.path).cmp(&(b.path != "/", &b.path)));
+    found
+}
+
+impl Source {
+    /// Its space with `ask` for one path's; a pool's datasets each tell their own use and the same
+    /// room left.
+    fn space(&self, ask: impl Fn(&str) -> Option<Space>) -> Option<Space> {
+        let parts: Vec<Space> = self.parts.iter().filter_map(|p| ask(p)).collect();
+        let used = parts.iter().map(|s| s.used).sum();
+        let free = parts.iter().map(|s| s.total.saturating_sub(s.used)).max()?;
+        Some(Space {
+            total: used + free,
+            used,
+            available: parts.iter().map(|s| s.available).max()?,
+        })
+        .filter(|s| s.total > 0)
+    }
 }
 
 impl Sampler for Disks {
@@ -141,14 +248,15 @@ impl Sampler for Disks {
             .collect();
         let mounts = parse_mounts(&root.read("/proc/self/mounts").unwrap_or_default())
             .into_iter()
-            .filter_map(|(device, path, fstype)| {
+            .filter_map(|source| {
                 Some(Mount {
-                    space: space(root.path(&path))?,
-                    device,
-                    path,
-                    fstype,
+                    space: source.space(|path| space(root.path(path)))?,
+                    device: source.device,
+                    path: source.path,
+                    fstype: source.fstype,
                 })
             })
+            .filter(|m| !BOOT.contains(&m.path.as_str()) || m.space.nearly_full())
             .collect();
         Some(Disks {
             at,
@@ -211,19 +319,116 @@ mod tests {
         assert_eq!(next.devices[0].write_rate, Some(0.0));
     }
 
+    fn paths(mounts: &str) -> Vec<String> {
+        parse_mounts(mounts).into_iter().map(|f| f.path).collect()
+    }
+
     #[test]
     fn mounts_once_each_without_pseudo_file_systems() {
         let mounts = "sysfs /sys sysfs rw 0 0
 tmpfs /run tmpfs rw 0 0
+/dev/sdb1 /run/media/jh/My\\040Disk vfat rw 0 0
+/dev/sda2 /nix/store ext4 ro 0 0
 /dev/sda2 / ext4 rw 0 0
 /dev/sda2 /var/bind ext4 rw 0 0
 /dev/loop3 /snap/core/1 squashfs ro 0 0
+/dev/loop4 /var/lib/waydroid/rootfs ext4 ro,relatime 0 0
+/dev/loop5 /data/image ext4 rw 0 0
+/dev/sr0 /media/cd iso9660 ro 0 0
 server:/export /net nfs4 rw 0 0
-/dev/sdb1 /media/My\\040Disk vfat rw 0 0
+jh@host: /home/jh/far fuse.sshfs rw 0 0
+/dev/sdc1:/dev/sdd1 /data bcachefs rw 0 0
+/dev/sde1 /home ext4 rw 0 0
+";
+        assert_eq!(
+            paths(mounts),
+            [
+                "/",
+                "/data",
+                "/data/image",
+                "/home",
+                "/run/media/jh/My Disk"
+            ]
+        );
+    }
+
+    #[test]
+    fn btrfs_subvolumes_are_one_by_the_shortest_path() {
+        let mounts = "/dev/sda2 /home btrfs rw,subvol=/home 0 0
+/dev/sda2 /var/log btrfs rw,subvol=/log 0 0
+/dev/sda2 / btrfs rw,subvol=/root 0 0
 ";
         let found = parse_mounts(mounts);
-        let paths: Vec<&str> = found.iter().map(|(_, p, _)| p.as_str()).collect();
-        assert_eq!(paths, ["/", "/media/My Disk"]);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].path.as_str(), found[0].parts.len()), ("/", 1));
+    }
+
+    #[test]
+    fn a_zfs_pool_is_one_with_its_datasets_added_up() {
+        let mounts = "rpool/root / zfs rw 0 0
+rpool/home /home zfs rw 0 0
+rpool/home /srv/bind zfs rw 0 0
+rpool/home@monday /home/.zfs/snapshot/monday zfs ro 0 0
+tank /tank zfs rw 0 0
+";
+        let found = parse_mounts(mounts);
+        assert_eq!(paths(mounts), ["/", "/tank"]);
+        assert_eq!(
+            (found[0].device.as_str(), found[0].parts.len()),
+            ("rpool", 2)
+        );
+        let space = found[0]
+            .space(|path| {
+                let used = if path == "/" { 20 } else { 400 };
+                Some(Space {
+                    total: used + 80,
+                    used,
+                    available: 80,
+                })
+            })
+            .unwrap();
+        assert_eq!((space.total, space.used, space.available), (500, 420, 80));
+    }
+
+    #[test]
+    fn the_last_mounted_at_a_path_is_the_one_in_sight() {
+        assert_eq!(
+            paths("/dev/sda1 /mnt ext4 rw 0 0\n/dev/sdb1 /mnt ext4 rw 0 0\n").len(),
+            1
+        );
+        assert!(paths("/dev/sda1 /mnt ext4 rw 0 0\ntmpfs /mnt tmpfs rw 0 0\n").is_empty());
+        let auto = |path| {
+            paths(&format!(
+                "systemd-1 {path} autofs rw 0 0\n/dev/sda1 {path} vfat rw 0 0\n"
+            ))
+        };
+        assert_eq!(auto("/data"), ["/data"]);
+        assert!(auto("/efi").is_empty(), "its automount may let go");
+    }
+
+    #[test]
+    fn a_boot_partition_waits_until_it_is_nearly_full() {
+        let tree = Tree::new();
+        tree.file("/proc/diskstats", "")
+            .file("/proc/self/mounts", "/dev/sda1 /boot vfat rw 0 0\n")
+            .dir("/boot");
+        let shown = Disks::sample(&tree.root(), None, Instant::now())
+            .unwrap()
+            .mounts;
+        let full = space(tree.root().path("/boot")).unwrap().nearly_full();
+        assert_eq!(shown.len(), full as usize);
+        let space = |used| Space {
+            total: 100,
+            used,
+            available: 100 - used,
+        };
+        assert!(!space(89).nearly_full() && space(90).nearly_full());
+        let reserved = Space {
+            total: 100,
+            used: 95,
+            available: 0,
+        };
+        assert_eq!(reserved.share(), 1.0);
     }
 
     #[test]

@@ -494,7 +494,7 @@ pub static KNOBS: &[Knob] = &[
     flag("control_center.pages", || tr!("setting-control-center-pages"), false, || tr!("setting-control-center-pages-about")),
     number("control_center.page_rows", || tr!("setting-control-center-page-rows"), 3.0, 1.0, 8.0, Unit::Count, || tr!("setting-control-center-page-rows-about")),
     flag("control_center.show_unavailable", || tr!("setting-control-center-show-unavailable"), false, || tr!("setting-control-center-show-unavailable-about")),
-    choice("panel.system_style", || tr!("setting-panel-system-style"), &["follow", "list", "cards", "graphs", "dots"], "follow", || tr!("setting-panel-system-style-about")),
+    choice("panel.system_style", || tr!("setting-panel-system-style"), &["follow", "list", "cards", "dots"], "follow", || tr!("setting-panel-system-style-about")),
     choice("monitor.sensors", || tr!("setting-monitor-sensors"), Sensors::NAMES, Sensors::Auto.name(), || tr!("setting-monitor-sensors-about")),
     flag("input_pad.auto", || tr!("setting-input-pad-auto"), false, || tr!("setting-input-pad-auto-about")),
     flag("input_pad.ask", || tr!("setting-input-pad-ask"), false, || tr!("setting-input-pad-ask-about")),

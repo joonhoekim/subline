@@ -138,7 +138,6 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("panel.system_style", "follow") => tr!("choice-system-follow"),
         ("panel.system_style", "list") => tr!("choice-system-list"),
         ("panel.system_style", "cards") => tr!("choice-system-cards"),
-        ("panel.system_style", "graphs") => tr!("choice-system-graphs"),
         ("panel.system_style", "dots") => tr!("choice-system-dots"),
         ("power.lid", "suspend") | ("power.key", "suspend") => tr!("choice-power-suspend"),
         ("power.lid", "off") | ("power.key", "off") => tr!("choice-power-off"),
@@ -204,7 +203,8 @@ fn looks() -> Vec<String> {
         .collect()
 }
 
-pub fn look_label(name: &str) -> String {
+/// A look's name for people: a built-in one's by its words, one's own by what its file calls it.
+pub fn look_title(name: &str) -> String {
     match name {
         "default" => tr!("choice-look-default"),
         "dots" => tr!("choice-look-dots"),
@@ -215,8 +215,95 @@ pub fn look_label(name: &str) -> String {
         "glass" => tr!("choice-look-glass"),
         "paper" => tr!("choice-look-paper"),
         "braun" => tr!("choice-look-braun"),
-        other => tr!("choice-look-user", name = other),
+        other => subline_config::look_file::title(other).unwrap_or_else(|| other.to_owned()),
     }
+}
+
+pub fn look_label(name: &str) -> String {
+    match subline_look::built_in(name) {
+        Some(_) => look_title(name),
+        None => tr!("choice-look-user", name = look_title(name)),
+    }
+}
+
+/// What a look is told apart by at a glance: its panel, and on it its text, what is lit, its
+/// accent and its outline. None for one whose file does not read.
+type Swatch = Option<[[u8; 4]; 5]>;
+
+fn swatch(name: &str) -> Swatch {
+    let p = subline_config::look_file::named(name).ok()?.palette;
+    let solid = |[r, g, b, _]: [u8; 4]| [r, g, b, 255];
+    Some([p.panel_bg, p.white, p.lit, p.accent, p.edge].map(solid))
+}
+
+fn draw_swatch(cr: &gtk::cairo::Context, height: f64, colors: [[u8; 4]; 5]) {
+    let set = |c: [u8; 4]| {
+        let [r, g, b, a] = c.map(|v| f64::from(v) / 255.0);
+        cr.set_source_rgba(r, g, b, a);
+    };
+    let [panel, dots @ .., edge] = colors;
+    let (r, turn) = (height / 2.0 - 0.5, std::f64::consts::FRAC_PI_2);
+    let right = SWATCH_WIDTH - 0.5 - r;
+    cr.arc(r + 0.5, height / 2.0, r, turn, 3.0 * turn);
+    cr.arc(right, height / 2.0, r, -turn, turn);
+    cr.close_path();
+    set(panel);
+    let _ = cr.fill_preserve();
+    set(edge);
+    cr.set_line_width(1.0);
+    let _ = cr.stroke();
+    for (i, dot) in dots.into_iter().enumerate() {
+        set(dot);
+        let x = SWATCH_WIDTH * (i + 1) as f64 / (dots.len() + 1) as f64;
+        cr.arc(x, height / 2.0, height / 5.0, 0.0, 4.0 * turn);
+        let _ = cr.fill();
+    }
+}
+
+const SWATCH_WIDTH: f64 = 52.0;
+const SWATCH_HEIGHT: f64 = 20.0;
+
+/// Each look by its name with its swatch before it; the list's items are the looks' names.
+fn look_items() -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        let swatch = gtk::DrawingArea::new();
+        swatch.set_content_width(SWATCH_WIDTH as i32);
+        swatch.set_content_height(SWATCH_HEIGHT as i32);
+        swatch.set_valign(gtk::Align::Center);
+        line.append(&swatch);
+        line.append(&gtk::Label::builder().xalign(0.0).build());
+        item.set_child(Some(&line));
+    });
+    factory.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let (Some(line), Some(name)) = (
+            item.child(),
+            item.item().and_downcast::<gtk::StringObject>(),
+        ) else {
+            return;
+        };
+        let name = name.string();
+        if let Some(area) = line.first_child().and_downcast::<gtk::DrawingArea>() {
+            let colors = swatch(&name);
+            area.set_visible(colors.is_some());
+            area.set_draw_func(move |_, cr, _, height| {
+                if let Some(colors) = colors {
+                    draw_swatch(cr, height as f64, colors);
+                }
+            });
+        }
+        if let Some(label) = line.last_child().and_downcast::<gtk::Label>() {
+            label.set_text(&look_label(&name));
+        }
+    });
+    factory
 }
 
 /// The keyboard shapes there are: the built-in one (empty), then the files in the osk folder.
@@ -273,8 +360,17 @@ struct Named {
     key: &'static str,
     names: fn() -> Vec<String>,
     label: fn(&str) -> String,
-    /// Each name is a font family, shown in itself.
-    faces: bool,
+    drawn: Drawn,
+}
+
+/// How a list of names draws each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Drawn {
+    Words,
+    /// A font family, in itself.
+    Faces,
+    /// A look, with its colours.
+    Looks,
 }
 
 /// The font families installed after the system's own choice (empty), only the fixed-width ones
@@ -348,57 +444,78 @@ const NAMED: [Named; 9] = [
         key: "lock.style",
         names: lock_styles,
         label: lock_style_label,
-        faces: false,
+        drawn: Drawn::Words,
     },
     Named {
         key: "keyboard.osk_layout",
         names: osk_layouts,
         label: osk_layout_label,
-        faces: false,
+        drawn: Drawn::Words,
     },
     Named {
         key: "appearance.look",
         names: looks,
         label: look_label,
-        faces: false,
+        drawn: Drawn::Looks,
     },
     Named {
         key: "launch.terminal",
         names: terminals,
         label: terminal_label,
-        faces: false,
+        drawn: Drawn::Words,
     },
     Named {
         key: "keyboard.sound_pack",
         names: sound_packs,
         label: sound_pack_label,
-        faces: false,
+        drawn: Drawn::Words,
     },
     Named {
         key: "keyboard.skin",
         names: skins,
         label: skin_label,
-        faces: false,
+        drawn: Drawn::Words,
     },
     Named {
         key: "appearance.fonts.sans",
         names: fonts,
         label: font_label,
-        faces: true,
+        drawn: Drawn::Faces,
     },
     Named {
         key: "appearance.fonts.serif",
         names: fonts,
         label: font_label,
-        faces: true,
+        drawn: Drawn::Faces,
     },
     Named {
         key: "appearance.fonts.mono",
         names: mono_fonts,
         label: font_label,
-        faces: true,
+        drawn: Drawn::Faces,
     },
 ];
+
+impl Named {
+    /// The names as a drop-down's list has them, and what else of them it shows: where either is
+    /// not as it was the list is set anew.
+    fn items(&self, names: &[String]) -> Vec<(String, Swatch)> {
+        names
+            .iter()
+            .map(|n| match self.drawn {
+                Drawn::Words | Drawn::Faces => ((self.label)(n), None),
+                Drawn::Looks => ((self.label)(n), swatch(n)),
+            })
+            .collect()
+    }
+
+    fn item_texts<'a>(&self, names: &'a [String], items: &'a [(String, Swatch)]) -> Vec<&'a str> {
+        match self.drawn {
+            Drawn::Words | Drawn::Faces => items.iter().map(|(l, _)| l.as_str()).collect(),
+            Drawn::Looks => names.iter().map(String::as_str).collect(),
+        }
+    }
+}
 
 fn named(key: &str) -> Option<&'static Named> {
     NAMED.iter().find(|n| n.key == key)
@@ -609,6 +726,7 @@ enum Control {
         named: &'static Named,
         drop: gtk::DropDown,
         names: std::cell::RefCell<Vec<String>>,
+        items: std::cell::RefCell<Vec<(String, Swatch)>>,
         list: gtk::StringList,
     },
 }
@@ -675,11 +793,13 @@ impl Control {
             ))),
             Kind::Text if let Some(named) = named(knob.key) => {
                 let names = (named.names)();
-                let labels: Vec<String> = names.iter().map(|n| (named.label)(n)).collect();
-                let list =
-                    gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+                let items = named.items(&names);
+                let list = gtk::StringList::new(&named.item_texts(&names, &items));
                 let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
-                if named.faces {
+                if named.drawn == Drawn::Looks {
+                    drop.set_factory(Some(&look_items()));
+                }
+                if named.drawn == Drawn::Faces {
                     drop.set_expression(Some(gtk::PropertyExpression::new(
                         gtk::StringObject::static_type(),
                         None::<gtk::Expression>,
@@ -712,6 +832,7 @@ impl Control {
                     named,
                     drop,
                     names: names.into(),
+                    items: items.into(),
                     list,
                 }
             }
@@ -786,19 +907,26 @@ impl Control {
                     named,
                     drop,
                     names,
+                    items,
                     list,
                 },
                 Value::Text(t),
             ) => {
-                // Files put in the folder since, and a name the file gives that is not there.
-                for name in (named.names)()
-                    .into_iter()
-                    .chain(std::iter::once(t.to_owned()))
-                {
-                    if !names.borrow().contains(&name) {
-                        list.append(&(named.label)(&name));
-                        names.borrow_mut().push(name);
-                    }
+                // Files put in the folder since or gone from it, and a name the file gives that
+                // is not there.
+                let mut now = (named.names)();
+                if !now.iter().any(|n| n == t) {
+                    now.push(t.to_owned());
+                }
+                let shown = named.items(&now);
+                if *names.borrow() != now || *items.borrow() != shown {
+                    names.replace(now);
+                    list.splice(
+                        0,
+                        list.n_items(),
+                        &named.item_texts(&names.borrow(), &shown),
+                    );
+                    items.replace(shown);
                 }
                 if let Some(i) = names.borrow().iter().position(|n| n == t)
                     && drop.selected() != i as u32
@@ -1118,8 +1246,8 @@ mod tests {
             "#3584e4"
         );
         assert_eq!(
-            value_text(k("panel.system_style"), Value::Choice("graphs")),
-            "그래프"
+            value_text(k("panel.system_style"), Value::Choice("cards")),
+            "게이지 카드"
         );
         assert_eq!(lock_style_label("e"), "E · 점");
         assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");

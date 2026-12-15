@@ -206,6 +206,7 @@ pub struct Panel {
     pub strip: ongoing::StripView,
     pub timer: timer::TimerView,
     pub files: FilesView,
+    pub monitor: monitor::MonitorView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -380,7 +381,7 @@ impl Panel {
             PageId::Notifications => self.notes_size(cx, kit, paint, max_h),
             PageId::Calendar => calendar::size(cx),
             PageId::Timer => timer::size(cx, kit, max_h),
-            PageId::Monitor => monitor::size(cx, kit),
+            PageId::Monitor => monitor::size(cx, kit, max_h),
             PageId::Media => media::size(cx, kit),
             PageId::Files => files::size(cx, kit, self.files_menu_open(), max_h),
             PageId::Tray => self.tray_size(cx, kit, paint, max_h),
@@ -429,7 +430,7 @@ impl Panel {
             (PageId::Timer, input) => self.timer_input(cx, kit, paint, input),
             (PageId::Files, input) => self.files_input(cx, kit, paint, input),
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
-            (PageId::Monitor, _) => false,
+            (PageId::Monitor, input) => self.monitor_input(cx, kit, paint, input),
             (PageId::Clipboard, input) => self.clip_input(cx, kit, paint, input),
             (PageId::ControlCenter, PageInput::Down { slot, pos }) => {
                 self.cc_down(cx, kit, paint, slot, pos);
@@ -477,7 +478,7 @@ impl Panel {
             PageId::Notifications => self.notes_elements(cx, kit, draw, rect),
             PageId::Calendar => self.calendar_elements(cx, kit, draw, rect),
             PageId::Timer => self.timer_elements(cx, kit, draw, rect),
-            PageId::Monitor => monitor::elements(cx, kit, draw, rect),
+            PageId::Monitor => self.monitor_elements(cx, kit, draw, rect),
             PageId::Media => self.media_elements(cx, kit, draw, rect),
             PageId::Files => self.files_elements(cx, kit, draw, rect),
             PageId::Tray => self.tray_elements(cx, kit, draw, rect),

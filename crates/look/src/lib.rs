@@ -16,74 +16,103 @@ pub mod skin;
 pub use builtin::{BUILT_IN, built_in};
 pub use roles::{ROLES, Role};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Palette {
-    pub white: [u8; 4],
-    pub dim: [u8; 4],
-    pub muted: [u8; 4],
-    pub faint: [u8; 4],
-    pub dim_cool: [u8; 4],
-    pub faint_cool: [u8; 4],
-    pub accent: [u8; 4],
-    pub amber: [u8; 4],
-    pub red: [u8; 4],
-    pub panel_bg: [u8; 4],
-    pub osd_bg: [u8; 4],
-    pub card_bg: [u8; 4],
-    pub raised: [u8; 4],
-    pub field_bg: [u8; 4],
-    pub track: [u8; 4],
-    pub hole: [u8; 4],
+macro_rules! palette {
+    ($($(#[$about:meta])* $name:literal $field:ident;)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct Palette {
+            $($(#[$about])* pub $field: [u8; 4]),*
+        }
+
+        /// The shared colours by their names in a look file, in the order one is written in.
+        pub const COLORS: &[&str] = &[$($name),*];
+
+        impl Palette {
+            pub(crate) const BLANK: Palette = Palette { $($field: [0; 4]),* };
+
+            fn colors_mut(&mut self) -> [&mut [u8; 4]; COLORS.len()] {
+                [$(&mut self.$field),*]
+            }
+
+            /// The colour of `name` in a look file, to be set.
+            pub fn slot(&mut self, name: &str) -> Option<&mut [u8; 4]> {
+                match name {
+                    $($name => Some(&mut self.$field),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+palette! {
+    "text" white;
+    "dim" dim;
+    "muted" muted;
+    "faint" faint;
+    "dim_cool" dim_cool;
+    "faint_cool" faint_cool;
+    "accent" accent;
+    "amber" amber;
+    "red" red;
+    "panel" panel_bg;
+    "osd" osd_bg;
+    "card" card_bg;
+    "raised" raised;
+    "field" field_bg;
+    "track" track;
+    "hole" hole;
     /// A card's outline where cards are outlined.
-    pub edge: [u8; 4],
+    "edge" edge;
     /// A dot lit, and one not.
-    pub lit: [u8; 4],
-    pub unlit: [u8; 4],
+    "lit" lit;
+    "unlit" unlit;
     /// Behind home and the empty places.
-    pub ground: [u8; 4],
+    "ground" ground;
     /// What symbolic icons are drawn in.
-    pub icon: [u8; 4],
+    "icon" icon;
     /// What the shell lays over things to set them back: black on a dark look.
-    pub scrim: [u8; 4],
+    "scrim" scrim;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Numbers {
-    Shell,
-    Dots,
-    Segment,
-}
+/// An enum a look file names by words.
+macro_rules! words {
+    ($(#[$about:meta])* $enum:ident { $($(#[$each:meta])* $variant:ident $word:literal),* $(,)? }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum $enum {
+            $($(#[$each])* $variant),*
+        }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Meter {
-    Bar,
-    Dots,
-}
+        impl $enum {
+            pub const WORDS: &[&str] = &[$($word),*];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Toggle {
-    Fill,
-    Dot,
-}
+            pub const fn word(self) -> &'static str {
+                match self {
+                    $($enum::$variant => $word),*
+                }
+            }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Card {
-    Fill,
-    Outline,
+            pub(crate) fn of(word: &str) -> Option<Self> {
+                match word {
+                    $($word => Some($enum::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
 }
+pub(crate) use words;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Corners {
-    Round,
+words!(Numbers { Shell "shell", Dots "dots", Segment "segment" });
+words!(Meter { Bar "bar", Dots "dots" });
+words!(Toggle { Fill "fill", Dot "dot" });
+words!(Card { Fill "fill", Outline "outline" });
+words!(Corners {
+    Round "round",
     /// Cards, panels and buttons nearly square; dots stay round.
-    Square,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Font {
-    Shell,
-    Mono,
-}
+    Square "square",
+});
+words!(Font { Shell "shell", Mono "mono" });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Parts {
@@ -110,29 +139,20 @@ impl Parts {
 /// A square corner's radius.
 pub(crate) const SQUARE: i32 = 3;
 
-/// Whether a look is dark or light, as apps are told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    Dark,
-    Light,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum System {
-    List,
-    Cards,
-    Graphs,
-    Dots,
-}
-
-/// What a glass panel does with what is under it, before its tint and rim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Material {
-    /// Blurred under the tint.
-    Frosted,
-    /// Bent toward the edge as a lens bends it, lit along the rim.
-    Liquid,
-}
+words!(
+    /// Whether a look is dark or light, as apps are told.
+    Tone { Dark "dark", Light "light" }
+);
+words!(System { List "list", Cards "cards", Dots "dots" });
+words!(
+    /// What a glass panel does with what is under it, before its tint and rim.
+    Material {
+        /// Blurred under the tint.
+        Frosted "frosted",
+        /// Bent toward the edge as a lens bends it, lit along the rim.
+        Liquid "liquid",
+    }
+);
 
 /// Panels that show what is under them blurred or bent: drawn only on the GPU, and as
 /// `fallback` where there is none.
@@ -247,6 +267,28 @@ impl Look {
         self
     }
 
+    /// `derive` for a look file over `base` that gives the surfaces' colours `own`: one that
+    /// only `base` gave follows again what it follows, where that is not as it was in `base`.
+    pub(crate) fn derive_over(&mut self, base: &Look, own: u128) {
+        let follows = |role: Role| roles::FOLLOWS.iter().any(|(r, _)| *r == role);
+        for (i, &role) in roles::ALL.iter().enumerate() {
+            if own & (1 << i) == 0
+                && !follows(role)
+                && roles::derive(role, &self.palette) != roles::derive(role, &base.palette)
+            {
+                self.given &= !(1 << i);
+            }
+        }
+        self.derive();
+        for &(role, of) in roles::FOLLOWS {
+            let i = role as usize;
+            if own & (1 << i) == 0 && self.roles[of as usize] != base.roles[of as usize] {
+                self.given &= !(1 << i);
+                self.roles[i] = self.roles[of as usize];
+            }
+        }
+    }
+
     pub(crate) fn derive(&mut self) {
         for (i, role) in roles::ALL.iter().enumerate() {
             if self.given & (1 << i) == 0 {
@@ -270,6 +312,17 @@ pub(crate) fn premultiply(c: [u8; 4]) -> [u8; 4] {
         (c[2] as f64 * a).round() as u8,
         c[3],
     ]
+}
+
+/// `c` as it is before its alpha is multiplied in, as files and colour pickers have it.
+pub fn straight(c: [u8; 4]) -> [u8; 4] {
+    let a = u32::from(c[3]);
+    let up = |v: u8| {
+        (u32::from(v) * 255)
+            .checked_div(a)
+            .map_or(0, |v| v.min(255) as u8)
+    };
+    [up(c[0]), up(c[1]), up(c[2]), c[3]]
 }
 
 /// The shell as it was drawn before looks.
@@ -352,37 +405,6 @@ impl Palette {
         self
     }
 
-    fn colors_mut(&mut self) -> [&mut [u8; 4]; 22] {
-        let Palette {
-            white,
-            dim,
-            muted,
-            faint,
-            dim_cool,
-            faint_cool,
-            accent,
-            amber,
-            red,
-            panel_bg,
-            osd_bg,
-            card_bg,
-            raised,
-            field_bg,
-            track,
-            hole,
-            edge,
-            lit,
-            unlit,
-            ground,
-            icon,
-            scrim,
-        } = self;
-        [
-            white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg,
-            card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim,
-        ]
-    }
-
     /// What a label over `fill` is written in: the look's text where it reads there, else
     /// whichever of the text and the ground stands out more.
     pub fn on(&self, fill: [u8; 4]) -> [u8; 4] {
@@ -392,35 +414,6 @@ impl Palette {
         } else {
             self.ground
         }
-    }
-
-    /// The colour of `name` in a look file, to be set.
-    pub fn slot(&mut self, name: &str) -> Option<&mut [u8; 4]> {
-        Some(match name {
-            "text" => &mut self.white,
-            "dim" => &mut self.dim,
-            "muted" => &mut self.muted,
-            "faint" => &mut self.faint,
-            "dim_cool" => &mut self.dim_cool,
-            "faint_cool" => &mut self.faint_cool,
-            "accent" => &mut self.accent,
-            "amber" => &mut self.amber,
-            "red" => &mut self.red,
-            "panel" => &mut self.panel_bg,
-            "osd" => &mut self.osd_bg,
-            "card" => &mut self.card_bg,
-            "raised" => &mut self.raised,
-            "field" => &mut self.field_bg,
-            "track" => &mut self.track,
-            "hole" => &mut self.hole,
-            "edge" => &mut self.edge,
-            "lit" => &mut self.lit,
-            "unlit" => &mut self.unlit,
-            "ground" => &mut self.ground,
-            "icon" => &mut self.icon,
-            "scrim" => &mut self.scrim,
-            _ => return None,
-        })
     }
 }
 
@@ -634,8 +627,8 @@ mod tests {
             )
         );
         assert_eq!(
-            file::parse("[follow]\nsystem = \"graphs\"\n").map(|l| l.system),
-            Ok(System::Graphs)
+            file::parse("[follow]\nsystem = \"cards\"\n").map(|l| l.system),
+            Ok(System::Cards)
         );
         assert_eq!(
             file::parse("[parts]\nnumbers = \"segment\"\n[follow]\nsystem = \"dots\"\n").map(|l| (
@@ -672,12 +665,13 @@ mod tests {
             "[parts]\nedge = \"2\"",
             "[parts]\ncorners = \"bevel\"",
             "[parts]\nfont = 1",
-            "[follow]\nsystem = \"pie\"",
+            "[follow]\nsystem = \"graphs\"",
             "[follow]\nlock = \"e\"",
             "[glass]\nblur = 41",
             "[glass]\nmaterial = \"water\"",
             "[glass]\nfallback = \"glass\"",
             "[glass]\nshine = 1",
+            "name = 3",
         ] {
             assert!(file::parse(broken).is_err(), "{broken}");
         }
@@ -830,6 +824,78 @@ mod tests {
                 .is_err_and(|e| e.contains("colors.dim"))
         );
         assert!(file::parse_built_in("x", "base = \"dots\"\n").is_err());
+    }
+
+    #[test]
+    fn a_changed_colour_reaches_the_surfaces_its_base_coloured() {
+        let base = default();
+        assert_ne!(base.role(Role::DockBackdrop)[..3], [0x10, 0x20, 0x30]);
+        let mine = file::parse(
+            "[colors]\npanel = \"#102030\"\ntext = \"#ffd27a\"\n[colors.keyboard]\nspecial = \"#402000\"\n[colors.notes]\naction = \"#010203\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            mine.role(Role::DockBackdrop),
+            premultiply([0x10, 0x20, 0x30, 235]),
+            "follows the panel"
+        );
+        assert_eq!(mine.role(Role::OskEnterText), [0xff, 0xd2, 0x7a, 255]);
+        assert_eq!(
+            mine.role(Role::OskEnter),
+            [0x40, 0x20, 0, 255],
+            "the special keys' own"
+        );
+        assert_eq!(mine.role(Role::NotesAction), [1, 2, 3, 255]);
+        assert_eq!(
+            mine.role(Role::TopBarBg),
+            base.role(Role::TopBarBg),
+            "what it did not touch stays as the base gave it"
+        );
+        assert_eq!(
+            file::parse("[colors]\npanel = \"#212429\"\n"),
+            Ok(base),
+            "the same colour again changes nothing"
+        );
+    }
+
+    #[test]
+    fn a_look_written_down_reads_back_as_it_is() {
+        let about = |key: &str| format!("about {key}");
+        for name in BUILT_IN {
+            let look = look(name).tuned([("opacity", 0.35)]);
+            let text = file::to_text(&look, "My \"look\"", &about);
+            assert_eq!(file::parse(&text), Ok(look), "{name}:\n{text}");
+            assert_eq!(file::name(&text).as_deref(), Some("My \"look\""));
+            let uncommented: String = text
+                .split_once("# about surfaces\n")
+                .unwrap()
+                .1
+                .lines()
+                .map(|l| format!("{}\n", l.trim_start_matches('#').trim_start()))
+                .collect();
+            assert!(
+                file::parse(&uncommented).is_ok(),
+                "{name}'s surfaces, uncommented: {:?}",
+                file::parse(&uncommented)
+            );
+        }
+    }
+
+    #[test]
+    fn glass_can_be_taken_off_and_keeps_its_numbers() {
+        let off =
+            file::parse("base = \"glass\"\n[glass]\nmaterial = \"none\"\nblur = 20\n").unwrap();
+        assert_eq!(off.glass, None);
+        assert!(
+            file::parse("[glass]\nmaterial = \"none\"\nblur = 99\n").is_err(),
+            "read as strictly"
+        );
+    }
+
+    #[test]
+    fn a_broken_file_says_where() {
+        assert!(file::parse("base = \"dots\"\n[colors\n").is_err_and(|e| e.starts_with("line 2:")));
+        assert!(file::parse("[glass]\nfallback = \"glass\"\n").is_err_and(|e| e.contains("veil")));
     }
 
     #[test]

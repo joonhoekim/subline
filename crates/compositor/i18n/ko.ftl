@@ -168,17 +168,10 @@ notify-hours-ago = { $h }시간 전
 ## 시스템 탭
 
 monitor-memory = 메모리
-monitor-disk = 디스크
-monitor-disk-rates = 읽기 { $read } · 쓰기 { $write }
 monitor-network = 네트워크
-monitor-network-named = 네트워크 · { $name }
 monitor-no-connection = 연결 없음
 monitor-temperature = 온도
 monitor-battery = 배터리
-monitor-battery-charging = { $percent }% · 충전 중
-monitor-battery-discharging = { $percent }% · 사용 중
-monitor-battery-full = { $percent }% · 충전 완료
-monitor-battery-not-charging = { $percent }% · 충전 안 함
 monitor-cores = 코어 { $count }개
 monitor-of = 전체 { $total }
 monitor-charging = 충전 중
@@ -186,12 +179,12 @@ monitor-discharging = 사용 중
 monitor-full = 충전 완료
 monitor-not-charging = 충전 안 함
 monitor-disk-io = 디스크 입출력
-monitor-disk-short = 읽기 { $read } · 쓰기 { $write }
 monitor-storage = 저장 공간
-monitor-storage-of = 저장 공간 { $space }
-monitor-gpu-disk = GPU · 디스크
-monitor-battery-state = 배터리 { $state }
-monitor-temp-short = 온도
+monitor-each-core = 코어별
+monitor-read = 읽기 { $rate }
+monitor-write = 쓰기 { $rate }
+monitor-system = 시스템
+monitor-free = { $space } 남음
 
 ## 달력 탭
 

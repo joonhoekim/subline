@@ -4,7 +4,7 @@
 use std::{sync::mpsc, time::Instant};
 
 use smithay::reexports::calloop::channel;
-use subline_sysinfo::{self as sysinfo, Availability, Root, Sampler};
+use subline_sysinfo::{self as sysinfo, Root, Sampler};
 
 use super::{Bluetooth, Domain, Network, Periods, Schedule, Update};
 
@@ -21,13 +21,35 @@ pub struct MonitorSample {
 }
 
 impl MonitorSample {
-    /// The GPU that tells how busy it is, else the one that tells its clock.
+    /// The busiest GPU, else one that is about to tell how busy it is, else one that tells its
+    /// clock.
     pub fn gpu_device(&self) -> Option<&sysinfo::gpu::GpuDevice> {
-        let g = self.gpu.as_ref()?;
-        g.devices
+        let devices = &self.gpu.as_ref()?.devices;
+        devices
             .iter()
-            .find(|d| d.busy.is_some())
-            .or_else(|| g.devices.iter().find(|d| d.hz.is_some()))
+            .rev()
+            .filter_map(|d| Some((d, d.usage.percent()?)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(d, _)| d)
+            .or_else(|| {
+                devices
+                    .iter()
+                    .find(|d| d.usage == sysinfo::gpu::Usage::Measuring)
+            })
+            .or_else(|| devices.iter().find(|d| d.hz.is_some()))
+    }
+
+    /// The root's file system (the first where the root is on no disk), or one that is nearly full
+    /// and fuller.
+    pub fn disk_shown(&self) -> Option<&sysinfo::disk::Mount> {
+        let mounts = &self.disks.as_ref()?.mounts;
+        let first = mounts.first()?;
+        mounts
+            .iter()
+            .rev()
+            .filter(|m| m.space.nearly_full() && m.space.share() > first.space.share())
+            .max_by(|a, b| a.space.share().total_cmp(&b.space.share()))
+            .or(Some(first))
     }
 
     /// Read and written [B/s], all disks.
@@ -63,12 +85,12 @@ impl MonitorSample {
     }
 }
 
-/// The monitor's previous sample, for rates, whether there is a GPU to ask, and the temperature
-/// files.
+/// The monitor's previous sample, for rates, the GPUs' reader while someone shows one, and the
+/// temperature files.
 #[derive(Default)]
 struct Monitor {
     prev: Option<MonitorSample>,
-    gpu: Option<Availability>,
+    gpu: Option<sysinfo::gpu::Reader>,
     sensors: Option<Vec<sysinfo::sensors::Input>>,
     /// Read every temperature, not only the processor's.
     all: bool,
@@ -78,7 +100,6 @@ impl Monitor {
     fn sample(&mut self, root: &Root) -> MonitorSample {
         let at = Instant::now();
         let prev = self.prev.take().unwrap_or_default();
-        let gpu = *self.gpu.get_or_insert_with(|| sysinfo::Gpu::probe(root));
         let sample = MonitorSample {
             at: Some(at),
             cpu: sysinfo::Cpu::sample(root, prev.cpu.as_ref(), at),
@@ -86,9 +107,7 @@ impl Monitor {
             disks: sysinfo::Disks::sample(root, prev.disks.as_ref(), at),
             network: sysinfo::Network::sample(root, prev.network.as_ref(), at),
             sensors: self.sensors(root),
-            gpu: (gpu == Availability::Available)
-                .then(|| sysinfo::Gpu::sample(root, None, at))
-                .flatten(),
+            gpu: self.gpu.as_mut().and_then(|g| g.read(root, at)),
         };
         self.prev = Some(sample.clone());
         sample
@@ -172,6 +191,11 @@ pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Periods> 
                             monitor = Monitor::default();
                         }
                         monitor.all = schedule.period(Domain::Sensors).is_some();
+                        if schedule.period(Domain::Gpu).is_none() {
+                            monitor.gpu = None;
+                        } else {
+                            monitor.gpu.get_or_insert_default();
+                        }
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -192,4 +216,75 @@ pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Periods> 
         })
         .expect("sampler thread");
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use sysinfo::{
+        disk::{Mount, Space},
+        gpu::{GpuDevice, Usage},
+    };
+
+    use super::*;
+
+    #[test]
+    fn the_gpu_shown_is_the_busiest() {
+        let shown = |usages: &[Usage]| {
+            let sample = MonitorSample {
+                gpu: Some(sysinfo::Gpu {
+                    devices: usages
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &usage)| GpuDevice {
+                            name: format!("card{i}"),
+                            usage,
+                            hz: Some(1),
+                            max_hz: None,
+                            memory: None,
+                        })
+                        .collect(),
+                }),
+                ..MonitorSample::default()
+            };
+            sample.gpu_device().map(|d| d.name.clone())
+        };
+        use Usage::*;
+        assert_eq!(shown(&[Percent(3.0), Percent(80.0)]).unwrap(), "card1");
+        assert_eq!(shown(&[Percent(0.0), Percent(0.0)]).unwrap(), "card0");
+        assert_eq!(shown(&[Unknown, Measuring, Percent(0.0)]).unwrap(), "card2");
+        assert_eq!(shown(&[Unknown, Measuring]).unwrap(), "card1");
+        assert_eq!(shown(&[Unknown, Unknown]).unwrap(), "card0");
+        assert_eq!(shown(&[]), None);
+    }
+
+    #[test]
+    fn the_disk_shown_is_the_first_until_another_is_nearly_full() {
+        let shown = |used: &[u64]| {
+            let sample = MonitorSample {
+                disks: Some(sysinfo::Disks {
+                    at: Instant::now(),
+                    devices: Vec::new(),
+                    mounts: used
+                        .iter()
+                        .map(|&used| Mount {
+                            device: String::new(),
+                            path: String::new(),
+                            fstype: String::new(),
+                            space: Space {
+                                total: 100,
+                                used,
+                                available: 100 - used,
+                            },
+                        })
+                        .collect(),
+                }),
+                ..MonitorSample::default()
+            };
+            sample.disk_shown().map(|m| m.space.used)
+        };
+        assert_eq!(shown(&[40, 89]), Some(40));
+        assert_eq!(shown(&[40, 91, 95]), Some(95));
+        assert_eq!(shown(&[97, 91]), Some(97));
+        assert_eq!(shown(&[]), None);
+    }
 }

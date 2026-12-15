@@ -24,6 +24,15 @@ pub fn no_scroll<W: IsA<gtk::Widget>>(widget: W) -> W {
     widget
 }
 
+pub fn rgba(c: [u8; 4]) -> gtk::gdk::RGBA {
+    let [r, g, b, a] = c.map(|v| f32::from(v) / 255.0);
+    gtk::gdk::RGBA::new(r, g, b, a)
+}
+
+pub fn bytes(c: &gtk::gdk::RGBA) -> [u8; 4] {
+    [c.red(), c.green(), c.blue(), c.alpha()].map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
+}
+
 /// A round, flat button with an icon, big enough for a finger.
 pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
     let button = gtk::Button::from_icon_name(icon);

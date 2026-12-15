@@ -1,26 +1,22 @@
 //! What the look picked now has of its own, under the look's group: the knobs every look keeps
 //! a value of (`PER_LOOK`: the system tab's style, the lock screen's), then the look's numbers,
-//! each a slider. All are written as `[look.<name>] <tune>` in the file.
+//! each a slider. All are written as `[look.<name>] <tune>` in the file, but for the numbers of
+//! a look of one's own, which are its file's.
 
 use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
-use subline_config::look_file;
+use gtk::glib;
 use subline_i18n::tr;
-use subline_look::{Look, Tune};
+use subline_look::Tune;
 
 use crate::{
     file::Shared,
-    knobs::{self, look_label},
+    knobs::{self, look_title},
     widgets::icon_button,
 };
 
-/// The look `name` is: a built-in one, or one's own file as it reads now.
-fn look_of(name: &str) -> Option<Look> {
-    subline_look::built_in(name).or_else(|| look_file::load(&look_file::FOLDER.path(name)?).ok())
-}
-
-fn title(tune: &str) -> String {
+pub fn title(tune: &str) -> String {
     match tune {
         "opacity" => tr!("tune-opacity"),
         "blur" => tr!("tune-blur"),
@@ -48,6 +44,10 @@ pub fn value_text(tune: &Tune, value: f64) -> String {
     }
 }
 
+fn reset_tip(tune: &Tune) -> String {
+    tr!("knob-reset", value = value_text(tune, tune.value as f64))
+}
+
 struct TuneRow {
     tune: Tune,
     scale: gtk::Scale,
@@ -73,13 +73,27 @@ pub fn group(file: &Shared) -> adw::PreferencesGroup {
     let (g, weak) = (group.clone(), Rc::downgrade(file));
     file.listen(move |settings| {
         let name = settings.text("appearance.look");
-        let tunes = look_of(name).map(|l| l.tunes()).unwrap_or_default();
+        let Some(file) = weak.upgrade() else { return };
+        let tunes = crate::looks::read(&file, name)
+            .map(|l| l.tunes())
+            .unwrap_or_default();
+        g.set_title(&glib::markup_escape_text(&tr!(
+            "tunes-title",
+            look = look_title(name)
+        )));
         let mut now = shown.borrow_mut();
-        if now.look != name || !now.rows.iter().map(|r| r.tune).eq(tunes.iter().copied()) {
+        // Not by value: a slider of one's own look turns that itself, and stays under the finger.
+        let of = |t: &Tune| (t.name, t.max, t.step);
+        if now.look != name
+            || !now
+                .rows
+                .iter()
+                .map(|r| of(&r.tune))
+                .eq(tunes.iter().map(of))
+        {
             for row in rows.borrow_mut().drain(..) {
                 g.remove(&row);
             }
-            g.set_title(&tr!("tunes-title", look = look_label(name)));
             now.look = name.to_owned();
             now.rows = tunes
                 .iter()
@@ -91,7 +105,11 @@ pub fn group(file: &Shared) -> adw::PreferencesGroup {
                 })
                 .collect();
         }
-        for r in &now.rows {
+        for (r, tune) in now.rows.iter_mut().zip(tunes) {
+            if r.tune != tune {
+                r.tune = tune;
+                r.reset.set_tooltip_text(Some(&reset_tip(&tune)));
+            }
             let turned = settings.look_number(name, r.tune.name);
             r.reset.set_visible(turned.is_some());
             r.scale.set_value(
@@ -113,10 +131,7 @@ fn row(
     row.set_title(&title(tune.name));
     row.set_subtitle(&about(tune.name));
     row.set_subtitle_lines(0);
-    let reset = icon_button(
-        "edit-undo-symbolic",
-        &tr!("knob-reset", value = value_text(&tune, tune.value as f64)),
-    );
+    let reset = icon_button("edit-undo-symbolic", &reset_tip(&tune));
     reset.set_valign(gtk::Align::Center);
     let scale = crate::widgets::no_scroll(gtk::Scale::with_range(
         gtk::Orientation::Horizontal,
@@ -140,6 +155,9 @@ fn row(
                 return;
             }
             let (look, value) = (look.clone(), scale.value());
+            if crate::looks::set_number(&file, &look, tune.name, value) {
+                return;
+            }
             file.change(move |text| {
                 subline_config::edit_look_tune(
                     text,

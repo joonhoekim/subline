@@ -147,15 +147,32 @@ With `top_bar.monitor` (on by default) on, a small picture and a number per item
 | --- | --- | --- |
 | CPU | Chip | Total usage and the hottest processor sensor (`23% 48°`) |
 | RAM | Memory module | The used share, based on `MemAvailable` |
-| DISK | Cylinder | The used share of the root file system |
+| DISK | Cylinder | The used share of the root file system. When another disk is at 90 % or more and fuller than the root, that disk's share |
 | Net | (the arrows are the picture) | Upload and download per second over all interfaces that are up, up to four characters (`↑12K ↓1.3M`) |
-| GPU | Card with a fan | Usage. Hidden if the kernel does not report it |
+| GPU | Card with a fan | Usage of the busiest GPU. Hidden if there is no way to measure it |
 
 - Names are shown as pictures, not written as text. The items to show are `top_bar.monitor_items`.
 - A number is written in the middle of a slot as wide as the common widest value (`99%`, `999K`). The pictures and the ends of the items do not move when the number changes. When it reaches three digits (`100%`), only that item widens.
 - `top_bar.monitor_frame` is the frame: `none`, per item (`each`), or `group` (the default), which puts all of them in one with dividing lines between.
 - If the right group exceeds 40 % of the display's width, items are removed from the back.
 - It is not read when the screen is off or locked, or when the top bar is covered on every display. It is turned off during power saver (`power.saver_monitor`, [Power](power.en.md)).
+
+The top bar and the notification center's System tab use the same measurements.
+
+GPU usage:
+
+- Where the kernel tells the usage directly (amdgpu, devfreq on some SoCs), that is used. Otherwise the time the processes used the GPU's engines is added up, and the busiest kind of engine is the usage. The first value comes with the second sample.
+- Only processes this user may look into are counted. What other users' processes, or processes that forbid reading, use is missing.
+- A newly started process that uses the GPU is counted within a few seconds, and one that was already running and newly opens the GPU, within a minute. This is to reduce the cost of going through the open files of every process.
+- A discrete GPU that is asleep counts as 0 % and is not read, because reading would wake it.
+- When the GPU is left out of the top bar's items and the System tab is not visible either, the GPU is not read.
+
+List of disks:
+
+- It holds the file systems on this machine's disks, one per device, with the root first and the rest in path order. When the same device is mounted in several places, it is shown by the shortest path. ZFS is one per pool, and its used amount is the sum over the mounted datasets.
+- The used share is of what the user can write: used ÷ (used + available). Even when blocks are reserved for the system, it is 100 % when nothing is left.
+- Network and remote file systems are left out, because asking for their space hangs when the server does not answer. Read-only images (squashfs, ISO) are left out too.
+- A boot partition (`/boot`, `/efi`) is not where the user keeps files, so it is listed only when it is at 90 % or more. A boot partition that is automounted is not listed: asking for its space would keep it mounted.
 
 ### Mouse and wheel on the right
 

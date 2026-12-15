@@ -1,282 +1,155 @@
-//! Gauge cards: CPU, memory, temperature and battery as rings on cards two by two, the rest as
-//! rows with a small trend line.
+//! Gauge cards: the loads as rings on a row of cards over their last two minutes, temperature and
+//! battery on the next, then the disks and a row with a small trend for each of the rest.
 
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::{Logical, Rectangle, Size};
 use subline_i18n::tr;
 
+use super::page::{Page, TREND_H, columns, quiet, rows_of};
 use super::{
-    BAR_H, CPU_LIMIT, Item, Level, Line, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series,
-    TEMPERATURE_LIMIT, battery_level, charge_word, of, of_parts, sensor_lines,
+    Item, Span, Trace,
+    sheet::{Gauge, Sheet},
 };
-use crate::theme::{SPACE_L, SPACE_M, SPACE_S};
-use crate::{
-    look::pal,
-    theme::{FONT_LABEL, FONT_SMALL, RADIUS},
-};
+use crate::look::pal;
+use crate::theme::{FONT_LABEL, FONT_SMALL, RADIUS, SPACE_M, SPACE_S};
 
-const CARD_H: i32 = 82;
+const GAUGE_H: i32 = 82;
+/// A ring beside its text, on a card as wide as half the page and on a narrower one.
 const RING: i32 = 58;
+const RING_SMALL: i32 = 44;
+const WIDE: i32 = 200;
 const BIG: f32 = 20.0;
 const ROW_H: i32 = 36;
 const LABEL_W: i32 = 100;
-/// Room kept at a row's right for its value.
-const VALUE_W: i32 = 168;
-const TREND_H: i32 = 18;
 const CORES_H: i32 = 10;
 
-struct Card {
-    name: String,
-    value: String,
-    sub: String,
-    fraction: f64,
-    level: Level,
+fn card(page: &mut Page, x: i32, size: Size<i32, Logical>) {
+    page.items.push(Item::Card {
+        rect: Rectangle::new((x, page.y).into(), size),
+        radius: RADIUS,
+        color: pal().field_bg,
+    });
 }
 
-pub(super) fn layout(
-    r: &Readings,
-    accent: [u8; 4],
-    loc: Point<i32, Logical>,
-    width: i32,
-) -> (i32, Vec<Item>) {
-    let (x, inner) = (loc.x + SPACE_L, width - 2 * SPACE_L);
-    let right = x + inner;
-    let mut items = Vec::new();
-    let mut y = loc.y + SPACE_S;
-    let none = || "—".to_owned();
-
-    let mut cards = vec![
-        Card {
-            name: "CPU".into(),
-            value: r.cpu.map_or_else(none, |p| format!("{p:.0}%")),
-            sub: r.cores_text().unwrap_or_default(),
-            fraction: r.cpu.unwrap_or(0.0) / 100.0,
-            level: Level::of(r.cpu.unwrap_or(0.0), CPU_LIMIT),
-        },
-        match r.memory {
-            Some((used, total)) => {
-                let (u, t, unit) = of_parts(used, total);
-                let fraction = used as f64 / total.max(1) as f64;
-                Card {
-                    name: tr!("monitor-memory"),
-                    value: format!("{u} {unit}"),
-                    sub: tr!("monitor-of", total = format!("{t} {unit}")),
-                    fraction,
-                    level: Level::of(fraction, MEMORY_LIMIT),
-                }
-            }
-            None => Card {
-                name: tr!("monitor-memory"),
-                value: none(),
-                sub: String::new(),
-                fraction: 0.0,
-                level: Level::Fine,
-            },
-        },
-    ];
-    if let Some(c) = r.hottest {
-        let sub = r
-            .sensors
-            .first()
-            .map(|(n, _)| n.clone())
-            .unwrap_or_default();
-        cards.push(Card {
-            name: tr!("monitor-temperature"),
-            value: format!("{c:.0}°C"),
-            sub,
-            fraction: c / 100.0,
-            level: Level::of(c, TEMPERATURE_LIMIT),
-        });
-    }
-    if let Some(b) = &r.battery {
-        cards.push(Card {
-            name: tr!("monitor-battery"),
-            value: format!("{:.0}%", b.percent),
-            sub: charge_word(b),
-            fraction: b.percent / 100.0,
-            level: battery_level(b),
-        });
-    }
-    let card_w = (inner - SPACE_S) / 2;
-    let rows = cards.len().div_ceil(2) as i32;
-    for (i, card) in cards.into_iter().enumerate() {
-        let (col, row) = ((i % 2) as i32, (i / 2) as i32);
-        let rect = Rectangle::new(
-            (x + col * (card_w + SPACE_S), y + row * (CARD_H + SPACE_S)).into(),
-            (card_w, CARD_H).into(),
-        );
-        items.push(Item::Fill {
-            rect,
-            radius: RADIUS,
-            color: pal().field_bg,
-        });
-        let ring = Rectangle::new(
-            (rect.loc.x + SPACE_M, rect.loc.y + (CARD_H - RING) / 2).into(),
-            (RING, RING).into(),
-        );
-        items.push(Item::Ring {
-            rect: ring,
-            fraction: card.fraction,
-            color: card.level.color(accent),
-        });
-        let tx = ring.loc.x + RING + SPACE_M;
-        let mid = rect.loc.y + CARD_H / 2;
-        items.push(Item::Text {
-            text: card.name,
-            size: FONT_SMALL,
-            color: pal().muted,
-            x: tx,
-            mid: mid - 20,
-            right: false,
-        });
-        items.push(Item::Text {
-            text: card.value,
-            size: BIG,
-            color: pal().white,
-            x: tx,
-            mid,
-            right: false,
-        });
-        if !card.sub.is_empty() {
-            items.push(Item::Text {
-                text: card.sub,
-                size: FONT_SMALL,
-                color: pal().muted,
-                x: tx,
-                mid: mid + 20,
-                right: false,
-            });
+/// `g` across the top of a card at `x`, `w` wide.
+fn gauge(page: &mut Page, g: &Gauge, ink: [u8; 4], x: i32, w: i32) {
+    let ring = if w >= WIDE { RING } else { RING_SMALL };
+    page.items.push(Item::Ring {
+        rect: Rectangle::new(
+            (x + SPACE_M, page.y + (page.tall(GAUGE_H) - ring) / 2).into(),
+            (ring, ring).into(),
+        ),
+        fraction: g.share.unwrap_or(0.0),
+        color: g.level.color(ink),
+    });
+    let tx = x + SPACE_M + ring + SPACE_M;
+    let room = x + w - SPACE_S - tx;
+    let mid = page.y + page.tall(GAUGE_H) / 2;
+    let apart = page.tall(20);
+    for (text, size, color, down) in [
+        (g.name.clone(), FONT_SMALL, quiet(), -apart),
+        (g.value.text(), BIG, pal().white, 0),
+        (g.about.clone(), FONT_SMALL, quiet(), apart),
+    ] {
+        if !text.is_empty() {
+            page.text(
+                tx,
+                room,
+                mid + down,
+                vec![Span::new(text, size, color)],
+                vec![],
+            );
         }
     }
-    y += rows * (CARD_H + SPACE_S) - 4;
+}
 
-    let trend = Rectangle::<i32, Logical>::new(
-        (x + LABEL_W, 0).into(),
-        (inner - LABEL_W - VALUE_W - 12, TREND_H).into(),
-    );
-    let mut first = true;
-    let mut row =
-        |items: &mut Vec<Item>, y: &mut i32, label: String, under: Option<String>| -> i32 {
-            if !first {
-                items.push(Item::Fill {
-                    rect: Rectangle::new((x, *y).into(), (inner, 1).into()),
-                    radius: 0,
-                    color: pal().raised,
-                });
+pub(super) fn layout(sheet: &Sheet, ink: [u8; 4], mut page: Page) -> (i32, Vec<Item>) {
+    for row in rows_of(sheet.loads.len(), page.cards_across()) {
+        let gauge_h = page.tall(GAUGE_H);
+        let h = gauge_h + TREND_H + SPACE_M;
+        let across = columns(page.x, page.inner, row.len(), SPACE_S);
+        for (load, (x, w)) in sheet.loads[row].iter().zip(across) {
+            card(&mut page, x, (w, h).into());
+            gauge(&mut page, &load.gauge, ink, x, w);
+            page.items.push(Item::Chart {
+                rect: Rectangle::new(
+                    (x + SPACE_M, page.y + gauge_h).into(),
+                    (w - 2 * SPACE_M, TREND_H).into(),
+                ),
+                lines: vec![Trace::main(load.series, load.gauge.level.color(ink))],
+            });
+        }
+        page.y += h + SPACE_S;
+    }
+    // One alone shares its row with the small readings, where they fit on a card.
+    let (gauge_h, line) = (page.tall(GAUGE_H), page.line_h());
+    let beside = sheet.vitals.len() == 1
+        && page.cards_across() > 1
+        && (1..=(gauge_h / line) as usize).contains(&sheet.details.len());
+    for row in rows_of(sheet.vitals.len(), page.cards_across()) {
+        let n = row.len() + beside as usize;
+        let mut across = columns(page.x, page.inner, n, SPACE_S);
+        for (g, (x, w)) in sheet.vitals[row].iter().zip(across.by_ref()) {
+            card(&mut page, x, (w, gauge_h).into());
+            gauge(&mut page, g, ink, x, w);
+        }
+        for (x, w) in across {
+            card(&mut page, x, (w, gauge_h).into());
+            let top = page.y + (gauge_h - sheet.details.len() as i32 * line) / 2;
+            for (i, d) in sheet.details.iter().enumerate() {
+                let mid = top + i as i32 * line + line / 2;
+                page.detail(d, x + SPACE_M, w - 2 * SPACE_M, mid);
             }
-            first = false;
-            let mid = *y + ROW_H / 2;
-            match under {
-                Some(under) => {
-                    items.push(Item::Text {
-                        text: label,
-                        size: FONT_LABEL,
-                        color: pal().muted,
-                        x,
-                        mid: mid - 8,
-                        right: false,
-                    });
-                    items.push(Item::Text {
-                        text: under,
-                        size: FONT_SMALL,
-                        color: pal().faint,
-                        x,
-                        mid: mid + 8,
-                        right: false,
-                    });
-                }
-                None => items.push(Item::Text {
-                    text: label,
-                    size: FONT_LABEL,
-                    color: pal().muted,
-                    x,
-                    mid,
-                    right: false,
-                }),
-            }
-            *y += ROW_H;
-            mid
-        };
-    let at = |mid: i32, h: i32| {
-        Rectangle::new((trend.loc.x, mid - h / 2).into(), (trend.size.w, h).into())
-    };
-    let value = |items: &mut Vec<Item>, text: String, mid: i32| {
-        items.push(Item::Text {
-            text,
-            size: FONT_LABEL,
-            color: pal().white,
-            x: right,
-            mid,
-            right: true,
-        })
-    };
-    let line = |series, fill| Line {
-        series,
-        color: accent,
-        fill,
-    };
+        }
+        page.y += gauge_h + SPACE_S;
+    }
+    page.spaces(sheet, ink);
 
-    let mid = row(&mut items, &mut y, "CPU".into(), None);
-    items.push(Item::Chart {
-        rect: at(mid, TREND_H),
-        lines: vec![line(Series::Cpu, true)],
-        grid: false,
-    });
-    if !r.cores.is_empty() {
-        items.push(Item::Cores {
+    let (row_h, label_w) = (page.tall(ROW_H), page.tall(LABEL_W));
+    if !sheet.cores.is_empty() {
+        let mid = page.y + row_h / 2;
+        label(&mut page, mid, &tr!("monitor-each-core"), "");
+        page.items.push(Item::Cores {
             rect: Rectangle::new(
-                (right - VALUE_W, mid - CORES_H / 2).into(),
-                (VALUE_W, CORES_H).into(),
+                (page.x + label_w, mid - CORES_H / 2).into(),
+                (page.inner - label_w, CORES_H).into(),
             ),
-            values: r.cores.clone(),
+            values: sheet.cores.clone(),
+            color: ink,
         });
+        page.y += row_h;
     }
-    if let Some((text, _)) = r.gpu_value() {
-        let mid = row(&mut items, &mut y, "GPU".into(), None);
-        items.push(Item::Chart {
-            rect: at(mid, TREND_H),
-            lines: vec![line(Series::Gpu, true)],
-            grid: false,
-        });
-        value(&mut items, text, mid);
+    for (i, flow) in sheet.flows.iter().enumerate() {
+        if i > 0 || !sheet.cores.is_empty() {
+            page.divider();
+        }
+        let mid = page.y + row_h / 2;
+        label(&mut page, mid, &flow.name, &flow.about);
+        page.flow(flow, ink, mid, label_w, FONT_LABEL);
+        page.y += row_h;
     }
-    let mid = row(
-        &mut items,
-        &mut y,
-        tr!("monitor-network"),
-        r.network.as_ref().map(|(name, ..)| name.clone()),
+    if !beside {
+        page.details(&sheet.details);
+    }
+    page.done()
+}
+
+fn label(page: &mut Page, mid: i32, name: &str, under: &str) {
+    let lift = if under.is_empty() { 0 } else { page.tall(8) };
+    let w = page.tall(LABEL_W) - SPACE_S;
+    page.text(
+        page.x,
+        w,
+        mid - lift,
+        vec![Span::new(name, FONT_LABEL, quiet())],
+        vec![],
     );
-    items.push(Item::Chart {
-        rect: at(mid, TREND_H),
-        lines: vec![
-            line(Series::Down, true),
-            Line {
-                series: Series::Up,
-                color: pal().dim,
-                fill: false,
-            },
-        ],
-        grid: false,
-    });
-    value(&mut items, r.network_value(), mid);
-    let mid = row(&mut items, &mut y, tr!("monitor-disk-io"), None);
-    items.push(Item::Chart {
-        rect: at(mid, TREND_H),
-        lines: vec![line(Series::Disk, true)],
-        grid: false,
-    });
-    value(&mut items, r.disk_short(), mid);
-    if let Some((used, total)) = r.root {
-        let mid = row(&mut items, &mut y, tr!("monitor-storage"), None);
-        let fraction = used as f64 / total.max(1) as f64;
-        items.push(Item::Bar {
-            rect: at(mid, BAR_H),
-            fraction,
-            color: Level::of(fraction, STORAGE_LIMIT).color(accent),
-        });
-        value(&mut items, of(used, total), mid);
+    if !under.is_empty() {
+        page.text(
+            page.x,
+            w,
+            mid + lift,
+            vec![Span::new(under, FONT_SMALL, quiet())],
+            vec![],
+        );
     }
-    if r.sensors.len() > 1 {
-        y = sensor_lines(&mut items, r, x, inner, y + 4);
-    }
-    (y + SPACE_L - loc.y, items)
 }

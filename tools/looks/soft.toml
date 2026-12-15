@@ -1,4 +1,5 @@
 # The default look with outlined cards and meters as dots, its numbers left as they are.
+name = "Soft"
 base = "default"
 
 [parts]

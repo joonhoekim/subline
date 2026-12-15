@@ -183,7 +183,11 @@ fn tabs_can_be_turned_off() {
 /// The system tab drawn in `style` with the fake machine: memory at 48 %, a battery at 80 %.
 /// Without the timer tab, whose figures the tabs would slide past on the way.
 fn system_tab(style: &str) -> Compositor {
-    let c = Compositor::new("952x1520")
+    system_tab_on("952x1520", style)
+}
+
+fn system_tab_on(size: &str, style: &str) -> Compositor {
+    let c = Compositor::new(size)
         .config(&format!(
             "version = 1\n[panel]\ntimer_tab = false\nsystem_style = \"{style}\"\n"
         ))
@@ -215,10 +219,9 @@ fn wait_color(
 }
 
 #[test]
-fn the_list_style_draws_no_figures() {
+fn the_list_style_bars_memory_and_gives_way_as_the_settings_change() {
     let c = system_tab("list");
-    wait_color(&c, "the memory bar", (240, 216), (300, 222), ACCENT);
-    assert_eq!(c.state().figure_bakes, 0);
+    wait_color(&c, "the memory bar", (240, 196), (300, 202), ACCENT);
     // Another style is taken up as the settings file changes.
     c.configure("version = 1\n[panel]\nsystem_style = \"dots\"\n");
     wait_color(&c, "the black card", (640, 92), (660, 98), [17, 18, 20]);
@@ -250,26 +253,18 @@ fn each_look_keeps_its_own_system_tab_style() {
 #[test]
 fn the_cards_style_rings_the_battery() {
     let c = system_tab("cards");
-    // The battery's card is the fourth, right of the temperature's; its ring is filled past
-    // its right side at 80 %, and not at all where the memory's ring, at 48 %, ends left of its top.
-    wait_color(&c, "the battery's ring", (545, 220), (552, 226), ACCENT);
+    // The battery's card is right of the temperature's, under the loads'; its ring is filled past
+    // its right side at 80 %, and the memory's, at 48 %, not as far as its left.
+    wait_color(&c, "the battery's ring", (545, 248), (552, 254), ACCENT);
     let shot = c.screenshot();
     assert!(
-        common::near(shot.pixel((531, 107)), ACCENT, 8),
+        common::near(shot.pixel((437, 112)), ACCENT, 8),
         "the memory's ring starts from its top"
     );
     assert!(
-        !common::near(shot.pixel((509, 109)), ACCENT, 8),
+        !common::near(shot.pixel((415, 131)), ACCENT, 8),
         "and stops short of it"
     );
-    assert!(c.state().figure_bakes > 0);
-}
-
-#[test]
-fn the_graphs_style_charts_memory() {
-    let c = system_tab("graphs");
-    // The memory chart's line ends in a dot at the right edge, halfway up.
-    wait_color(&c, "the memory chart's end", (700, 226), (712, 244), ACCENT);
     assert!(c.state().figure_bakes > 0);
 }
 
@@ -277,20 +272,51 @@ fn the_graphs_style_charts_memory() {
 fn the_dots_style_is_a_black_card() {
     let c = system_tab("dots");
     wait_color(&c, "the black card", (640, 92), (660, 98), [17, 18, 20]);
-    // The battery's tile, the third, lights eight of its ten dots.
+    // The battery's tile, the fourth of two by two, lights eight of its ten dots.
     let shot = c.screenshot();
     let dots: Vec<bool> = (0..10)
-        .map(|k| common::near(shot.pixel((574 + 12 * k, 277)), [242, 242, 242], 8))
+        .map(|k| common::near(shot.pixel((500 + 16 * k, 439)), [242, 242, 242], 8))
         .collect();
     assert_eq!(
         dots,
         [true, true, true, true, true, true, true, true, false, false]
     );
     assert!(
-        common::near(shot.pixel((682, 277)), [42, 43, 46], 8),
+        common::near(shot.pixel((644, 439)), [42, 43, 46], 8),
         "the rest dark"
     );
     assert!(c.state().figure_bakes > 0);
+}
+
+/// On a display too low for it the page scrolls 62 down, its end the battery's bar 20 above the
+/// panel's bottom at 348, and a finger pulling on from there closes the panel.
+#[test]
+fn the_system_tab_scrolls_where_it_does_not_fit() {
+    const LOW: f64 = 360.0;
+    const PAGE_UP: u32 = 104;
+    const PAGE_DOWN: u32 = 109;
+    let c = system_tab_on("952x360", "list");
+    let top = || wait_color(&c, "the memory bar", (240, 196), (300, 202), ACCENT);
+    let end = |how: &str| wait_color(&c, how, (240, 322), (300, 328), ACCENT);
+    top();
+    let up = || {
+        c.replay_finger(&drag(
+            (476.0 / W, 320.0 / LOW),
+            (476.0 / W, 120.0 / LOW),
+            200,
+        ));
+        c.wait_still();
+    };
+    up();
+    end("the battery's bar, the finger having scrolled");
+    assert!(c.state().notifications, "the panel stays");
+    c.keys(&[PAGE_UP]);
+    top();
+    c.keys(&[PAGE_DOWN]);
+    end("the battery's bar, the key having scrolled");
+    c.wait_still();
+    up();
+    assert!(!c.state().notifications, "pulled on at its end it closes");
 }
 
 #[test]

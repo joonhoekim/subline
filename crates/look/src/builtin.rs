@@ -4,22 +4,18 @@ use std::sync::LazyLock;
 
 use crate::Look;
 
-/// Their names, in the order the settings app lists them. A new one is a file and a line here.
-pub const BUILT_IN: [&str; 9] = [
-    "default", "dots", "segment", "contrast", "terminal", "braun", "paper", "veil", "glass",
-];
+macro_rules! looks {
+    ($($name:literal)*) => {
+        /// Their names, in the order the settings app lists them.
+        pub const BUILT_IN: [&str; [$($name),*].len()] = [$($name),*];
 
-const FILES: [&str; 9] = [
-    include_str!("../looks/default.toml"),
-    include_str!("../looks/dots.toml"),
-    include_str!("../looks/segment.toml"),
-    include_str!("../looks/contrast.toml"),
-    include_str!("../looks/terminal.toml"),
-    include_str!("../looks/braun.toml"),
-    include_str!("../looks/paper.toml"),
-    include_str!("../looks/veil.toml"),
-    include_str!("../looks/glass.toml"),
-];
+        const FILES: [&str; BUILT_IN.len()] =
+            [$(include_str!(concat!("../looks/", $name, ".toml"))),*];
+    };
+}
+
+// A new one is a file, a name here and its words in the settings app.
+looks! { "default" "dots" "segment" "contrast" "terminal" "braun" "paper" "veil" "glass" }
 
 static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {
     BUILT_IN

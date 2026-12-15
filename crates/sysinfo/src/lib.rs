@@ -156,6 +156,20 @@ pub(crate) mod fixture {
             self
         }
 
+        /// A symbolic link, which need not lead anywhere.
+        pub fn link(&self, path: &str, target: &str) -> &Self {
+            let path = self.0.join(path.trim_start_matches('/'));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let _ = fs::remove_file(&path);
+            std::os::unix::fs::symlink(target, path).unwrap();
+            self
+        }
+
+        pub fn remove(&self, path: &str) -> &Self {
+            fs::remove_dir_all(self.0.join(path.trim_start_matches('/'))).unwrap();
+            self
+        }
+
         pub fn root(&self) -> Root {
             Root::new(&self.0)
         }

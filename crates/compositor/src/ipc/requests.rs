@@ -425,6 +425,7 @@ impl Subline {
             Request::HomeButtons => Ok(Response::HomeButtons(self.home_buttons())),
             Request::SettingsWritten => {
                 self.settings_load(false);
+                self.look_poll();
                 Ok(Response::Handled)
             }
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),

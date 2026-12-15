@@ -30,6 +30,7 @@ mod keys;
 mod knobs;
 mod launchers;
 mod locale;
+mod looks;
 mod osk;
 mod pages;
 mod passwd;

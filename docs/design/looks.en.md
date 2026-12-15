@@ -80,17 +80,27 @@ The greeter runs as another user (`_greetd`) and cannot read the user's config. 
 
 ## User looks
 
-They are `$XDG_CONFIG_HOME/subline/look/<name>.toml`. Example files are in `tools/looks/`, and a built-in look's file can be copied as it is and edited.
+They are `$XDG_CONFIG_HOME/subline/look/<name>.toml`. One is made as a copy of the current look and changed on the appearance page of the [settings app](settings-app.en.md#looks-of-ones-own), or the file is written by hand. Example files that change only a few things are in `tools/looks/`.
 
 - They hold data only. There is nothing that is run and nothing that points to another file.
+- `name` is the name shown in the settings app's list. Without it the file's name is shown.
 - `base` names a built-in look and only what differs is written. Colors are in `[colors]`, parts in `[parts]`, per-screen colors in `[colors.<screen>]`, glass in `[glass]`, and what it means for other things in `[follow]` (`system`: the system tab's style, `apps`: the lightness told to apps).
-- When edited it is read again at once. If there is an unknown key or a wrong value, the whole file is taken as broken, one warning is left, and `default` is drawn.
+- When edited it is read again at once. If there is an unknown key or a wrong value, the whole file is taken as broken, one warning is left, and `default` is drawn. The settings app shows what is wrong in that look's place.
+
+### The file of a new look
+
+The file the settings app makes by copying a built-in look has every shared color and part written in it. This is so that what can be changed, and to which values, can be seen in the file without looking in the documents.
+
+- Each line has a comment saying what the key is and which values it takes. The descriptions are in the settings app's language.
+- Per-screen colors are left as comments with their current values. While commented out they follow the shared colors, and with the `#` removed they are set to that color.
+- Copying a user look copies its file as it is and changes only `name`.
 
 ### Role colors
 
 Besides the shared colors, a color that exists on one screen only (the top bar's boxes, the dock's plate, the on-screen keyboard's keys, notification cards, the overview's buttons, the move map, window shadows …) is a role in `[colors.<screen>]`. The list of roles and where each comes from when not given are in one place, the role table of `crates/look`.
 
 - If a look does not give a role, it comes from the shared colors (for example, the top bar's current box is `lit`, and the keyboard's locked key is `accent`). So a look that writes only a few colors still reaches every screen.
+- A role that `base` gives keeps that value. But if the file changes a shared color so that the color the role would come from differs, the role follows the changed color instead of `base`'s value. The same holds for a role that follows another role (`FOLLOWS`): if the file writes only the color of the special keys, the Enter color `base` gave follows the special keys. This is so that a changed color reaches every screen even when starting from `default`, which writes every role. A role the file writes itself always stays.
 - Some roles follow another role, not a shared color (`FOLLOWS`): for example, the keyboard's Enter, when not given, is the color of the special keys. A role that follows receives the value that role actually came out as.
 - A keyboard skin ([On-screen keyboard](osk.en.md)) is a file that lays a few of these roles and the drawing of keys over the look.
 
@@ -100,11 +110,11 @@ A color's alpha is written unpremultiplied, and the shell multiplies it when usi
 
 ### Glass
 
-In a look with a `[glass]` table, the plates (panels, dock, OSD, notification cards) are glass.
+In a look with a `[glass]` table whose `material` is not `none`, the plates (panels, dock, OSD, notification cards) are glass.
 
 | Key | Meaning |
 | --- | --- |
-| `material` | `frosted` (blur and tint) · `liquid` (bending at the edge and rim light) |
+| `material` | `frosted` (blur and tint) · `liquid` (bending at the edge and rim light) · `none` (not glass; the other values may stay and are not used) |
 | `blur` | Blur (logical px) |
 | `refraction` | The distance of bending at the edge (logical px, `liquid` only) |
 | `rim` | Rim light |
@@ -118,6 +128,8 @@ In a look with a `[glass]` table, the plates (panels, dock, OSD, notification ca
 ### Tunables
 
 A look offers numbers that can be turned without a file (from 0 to a maximum, with a step). For now these are the glass's `opacity`, `blur`, `refraction` and `rim`. The values are written per look in `[look.<name>]` (`[look.glass] opacity = 0.3`). A name the look does not know is passed over, and a value out of range is pulled to the end. Changing the look leaves the other looks' values.
+
+For a user look, the settings app writes these values to `[glass]` in the look's file. This is so that moving the one file gives the same look.
 
 ## Accent color
 

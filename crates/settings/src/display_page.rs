@@ -1,5 +1,5 @@
 //! Pages of knob groups with more where their groups are: the look's own numbers after the look's
-//! group, the background picture chosen from a file at the head of the background group, and
+//! group, with looks of one's own, the background picture chosen from a file at the head of the background group, and
 //! control center's tiles after its layout. The backlight below the slider's end is here too,
 //! for the displays page.
 
@@ -25,6 +25,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         }
         page.add(&g);
         if group.keys.contains(&"appearance.look") {
+            for group in crate::looks::groups(ctx.ui, ctx.file) {
+                page.add(&group);
+            }
             page.add(&crate::tunes::group(ctx.file));
         }
         if group.keys.contains(&"control_center.layout") {

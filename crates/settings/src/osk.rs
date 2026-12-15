@@ -10,9 +10,14 @@ use subline_i18n::tr;
 use subline_look::{
     Look, Role,
     skin::{self, KeyStyle, Skin},
+    straight,
 };
 
-use crate::{file::Shared, pages::PageCtx};
+use crate::{
+    file::Shared,
+    pages::PageCtx,
+    widgets::{bytes, rgba},
+};
 
 /// A field to tap: the keyboard comes up over it, to feel and hear what the settings below do.
 fn try_it() -> adw::PreferencesGroup {
@@ -27,37 +32,8 @@ fn try_it() -> adw::PreferencesGroup {
 
 /// The look picked now, as the keyboard draws in it without a skin.
 fn look_now(file: &Shared) -> Look {
-    let settings = file.settings();
-    let name = settings.text("appearance.look");
-    subline_look::built_in(name)
-        .or_else(|| {
-            subline_config::look_file::load(&subline_config::look_file::FOLDER.path(name)?).ok()
-        })
-        .unwrap_or_else(subline_look::default)
-}
-
-/// A look keeps its colours premultiplied; a skin writes them straight.
-fn straight(c: [u8; 4]) -> [u8; 4] {
-    let a = u32::from(c[3]);
-    let up = |v: u8| {
-        (u32::from(v) * 255)
-            .checked_div(a)
-            .map_or(0, |v| v.min(255) as u8)
-    };
-    [up(c[0]), up(c[1]), up(c[2]), c[3]]
-}
-
-fn rgba(c: [u8; 4]) -> gtk::gdk::RGBA {
-    gtk::gdk::RGBA::new(
-        c[0] as f32 / 255.0,
-        c[1] as f32 / 255.0,
-        c[2] as f32 / 255.0,
-        c[3] as f32 / 255.0,
-    )
-}
-
-fn bytes(c: &gtk::gdk::RGBA) -> [u8; 4] {
-    [c.red(), c.green(), c.blue(), c.alpha()].map(|v| (v * 255.0).round() as u8)
+    crate::looks::read(file, file.settings().text("appearance.look"))
+        .unwrap_or_else(|_| subline_look::default())
 }
 
 fn role_title(name: &str) -> String {

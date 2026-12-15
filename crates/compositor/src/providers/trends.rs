@@ -1,6 +1,8 @@
 //! The monitor's readings over the last two minutes, one fixed ring of numbers per series, kept
 //! while the system tab is in sight.
 
+use subline_sysinfo::gpu::Usage;
+
 use super::MonitorSample;
 
 /// Samples kept for the monitor's graphs: two minutes at 1 Hz.
@@ -83,12 +85,16 @@ impl Trends {
                 .as_ref()
                 .map(|m| m.used() as f64 / m.total.max(1) as f64),
         );
-        let gpu = s.gpu_device().and_then(|d| match (d.busy, d.hz, d.max_hz) {
-            (Some(busy), ..) => Some((busy / 100.0, true)),
-            (None, Some(hz), Some(max)) if max > 0 => Some((hz as f64 / max as f64, true)),
-            (None, Some(hz), _) => Some((hz as f64 / 1e9, false)),
-            _ => None,
-        });
+        let gpu = s
+            .gpu_device()
+            .and_then(|d| match (d.usage, d.hz, d.max_hz) {
+                (Usage::Percent(busy), ..) => Some((busy / 100.0, true)),
+                (Usage::Unknown, Some(hz), Some(max)) if max > 0 => {
+                    Some((hz as f64 / max as f64, true))
+                }
+                (Usage::Unknown, Some(hz), _) => Some((hz as f64 / 1e9, false)),
+                (Usage::Unknown, None, _) | (Usage::Measuring, ..) => None,
+            });
         self.gpu_share = gpu.is_none_or(|g| g.1);
         self.gpu.push(gpu.map(|g| g.0));
         let (down, up) = s.network_rates().unzip();
@@ -138,5 +144,27 @@ mod tests {
         assert_eq!(t.max(), (HISTORY + 4) as f32);
         t.clear();
         assert_eq!(t.iter().count(), 0);
+    }
+
+    #[test]
+    fn a_gpu_being_measured_leaves_a_gap_not_its_clock() {
+        let sample = |usage| MonitorSample {
+            gpu: Some(subline_sysinfo::Gpu {
+                devices: vec![subline_sysinfo::gpu::GpuDevice {
+                    name: "card0".into(),
+                    usage,
+                    hz: Some(500),
+                    max_hz: Some(1000),
+                    memory: None,
+                }],
+            }),
+            ..MonitorSample::default()
+        };
+        let mut t = Trends::default();
+        t.push(&sample(Usage::Measuring));
+        assert!(t.gpu.get(0).is_nan() && t.gpu_share);
+        t.push(&sample(Usage::Percent(25.0)));
+        t.push(&sample(Usage::Unknown));
+        assert_eq!((t.gpu.get(1), t.gpu.get(2)), (0.25, 0.5));
     }
 }

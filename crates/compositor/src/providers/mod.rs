@@ -46,6 +46,8 @@ pub enum Consumer {
     TopBar,
     /// The top bar's readings.
     TopBarMonitor,
+    /// The GPU among them.
+    TopBarGpu,
     /// The top bar's sound glyph and its mark of a muted microphone.
     TopBarAudio,
     ControlCenter,
@@ -71,9 +73,10 @@ pub enum Consumer {
 }
 
 impl Consumer {
-    const ALL: [Consumer; 14] = [
+    const ALL: [Consumer; 15] = [
         Consumer::TopBar,
         Consumer::TopBarMonitor,
+        Consumer::TopBarGpu,
         Consumer::TopBarAudio,
         Consumer::ControlCenter,
         Consumer::Monitor,
@@ -97,6 +100,7 @@ impl Consumer {
                 Duration::from_secs(5),
             ),
             Consumer::TopBarMonitor => (&[Monitor], Duration::from_secs(2)),
+            Consumer::TopBarGpu => (&[Gpu], Duration::from_secs(2)),
             Consumer::TopBarAudio => (&[Audio], Duration::from_secs(5)),
             Consumer::ControlCenter => (
                 &[
@@ -104,7 +108,7 @@ impl Consumer {
                 ],
                 Duration::from_secs(2),
             ),
-            Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
+            Consumer::Monitor => (&[Monitor, Sensors, Gpu, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::Files => (&[Files], Duration::from_secs(60)),
@@ -148,6 +152,8 @@ pub enum Domain {
     /// Every temperature with the monitor's sample; without it only the processor's (the top bar
     /// shows one, and a phone's other sensors are slow to read).
     Sensors,
+    /// The GPUs with the monitor's sample: how busy one is can take a look through the processes.
+    Gpu,
     /// NetworkManager's saved VPN connections and which are up: only while control center shows.
     Vpn,
     /// The hotspot's saved name and password: only while control center shows.
@@ -156,7 +162,7 @@ pub enum Domain {
     Logins,
 }
 
-const DOMAINS: usize = 17;
+const DOMAINS: usize = 18;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -172,10 +178,18 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Sound,
     Domain::Tray,
     Domain::Sensors,
+    Domain::Gpu,
     Domain::Vpn,
     Domain::Hotspot,
     Domain::Logins,
 ];
+
+impl Domain {
+    /// A part of the monitor's sample, read with it and never due by itself.
+    fn within_monitor(self) -> bool {
+        matches!(self, Domain::Sensors | Domain::Gpu)
+    }
+}
 
 /// How often each domain is to be read; None while nobody shows it.
 pub type Periods = [Option<Duration>; DOMAINS];
@@ -238,6 +252,7 @@ impl Schedule {
         for (i, (old, new)) in self.periods.iter().zip(periods).enumerate() {
             self.due[i] = match (*old, new) {
                 (_, None) => None,
+                _ if ALL_DOMAINS[i].within_monitor() => None,
                 (None, Some(_)) => Some(now),
                 (Some(old), Some(new)) if new < old => Some(now),
                 (Some(_), Some(new)) => self.due[i].map(|d| d.min(now + new)),
@@ -448,11 +463,19 @@ const CONTROL: [Domain; 7] = [
     Domain::Vpn,
     Domain::Hotspot,
 ];
-const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
-const SAMPLER_ALONE: [Domain; 5] = [
+const SAMPLER: [Domain; 5] = [
     Domain::Battery,
     Domain::Backlight,
     Domain::Monitor,
+    Domain::Sensors,
+    Domain::Gpu,
+];
+const SAMPLER_ALONE: [Domain; 7] = [
+    Domain::Battery,
+    Domain::Backlight,
+    Domain::Monitor,
+    Domain::Sensors,
+    Domain::Gpu,
     Domain::Network,
     Domain::Bluetooth,
 ];
@@ -1104,6 +1127,20 @@ mod tests {
         interest.set(Consumer::TopBar, 0);
         schedule.set(interest.periods(&SAMPLER), later);
         assert_eq!(schedule.next(), None);
+
+        interest.set(Consumer::TopBarMonitor, 1);
+        interest.set(Consumer::TopBarGpu, 1);
+        schedule.set(interest.periods(&SAMPLER), later);
+        assert!(schedule.period(Domain::Gpu).is_some());
+        assert_eq!(schedule.period(Domain::Sensors), None);
+        assert_eq!(
+            schedule.take_due(later),
+            [Domain::Monitor],
+            "the GPUs come with the monitor's sample"
+        );
+        interest.set(Consumer::Monitor, 1);
+        schedule.set(interest.periods(&SAMPLER), later);
+        assert!(schedule.period(Domain::Sensors).is_some());
     }
 
     #[test]

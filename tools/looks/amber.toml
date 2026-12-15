@@ -1,5 +1,6 @@
-# The dots look with amber dots: copy to ~/.config/subline/look/amber.toml and set
-# appearance.look = "amber".
+# The dots look with amber dots: copy to ~/.config/subline/look/amber.toml and pick it in the
+# settings app, or set appearance.look = "amber".
+name = "Amber"
 base = "dots"
 
 [colors]

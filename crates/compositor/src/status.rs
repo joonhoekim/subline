@@ -99,17 +99,8 @@ pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<R
                     "99%",
                 ),
                 "disk" => {
-                    let root = sample
-                        .disks
-                        .as_ref()?
-                        .mounts
-                        .iter()
-                        .find(|m| m.path == "/")?;
-                    (
-                        Some(Glyph::Disk),
-                        percent(root.space.used, root.space.total)?,
-                        "99%",
-                    )
+                    let share = sample.disk_shown()?.space.share();
+                    (Some(Glyph::Disk), format!("{:.0}%", share * 100.0), "99%")
                 }
                 "net" => {
                     let (down, up) = sample.network_rates()?;
@@ -121,10 +112,7 @@ pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<R
                 }
                 _ => (
                     Some(Glyph::Gpu),
-                    format!(
-                        "{:.0}%",
-                        sample.gpu.as_ref()?.devices.iter().find_map(|d| d.busy)?
-                    ),
+                    format!("{:.0}%", sample.gpu_device()?.usage.percent()?),
                     "99%",
                 ),
             };
@@ -1052,7 +1040,7 @@ mod tests {
         use subline_sysinfo::{
             cpu::Core,
             disk::{Mount, Space},
-            gpu::GpuDevice,
+            gpu::{GpuDevice, Usage},
             net::Interface,
             sensors::Temperature,
         };
@@ -1119,9 +1107,10 @@ mod tests {
             gpu: Some(subline_sysinfo::Gpu {
                 devices: vec![GpuDevice {
                     name: "gpu".into(),
-                    busy: None,
+                    usage: Usage::Unknown,
                     hz: Some(300_000_000),
                     max_hz: None,
+                    memory: None,
                 }],
             }),
         }
@@ -1146,6 +1135,14 @@ mod tests {
             "the top bar's order whatever the setting's"
         );
         assert_eq!(texts("", true), Vec::<String>::new());
+        let gpu = |usage| {
+            let mut s = sample();
+            s.gpu.as_mut().unwrap().devices[0].usage = usage;
+            readings(&s, "gpu", true).pop().map(|r| r.text)
+        };
+        use subline_sysinfo::gpu::Usage;
+        assert_eq!(gpu(Usage::Percent(36.6)).as_deref(), Some("37%"));
+        assert_eq!(gpu(Usage::Measuring), None);
         assert_eq!(
             readings(&sample(), "cpu net", true)
                 .iter()

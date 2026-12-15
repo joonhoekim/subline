@@ -168,17 +168,10 @@ notify-hours-ago = { $h } h ago
 ## The system tab
 
 monitor-memory = Memory
-monitor-disk = Disk
-monitor-disk-rates = Read { $read } · Write { $write }
 monitor-network = Network
-monitor-network-named = Network · { $name }
 monitor-no-connection = No connection
 monitor-temperature = Temperature
 monitor-battery = Battery
-monitor-battery-charging = { $percent }% · Charging
-monitor-battery-discharging = { $percent }% · On battery
-monitor-battery-full = { $percent }% · Charged
-monitor-battery-not-charging = { $percent }% · Not charging
 monitor-cores = { $count } cores
 monitor-of = of { $total }
 monitor-charging = Charging
@@ -186,12 +179,12 @@ monitor-discharging = On battery
 monitor-full = Charged
 monitor-not-charging = Not charging
 monitor-disk-io = Disk I/O
-monitor-disk-short = R { $read } · W { $write }
 monitor-storage = Storage
-monitor-storage-of = Storage { $space }
-monitor-gpu-disk = GPU · Disk
-monitor-battery-state = Battery { $state }
-monitor-temp-short = Temp
+monitor-each-core = Cores
+monitor-read = Read { $rate }
+monitor-write = Write { $rate }
+monitor-system = System
+monitor-free = { $space } free
 
 ## The calendar tab
 

@@ -528,7 +528,8 @@ impl super::Panel {
         R: crate::bake::Bake,
     {
         let today = today();
-        let accent = super::monitor::accent(cx);
+        let [r, g, b] = cx.settings.accent();
+        let accent = [r, g, b, 255];
         let l = layout(rect.loc, rect.size.w);
         let agenda = kit.providers.calendar.clone();
         let view = &self.calendar;

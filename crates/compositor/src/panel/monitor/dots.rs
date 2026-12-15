@@ -1,34 +1,42 @@
-//! Dot matrix: a black card, CPU in big dot numerals over a row of dots for its last two minutes,
-//! tiles with ten-dot meters, and a footer for the rest; red only for what is near its limit.
+//! Dot matrix: a black card in every look, CPU in big dot numerals over a row of dots for its
+//! last two minutes, tiles with ten-dot meters, and lines for the rest.
 
-use smithay::utils::{Logical, Point, Rectangle};
+use smithay::utils::Rectangle;
 use subline_i18n::tr;
 
+use super::page::{Page, columns, named, rows_of, space_line, traffic};
 use super::{
-    CPU_LIMIT, Item, Level, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series, TEMPERATURE_LIMIT,
-    battery_level, charge_word, of, of_parts,
+    Item, Series, Span,
+    sheet::{Gauge, Level, Sheet, Value},
 };
 use crate::parts::figures::numeral_size;
 use crate::providers::{HISTORY, Trends};
-use crate::theme::{SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
-use crate::{
-    look::pal,
-    theme::{FONT_SMALL, RADIUS, RADIUS_LARGE},
-};
+use crate::theme::{FONT_SMALL, RADIUS, RADIUS_LARGE, SPACE_L, SPACE_M, SPACE_S, SPACE_XS};
 
 const CARD: [u8; 4] = [17, 18, 20, 255];
 const UNLIT: [u8; 4] = [42, 43, 46, 255];
 const LIT: [u8; 4] = [242, 242, 242, 255];
+const QUIET: [u8; 4] = [160, 163, 170, 255];
+/// The card is black in a light look too, whose own amber and red are too dark on it.
+const NEAR: [u8; 4] = [229, 165, 10, 255];
+const AT: [u8; 4] = [237, 51, 59, 255];
 const HERO_PITCH: f64 = 8.0;
-const UNIT_PITCH: f64 = 3.6;
 const HISTORY_DOTS: usize = 40;
 const TILE_PITCH: f64 = 4.4;
-const TILE_UNIT_PITCH: f64 = 2.4;
-const LABEL: f32 = 11.0;
-const LINE_H: i32 = 18;
+/// A unit's dots beside its number's.
+const UNIT: f64 = 0.5;
+/// A line of small text with a little room around it.
+const HEAD_H: i32 = 22;
+const METER_DOTS: usize = 10;
+/// A file system's dots, this far apart.
+const SPACE_PITCH: i32 = 10;
 
 fn lit(level: Level) -> [u8; 4] {
-    if level > Level::Fine { pal().red } else { LIT }
+    match level {
+        Level::Fine => LIT,
+        Level::Near => NEAR,
+        Level::At => AT,
+    }
 }
 
 /// Lit from `UNLIT` towards `LIT` by `share` (0..1).
@@ -37,8 +45,15 @@ fn mix(share: f64) -> [u8; 4] {
     std::array::from_fn(|i| (UNLIT[i] as f64 + (LIT[i] as f64 - UNLIT[i] as f64) * s).round() as u8)
 }
 
+fn meter(n: usize, share: f64, level: Level) -> Vec<[u8; 4]> {
+    let on = (share.clamp(0.0, 1.0) * n as f64).round() as usize;
+    (0..n)
+        .map(|k| if k < on { lit(level) } else { UNLIT })
+        .collect()
+}
+
 /// A dot a stretch of the last two minutes, the newest at the right: as bright as the busiest
-/// sample in it, red near the limit, dark with none.
+/// sample in it, coloured near the limit, dark with none.
 fn cpu_dots(t: &Trends) -> Vec<[u8; 4]> {
     let per = HISTORY / HISTORY_DOTS;
     let n = Series::Cpu.len(t);
@@ -50,259 +65,206 @@ fn cpu_dots(t: &Trends) -> Vec<[u8; 4]> {
                 .map(|k| Series::Cpu.at(t, n - 1 - k))
                 .filter(|v| !v.is_nan())
                 .fold(None, |a: Option<f32>, v| Some(a.map_or(v, |a| a.max(v))));
-            match busiest {
-                None => UNLIT,
-                Some(v) if Level::of(v as f64, CPU_LIMIT) > Level::Fine => pal().red,
+            let Some(v) = busiest else { return UNLIT };
+            match Level::cpu(v as f64 / 100.0) {
                 // Full at half load, so that most of the row is dark when the machine is idle.
-                Some(v) => mix(v as f64 / 50.0),
+                Level::Fine => mix(v as f64 / 50.0),
+                level => lit(level),
             }
         })
         .collect()
 }
 
-/// `value` then `unit` in dot numerals from `x`, bottoms at `bottom`; where they end.
+/// `value` in dot numerals from `x`, its bottom at `bottom`, dots `pitch` apart or as much
+/// closer as fits it in `room`.
 fn numeral(
     items: &mut Vec<Item>,
-    value: &str,
-    unit: &str,
-    (big, small): (f64, f64),
+    value: &Value,
+    pitch: f64,
     color: [u8; 4],
-    x: i32,
+    (x, room): (i32, i32),
     bottom: i32,
-) -> i32 {
+) {
+    // The dot font has no dash as long as the shell's.
+    let number = if value.number == "—" {
+        "--"
+    } else {
+        &value.number
+    };
+    let width = |pitch: f64| {
+        let number = numeral_size(number, pitch).w + (pitch * 0.75).round() as i32;
+        (number, number + numeral_size(value.unit, pitch * UNIT).w)
+    };
+    let full = width(pitch).1;
+    let pitch = pitch * (room as f64 / full.max(1) as f64).min(1.0);
     items.push(Item::Numeral {
-        text: value.to_owned(),
-        pitch: big,
+        text: number.to_owned(),
+        pitch,
         color,
         x,
         bottom,
     });
-    let mut end = x + numeral_size(value, big).w;
-    if !unit.is_empty() {
-        let at = end + (big * 0.75).round() as i32;
+    if !value.unit.is_empty() {
         items.push(Item::Numeral {
-            text: unit.to_owned(),
-            pitch: small,
+            text: value.unit.to_uppercase(),
+            pitch: pitch * UNIT,
             color,
-            x: at,
+            x: x + width(pitch).0,
             bottom,
         });
-        end = at + numeral_size(unit, small).w;
     }
-    end
 }
 
-struct Tile {
-    label: String,
-    value: String,
-    unit: String,
-    fraction: f64,
-    level: Level,
-}
-
-pub(super) fn layout(
-    r: &Readings,
-    t: &Trends,
-    loc: Point<i32, Logical>,
-    width: i32,
-) -> (i32, Vec<Item>) {
-    let card_x = loc.x + SPACE_S;
-    let (x, inner) = (card_x + SPACE_L, width - 2 * (SPACE_S + SPACE_L));
-    let right = x + inner;
-    let mut items = vec![Item::Fill {
-        rect: Rectangle::default(),
-        radius: RADIUS_LARGE,
-        color: CARD,
-    }];
-    let top = loc.y + SPACE_XS;
-    let mut y = top + SPACE_L;
-
-    let cpu = r.cpu.map(|p| p.round().min(999.0));
-    let level = Level::of(cpu.unwrap_or(0.0), CPU_LIMIT);
-    let hero_h = numeral_size("0", HERO_PITCH).h;
-    let bottom = y + hero_h;
-    numeral(
-        &mut items,
-        &cpu.map_or_else(|| "--".to_owned(), |p| format!("{p:02.0}")),
-        "%",
-        (HERO_PITCH, UNIT_PITCH),
-        lit(level),
-        x,
-        bottom,
-    );
-    let label = std::iter::once("CPU".to_owned())
-        .chain(r.cores_text())
-        .collect::<Vec<_>>()
-        .join(" · ")
-        .to_uppercase();
-    items.push(Item::Text {
-        text: label,
-        size: LABEL,
-        color: pal().muted,
-        x: right,
-        mid: bottom - 6,
-        right: true,
+fn tile(page: &mut Page, g: &Gauge, x: i32, w: i32) -> i32 {
+    let line = page.line_h();
+    let value_h = numeral_size("0", TILE_PITCH).h;
+    let (ix, room) = (x + SPACE_M, w - 2 * SPACE_M);
+    let pitch = (room / METER_DOTS as i32).min(SPACE_L);
+    let h = SPACE_M + 2 * line + SPACE_S + value_h + SPACE_M + pitch + SPACE_M;
+    page.items.push(Item::Frame {
+        rect: Rectangle::new((x, page.y).into(), (w, h).into()),
+        radius: RADIUS,
+        color: UNLIT,
     });
-    y = bottom + 14;
-
-    let pitch = inner / HISTORY_DOTS as i32;
-    let row = Rectangle::new(
-        (x + (inner - pitch * HISTORY_DOTS as i32) / 2, y).into(),
-        (pitch * HISTORY_DOTS as i32, pitch).into(),
+    let mut y = page.y + SPACE_M;
+    for (text, color) in [(g.name.to_uppercase(), LIT), (g.about.clone(), QUIET)] {
+        if !text.is_empty() {
+            page.text(
+                ix,
+                room,
+                y + line / 2,
+                vec![Span::new(text, FONT_SMALL, color)],
+                vec![],
+            );
+        }
+        y += line;
+    }
+    y += SPACE_S + value_h;
+    numeral(
+        &mut page.items,
+        &g.value,
+        TILE_PITCH,
+        lit(g.level),
+        (ix, room),
+        y,
     );
-    items.push(Item::Dots {
-        rect: row,
+    page.items.push(Item::Dots {
+        rect: Rectangle::new(
+            (ix, y + SPACE_M).into(),
+            (pitch * METER_DOTS as i32, pitch).into(),
+        ),
+        colors: meter(METER_DOTS, g.share.unwrap_or(0.0), g.level),
+    });
+    h
+}
+
+pub(super) fn layout(sheet: &Sheet, t: &Trends, page: Page) -> (i32, Vec<Item>) {
+    let top = page.y - SPACE_XS;
+    let mut page = page.inset(SPACE_S);
+    page.y += SPACE_XS;
+    let line = page.line_h();
+    let (cpu, rest) = sheet.loads.split_first().expect("the CPU comes first");
+
+    let hero_h = numeral_size("0", HERO_PITCH).h;
+    page.y += hero_h;
+    let half = page.inner / 2;
+    numeral(
+        &mut page.items,
+        &cpu.gauge.value,
+        HERO_PITCH,
+        lit(cpu.gauge.level),
+        (page.x, half),
+        page.y,
+    );
+    page.text(
+        page.x + half,
+        page.inner - half,
+        page.y - SPACE_S,
+        vec![],
+        named(&cpu.gauge.name, &cpu.gauge.about, QUIET),
+    );
+    page.y += SPACE_M;
+    let pitch = page.inner / HISTORY_DOTS as i32;
+    let w = pitch * HISTORY_DOTS as i32;
+    page.items.push(Item::Dots {
+        rect: Rectangle::new(
+            (page.x + (page.inner - w) / 2, page.y).into(),
+            (w, pitch).into(),
+        ),
         colors: cpu_dots(t),
     });
-    y += pitch + 16;
+    page.y += pitch + SPACE_L;
 
-    let mut tiles = vec![match r.memory {
-        Some((used, total)) => {
-            let (u, _, unit) = of_parts(used, total);
-            let fraction = used as f64 / total.max(1) as f64;
-            Tile {
-                label: tr!("monitor-memory"),
-                value: u,
-                unit: unit.to_owned(),
-                fraction,
-                level: Level::of(fraction, MEMORY_LIMIT),
-            }
+    let tiles: Vec<&Gauge> = rest.iter().map(|l| &l.gauge).chain(&sheet.vitals).collect();
+    for row in rows_of(tiles.len(), page.cards_across()) {
+        let across = columns(page.x, page.inner, row.len(), SPACE_S);
+        let mut h = 0;
+        for (g, (x, w)) in tiles[row].iter().zip(across) {
+            h = tile(&mut page, g, x, w).max(h);
         }
-        None => Tile {
-            label: tr!("monitor-memory"),
-            value: "--".into(),
-            unit: String::new(),
-            fraction: 0.0,
-            level: Level::Fine,
-        },
-    }];
-    if let Some(c) = r.hottest {
-        tiles.push(Tile {
-            label: tr!("monitor-temp-short"),
-            value: format!("{c:.0}"),
-            unit: "°C".into(),
-            fraction: c / 100.0,
-            level: Level::of(c, TEMPERATURE_LIMIT),
-        });
+        page.y += h + SPACE_S;
     }
-    if let Some(b) = &r.battery {
-        tiles.push(Tile {
-            label: tr!("monitor-battery"),
-            value: format!("{:.0}", b.percent),
-            unit: "%".into(),
-            fraction: b.percent / 100.0,
-            level: battery_level(b),
-        });
-    }
-    let n = tiles.len() as i32;
-    let tile_w = (inner - (n - 1) * SPACE_S) / n;
-    let value_h = numeral_size("0", TILE_PITCH).h;
-    let meter = (tile_w - 2 * SPACE_M) / 10;
-    let tile_h = SPACE_M + 14 + 8 + value_h + 10 + meter + SPACE_M;
-    for (i, tile) in tiles.into_iter().enumerate() {
-        let tx = x + i as i32 * (tile_w + SPACE_S);
-        let rect = Rectangle::new((tx, y).into(), (tile_w, tile_h).into());
-        items.push(Item::Fill {
-            rect,
-            radius: RADIUS - 2,
-            color: UNLIT,
-        });
-        items.push(Item::Fill {
-            rect: Rectangle::new((tx + 1, y + 1).into(), (tile_w - 2, tile_h - 2).into()),
-            radius: RADIUS - 3,
-            color: CARD,
-        });
-        let (ix, mut ty) = (tx + SPACE_M, y + SPACE_M);
-        items.push(Item::Text {
-            text: tile.label.to_uppercase(),
-            size: LABEL,
-            color: pal().muted,
-            x: ix,
-            mid: ty + 7,
-            right: false,
-        });
-        ty += 14 + 8 + value_h;
-        numeral(
-            &mut items,
-            &tile.value,
-            &tile.unit,
-            (TILE_PITCH, TILE_UNIT_PITCH),
-            lit(tile.level),
-            ix,
-            ty,
+    page.y += SPACE_XS;
+
+    if !sheet.spaces.is_empty() {
+        page.line(
+            HEAD_H,
+            vec![Span::new(
+                tr!("monitor-storage").to_uppercase(),
+                FONT_SMALL,
+                QUIET,
+            )],
+            vec![],
         );
-        ty += 10;
-        let on = (tile.fraction.clamp(0.0, 1.0) * 10.0).round() as usize;
-        let colors = (0..10)
-            .map(|k| if k < on { lit(tile.level) } else { UNLIT })
-            .collect();
-        items.push(Item::Dots {
-            rect: Rectangle::new((ix, ty).into(), (meter * 10, meter).into()),
-            colors,
-        });
-    }
-    y += tile_h + SPACE_M;
-
-    let mut foot: Vec<(String, String, bool)> = Vec::new();
-    if let Some((value, _)) = r.gpu_value() {
-        foot.push(("GPU".into(), value, false));
-    }
-    let net = r
-        .network
-        .as_ref()
-        .map_or_else(|| tr!("monitor-network"), |(name, ..)| name.clone());
-    foot.push((net, r.network_value(), false));
-    foot.push((tr!("monitor-disk"), r.disk_short(), false));
-    if let Some((used, total)) = r.root {
-        foot.push((
-            "/".into(),
-            of(used, total),
-            Level::of(used as f64 / total.max(1) as f64, STORAGE_LIMIT) > Level::Fine,
-        ));
-    }
-    if let Some(b) = &r.battery {
-        foot.push((
-            tr!("monitor-battery"),
-            charge_word(b),
-            battery_level(b) > Level::Fine,
-        ));
-    }
-    for (name, c) in &r.sensors {
-        foot.push((
-            name.clone(),
-            format!("{c:.0}°"),
-            Level::of(*c, TEMPERATURE_LIMIT) > Level::Fine,
-        ));
-    }
-    let half = (inner - SPACE_M) / 2;
-    for pair in foot.chunks(2) {
-        let mid = y + LINE_H / 2;
-        for (k, (label, value, red)) in pair.iter().enumerate() {
-            let left = x + k as i32 * (half + SPACE_M);
-            items.push(Item::Text {
-                text: label.to_uppercase(),
-                size: LABEL,
-                color: pal().muted,
-                x: left,
-                mid,
-                right: false,
-            });
-            items.push(Item::Text {
-                text: value.clone(),
-                size: FONT_SMALL,
-                color: if *red { pal().red } else { LIT },
-                x: left + half,
-                mid,
-                right: true,
-            });
+        let across = page.spaces_across(sheet.spaces.len());
+        let columns: Vec<_> = columns(page.x, page.inner, across, SPACE_L).collect();
+        for row in sheet.spaces.chunks(across) {
+            for (s, &(x, w)) in row.iter().zip(&columns) {
+                let (left, right) = space_line(s, LIT, QUIET);
+                page.text(x, w, page.y + line / 2, left, right);
+                let n = (w / SPACE_PITCH).max(1);
+                page.items.push(Item::Dots {
+                    rect: Rectangle::new(
+                        (x, page.y + line + 2).into(),
+                        (n * SPACE_PITCH, SPACE_PITCH).into(),
+                    ),
+                    colors: meter(n as usize, s.share, s.level),
+                });
+            }
+            page.y += line + 2 + SPACE_PITCH + SPACE_S;
         }
-        y += LINE_H;
+        page.y += SPACE_XS;
     }
-    y += SPACE_M;
-    items[0] = Item::Fill {
-        rect: Rectangle::new((card_x, top).into(), (width - 2 * SPACE_S, y - top).into()),
+    for flow in &sheet.flows {
+        page.line(
+            HEAD_H,
+            named(&flow.name, &flow.about, QUIET),
+            traffic(&flow.now, FONT_SMALL, [LIT, QUIET]),
+        );
+    }
+    let half: Vec<_> = columns(page.x, page.inner, 2, SPACE_L).collect();
+    for pair in sheet.details.chunks(2) {
+        for (d, &(x, w)) in pair.iter().zip(&half) {
+            page.text(
+                x,
+                w,
+                page.y + line / 2,
+                vec![Span::new(&d.name, FONT_SMALL, QUIET)],
+                vec![Span::new(&d.value, FONT_SMALL, lit(d.level))],
+            );
+        }
+        page.y += line;
+    }
+    page.y += SPACE_M;
+    let card = Item::Slab {
+        rect: Rectangle::new(
+            (page.x - SPACE_L, top).into(),
+            (page.inner + 2 * SPACE_L, page.y - top).into(),
+        ),
         radius: RADIUS_LARGE,
         color: CARD,
     };
-    (y + SPACE_S - loc.y, items)
+    page.items.insert(0, card);
+    page.y -= SPACE_S;
+    page.done()
 }

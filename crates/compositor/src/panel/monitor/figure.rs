@@ -1,5 +1,6 @@
 //! The system tab's pictures, drawn as SVG and rasterized once for what they show: ring gauges
-//! and area charts. Rows of dots and numerals are shared parts (`parts::figures`).
+//! and area charts. Colours here are straight, not multiplied by their alpha. Rows of dots and
+//! numerals are shared parts (`parts::figures`).
 
 use std::{
     fmt::Write,
@@ -11,11 +12,15 @@ use smithay::utils::{Logical, Size};
 use crate::providers::{HISTORY, Trends};
 use crate::text::Label;
 
-use super::Line;
+use super::Trace;
 
 use crate::parts::figures::{hash, rgb, svg};
 
 pub const RING_STROKE: f64 = 6.0;
+
+fn opacity(c: [u8; 4]) -> f64 {
+    c[3] as f64 / 255.0
+}
 
 /// A ring filled clockwise from the top to `fraction` over its track.
 pub fn ring_key(size: Size<i32, Logical>, fraction: f64, color: [u8; 4], track: [u8; 4]) -> u64 {
@@ -41,8 +46,9 @@ pub fn ring(
     let length = std::f64::consts::TAU * r;
     let fraction = fraction.clamp(0.0, 1.0);
     let mut body = format!(
-        r#"<circle cx="{c}" cy="{c}" r="{r}" fill="none" stroke="{}" stroke-width="{RING_STROKE}"/>"#,
-        rgb(track)
+        r#"<circle cx="{c}" cy="{c}" r="{r}" fill="none" stroke="{}" stroke-opacity="{:.3}" stroke-width="{RING_STROKE}"/>"#,
+        rgb(track),
+        opacity(track)
     );
     if fraction > 0.0 {
         let _ = write!(
@@ -59,12 +65,12 @@ pub fn ring(
 /// that every chart shares one time axis; a gap where a sample had no reading.
 fn points<'a>(
     trends: &'a Trends,
-    line: &'a Line,
+    line: &'a Trace,
     size: Size<i32, Logical>,
     pad: f64,
 ) -> impl Iterator<Item = Option<(f64, f64)>> + 'a {
     let n = line.series.len(trends);
-    let max = line.max(trends);
+    let max = line.series.max(trends);
     let step = size.w as f64 / (HISTORY - 1) as f64;
     let (w, h) = (size.w as f64, size.h as f64);
     (0..n).map(move |i| {
@@ -79,15 +85,9 @@ fn points<'a>(
 }
 
 /// What tells one chart from another, to the quarter pixel.
-pub(super) fn chart_key(
-    trends: &Trends,
-    lines: &[Line],
-    size: Size<i32, Logical>,
-    grid: Option<[u8; 4]>,
-    dot: bool,
-) -> u64 {
+pub(super) fn chart_key(trends: &Trends, lines: &[Trace], size: Size<i32, Logical>) -> u64 {
     let mut h = DefaultHasher::new();
-    ("chart", size.w, size.h, grid, dot).hash(&mut h);
+    ("chart", size.w, size.h).hash(&mut h);
     for line in lines {
         (line.color, line.fill).hash(&mut h);
         for p in points(trends, line, size, PAD) {
@@ -100,27 +100,15 @@ pub(super) fn chart_key(
 
 const PAD: f64 = 2.5;
 
-/// Area charts: faint lines across at the top, middle and bottom, then each line over its
-/// fill, ending in a dot.
+/// Area charts: each line over its fill.
 pub(super) fn chart(
     trends: &Trends,
-    lines: &[Line],
+    lines: &[Trace],
     size: Size<i32, Logical>,
-    grid: Option<[u8; 4]>,
-    dot: bool,
     scale: f64,
 ) -> Label {
-    let (w, h) = (size.w as f64, size.h as f64);
+    let h = size.h as f64;
     let mut body = String::new();
-    if let Some(grid) = grid {
-        for y in [0.5, h / 2.0, h - 0.5] {
-            let _ = write!(
-                body,
-                r#"<line x1="0" y1="{y}" x2="{w}" y2="{y}" stroke="{}" stroke-width="1"/>"#,
-                rgb(grid)
-            );
-        }
-    }
     for line in lines {
         let color = rgb(line.color);
         let mut runs: Vec<Vec<(f64, f64)>> = vec![Vec::new()];
@@ -147,13 +135,6 @@ pub(super) fn chart(
             let _ = write!(
                 body,
                 r#"<path d="{path}" fill="none" stroke="{color}" stroke-width="1.5" stroke-linejoin="round"/>"#
-            );
-        }
-        if dot && let Some((x, y)) = runs.iter().rev().find_map(|r| r.last()) {
-            let _ = write!(
-                body,
-                r#"<circle cx="{:.2}" cy="{y:.2}" r="2.5" fill="{color}"/>"#,
-                x.min(w - 2.5)
             );
         }
     }

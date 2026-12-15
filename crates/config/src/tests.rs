@@ -612,23 +612,28 @@ fn the_touchscreens_display_is_written_and_taken_out() {
 }
 
 #[test]
-fn the_system_tab_has_four_styles() {
+fn the_system_tab_has_three_styles() {
     assert_eq!(
         Settings::default().choice("panel.system_style"),
         "follow",
         "the look says"
     );
-    for style in ["follow", "list", "cards", "graphs", "dots"] {
+    for style in ["follow", "list", "cards", "dots"] {
         let (s, warnings) = Settings::parse(&format!("[panel]\nsystem_style = \"{style}\"\n"));
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.choice("panel.system_style"), style);
     }
-    let (s, warnings) = Settings::parse("[panel]\nsystem_style = \"pie\"\n");
-    assert_eq!(
-        (s.choice("panel.system_style"), warnings.len()),
-        ("follow", 1),
-        "anything else follows the look, with a warning"
-    );
+    for text in [
+        "[panel]\nsystem_style = \"graphs\"\n",
+        "[appearance]\nlook = \"glass\"\n[look.glass]\nsystem = \"graphs\"\n",
+    ] {
+        let (s, warnings) = Settings::parse(text);
+        assert_eq!(
+            (s.choice("panel.system_style"), warnings.len()),
+            ("follow", 1),
+            "anything else follows the look, with a warning: {text}"
+        );
+    }
 }
 
 #[test]

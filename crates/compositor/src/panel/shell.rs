@@ -190,6 +190,7 @@ impl Subline {
             let shown = panel.shown(PanelKind::Notifications);
             panel.timer.tick(shown, now);
             panel.files.tick(shown, panel.tab == PageId::Files, now);
+            panel.monitor.tick(shown, now);
             if !shown {
                 panel.strip = Default::default();
             }
@@ -241,6 +242,12 @@ impl Subline {
             0
         };
         self.providers_watch(Consumer::TopBarMonitor, bars);
+        let gpu = self
+            .settings
+            .text("top_bar.monitor_items")
+            .split([',', ' '])
+            .any(|w| w == "gpu");
+        self.providers_watch(Consumer::TopBarGpu, if gpu { bars } else { 0 });
         let audio = shown
             && self.top_bar_reserve() > 0
             && self
@@ -281,6 +288,7 @@ impl Subline {
                     || p.strip.animating()
                     || p.timer.animating()
                     || p.files.animating()
+                    || p.monitor.animating()
                     || p.header_moving()
             })
             || self.tray_animating()

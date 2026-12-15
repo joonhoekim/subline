@@ -63,6 +63,18 @@ Values that are separate for each look, such as the lock style, the shape of the
 - The lock style has no preview picture. Drawing one would require the settings app to borrow the compositor's drawing.
 - The glass look can be chosen even on a device without a GPU. When chosen, the compositor draws with the look that stands in for it.
 
+## Looks of one's own
+
+Look files ([User looks](looks.en.md#user-looks)) are made and changed on the appearance page.
+
+- The list of looks shows a small swatch before each name: the look's panel, text, lit dot and accent color.
+- **Make** makes a file that copies the current look and picks it. The values in the current look's table (`[look.<name>]`) are copied to the new look too, and the tunables are written into the new file.
+- When the picked look is a user look, it is changed right below. The name and the six colors changed most often are in the open, and the other colors and the parts are folded. Per-screen colors are changed in the file.
+- A look file is written in the same way as the settings file ([Writing to the file](#writing-to-the-file)): only the changed value is edited, and comments, order and per-screen colors stay as they are. When it is edited from outside, the page follows.
+- When the file cannot be read, the reason is shown in place of the rows that change it, and only opening the file and deleting it remain.
+- **Delete** asks for confirmation. It deletes the file and the look's table and goes back to the look's `base`. When the file cannot be read, it goes back to the default of `appearance.look`.
+- When the file cannot be written (a link to a read-only store, for example), the rows that change it are off, and the tunables are written to the current look's table as for a built-in look.
+
 ## Shortcuts
 
 - The shortcuts in use are one folded row per action category (shell, movement, windows and tiles, opening, tools, system), and the row shows the number of actions in that category. There are many, so left expanded the category being looked for would be far away. The categories are the same as in the action list of the edge zones, and the order inside a category is the order of the action list.

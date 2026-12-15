@@ -211,14 +211,24 @@ Several timers and one stopwatch.
 
 The device's state at a glance.
 
-- From the top: CPU (total %, a graph of the last 2 minutes, a small bar per core), memory, GPU (busy %, MHz if only the clock is known, no row if nothing is known), disk (read and write rates, the used amount of the root file system), network (the sum of all interfaces except loopback), temperature (the hottest value and up to four named sensors), battery.
+- **Loads**: CPU (total %, a bar per core), memory (used and total) and GPU. Each has its trend over the last 2 minutes (memory in the list style is a bar as full as it is).
+  - The GPU's main value is how busy it is; its clock and its own memory are fainter second values. The clock is the main value only on a device where how busy it is cannot be told. On the first sample that is not known yet, and it shows "—".
+  - With several GPUs the busiest is the main one, and each one's value is in the small lines below.
+- **Storage**: what is left and the total of every file system on this device's disks. The bar is the used share (as `df` has it, used ÷ (used + what the user can still write)).
+  - The root is named "System", places under home `~/…`, a plugged-in drive by its name, the rest by path.
+  - A boot partition shows only while it is nearly full. Network file systems and read-only images do not show.
+- **Traffic**: network (the sum of the hardware interfaces) and disk I/O. Both ways are drawn in one graph on the same axis. The newest is at the right end, and until 2 minutes have filled it fills from the right.
+  - Virtual interfaces such as bridges, containers and VPNs are not counted: their traffic also goes through a hardware interface and would count twice. Where there is no hardware interface, all but loopback are counted.
+- **Temperature and battery**: the temperature is the hottest value, and the small lines below it have one per part, up to the four hottest. They are in the order the device lists its sensors, so they keep their places as temperatures change.
+- What the device does not have does not show. What it has takes its place as "—" before there is a value, so the height does not change when the value comes.
+- Where it is taller than the screen it scrolls as the files tab does (finger, wheel, ↑ and ↓, Page Up/Down). Pushed up further at its end, the notification center closes.
 - It is read every second only while this tab is showing on any display (including while it is being pushed sideways). Measuring while nobody is looking is needless load. So the graphs start empty when it is opened again.
 - To hide temperatures, set `monitor.sensors = "none"`.
 - `panel.system_style` chooses the style. It is kept separately per look ([Looks](looks.en.md)). Every style shows the same content, and the notification center's width is the same.
-  - `list`: the list above. The default (`follow`) is what the look specifies, and this one if the look specifies nothing.
-  - `cards`: CPU, memory, temperature and battery as ring gauges in 2×2 cards, with a small trend line per row below.
-  - `graphs`: a 2-minute area graph per series. The newest is at the right end, and until 2 minutes have filled it fills from the right.
-  - `dots`: dot-matrix text and rows of dots on a black card.
+  - `list`: a name and a value per row, with its trend or a bar below. Traffic has a small trend line between its name and its values. The default (`follow`) is what the look specifies, and this one if the look specifies nothing.
+  - `cards`: loads, temperature and battery as ring gauges on cards. The loads' cards have a trend line.
+  - `dots`: dot-matrix text and rows of dots on a black card. The card is black in a light look too.
+- Trends and bars are in the look's accent. Where the accent is below 3:1 against the ground (paper's yellow), they are in the look's lit colour.
 - Near a limit it is amber, and at the limit red: CPU 80/95 %, memory 85/95 %, temperature 70/85 °C, storage 90/98 %, battery 25/15 % when not charging.
 
 ## Media tab

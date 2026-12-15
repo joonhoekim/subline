@@ -5,19 +5,21 @@
 
 use crate::{
     Role,
-    file::{color, word},
+    file::{color, hex, word},
+    words,
 };
 
-/// How a key's body is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeyStyle {
-    /// Filled, with an edge beneath: as the keyboard is drawn without a skin.
-    Fill,
-    /// A line around it, nothing in it.
-    Outline,
-    /// Filled, without the edge beneath.
-    Flat,
-}
+words!(
+    /// How a key's body is drawn.
+    KeyStyle {
+        /// Filled, with an edge beneath: as the keyboard is drawn without a skin.
+        Fill "fill",
+        /// A line around it, nothing in it.
+        Outline "outline",
+        /// Filled, without the edge beneath.
+        Flat "flat",
+    }
+);
 
 /// How the keys are drawn: what a skin's `[keyboard]` gives, each `None` as the keyboard has it.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -36,15 +38,17 @@ pub struct Keys {
     pub space_label: Option<bool>,
 }
 
-/// When a keyboard shader's time runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Animate {
-    /// While the keyboard moves and for a moment after a touch: a still keyboard draws nothing.
-    #[default]
-    Touch,
-    /// All the while the keyboard is up, at the cost of a frame every refresh.
-    Always,
-}
+words!(
+    /// When a keyboard shader's time runs.
+    #[derive(Default)]
+    Animate {
+        /// While the keyboard moves and for a moment after a touch: a still keyboard draws nothing.
+        #[default]
+        Touch "touch",
+        /// All the while the keyboard is up, at the cost of a frame every refresh.
+        Always "always",
+    }
+);
 
 /// A skin's shaders, by the names of their files beside it.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -110,30 +114,19 @@ pub fn roles() -> impl Iterator<Item = (Role, &'static str)> {
 
 /// A skin as its file is written: what `parse` reads back as it.
 pub fn to_text(skin: &Skin) -> String {
-    let hex = |c: [u8; 4]| match c[3] {
-        255 => format!("\"#{:02x}{:02x}{:02x}\"", c[0], c[1], c[2]),
-        a => format!("\"#{:02x}{:02x}{:02x}{a:02x}\"", c[0], c[1], c[2]),
-    };
     let mut out = format!("version = 1\nname = {:?}\n", skin.name);
     if !skin.colors.is_empty() {
         out.push_str("\n[colors.keyboard]\n");
         for (role, name) in roles() {
             if let Some((_, c)) = skin.colors.iter().find(|(r, _)| *r == role) {
-                out.push_str(&format!("{name} = {}\n", hex(*c)));
+                out.push_str(&format!("{name} = \"{}\"\n", hex(*c)));
             }
         }
     }
     let k = &skin.keys;
     let mut keys = Vec::new();
     if let Some(style) = k.style {
-        keys.push(format!(
-            "style = \"{}\"",
-            match style {
-                KeyStyle::Fill => "fill",
-                KeyStyle::Outline => "outline",
-                KeyStyle::Flat => "flat",
-            }
-        ));
+        keys.push(format!("style = \"{}\"", style.word()));
     }
     for (name, value) in [
         ("radius", k.radius),
@@ -201,13 +194,7 @@ fn shaders(table: &toml::Table) -> Result<Shaders, String> {
         match name.as_str() {
             "background" => out.background = Some(shader_file(value, &key)?),
             "keys" => out.keys = Some(shader_file(value, &key)?),
-            "animate" => {
-                out.animate = word(
-                    value,
-                    &key,
-                    &[("touch", Animate::Touch), ("always", Animate::Always)],
-                )?
-            }
+            "animate" => out.animate = word(value, &key, Animate::WORDS, Animate::of)?,
             "values" => {
                 for (file, knobs) in value
                     .as_table()
@@ -285,15 +272,7 @@ pub fn parse(text: &str) -> Result<Skin, String> {
                     let keys = &mut skin.keys;
                     match name.as_str() {
                         "style" => {
-                            keys.style = Some(word(
-                                value,
-                                &key,
-                                &[
-                                    ("fill", KeyStyle::Fill),
-                                    ("outline", KeyStyle::Outline),
-                                    ("flat", KeyStyle::Flat),
-                                ],
-                            )?)
+                            keys.style = Some(word(value, &key, KeyStyle::WORDS, KeyStyle::of)?)
                         }
                         "radius" => keys.radius = Some(number(value, &key, (0.0, 0.5))?),
                         "gap" => keys.gap = Some(number(value, &key, (0.0, 0.25))?),
