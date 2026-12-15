@@ -295,6 +295,11 @@ fn menu_height(keys: usize, rows: usize) -> i32 {
     2 * MENU_PAD + MENU_TITLE + pad_height(keys) + rows as i32 * MENU_ROW
 }
 
+/// How many rows a menu `h` high with its gap has room for.
+pub fn menu_rows_in(h: i32) -> usize {
+    ((h - MENU_GAP - menu_height(0, 0)) / MENU_ROW).max(0) as usize
+}
+
 /// A row of a placed menu, or a key of its pad: where it is, the choice it makes and its words.
 pub struct MenuRow<C> {
     pub rect: Rectangle<i32, Logical>,
@@ -393,6 +398,16 @@ impl<C> PlacedMenu<C> {
             .map(|r| r.choice)
     }
 
+    /// The same, `w` wide from its left end.
+    pub fn wide(mut self, w: i32) -> Self {
+        let more = w - self.panel.size.w;
+        self.panel.size.w = w;
+        for row in &mut self.rows {
+            row.rect.size.w += more;
+        }
+        self
+    }
+
     /// As drawn, row `pressed` under a finger, no row marked.
     pub fn drawn(self, pressed: Option<usize>) -> DrawnMenu {
         DrawnMenu {
@@ -401,6 +416,7 @@ impl<C> PlacedMenu<C> {
             keys: self.rows.iter().map_while(|r| r.key).collect(),
             rows: self.rows.into_iter().map(|r| (r.rect, r.text)).collect(),
             marks: Vec::new(),
+            heads: Vec::new(),
             pressed,
             from: self.from,
         }
@@ -425,6 +441,8 @@ pub struct DrawnMenu {
     pub keys: Vec<KeyLook>,
     pub rows: Vec<(Rectangle<i32, Logical>, String)>,
     pub marks: Vec<Option<bool>>,
+    /// The rows that are a title over those after them, with a line above.
+    pub heads: Vec<usize>,
     pub pressed: Option<usize>,
     pub from: Point<i32, Logical>,
 }
@@ -514,6 +532,7 @@ where
         keys,
         rows,
         marks,
+        heads,
         pressed,
         from,
     } = menu;
@@ -585,6 +604,33 @@ where
         }
     }
     for (i, (row, text)) in rows.iter().enumerate().skip(keys.len()) {
+        if heads.contains(&i) {
+            let text = paint.fit(text, FONT, row.size.w - 4 * MENU_PAD);
+            let label = paint.block(
+                &text,
+                FONT,
+                pal.muted,
+                scale,
+                crate::text::Block {
+                    width: 0,
+                    lines: 1,
+                    bold: true,
+                },
+            );
+            let loc = Point::from((
+                row.loc.x + 2 * MENU_PAD,
+                row.loc.y + (row.size.h - label.size.h) / 2,
+            ));
+            elements.extend(put(label, renderer, loc));
+            let line = Size::from((row.size.w - 4 * MENU_PAD, crate::parts::edge()));
+            let line = paint.rounded(line, 0, pal.track, scale);
+            elements.extend(put(
+                line,
+                renderer,
+                row.loc + Point::from((2 * MENU_PAD, 0)),
+            ));
+            continue;
+        }
         let mark = marks.get(i).copied().flatten();
         let room = if mark.is_some() {
             MARK + 2 * MENU_PAD
@@ -1079,6 +1125,7 @@ mod tests {
             keys: Vec::new(),
             rows: Vec::new(),
             marks: Vec::new(),
+            heads: Vec::new(),
             pressed: None,
             from: (50, 100).into(),
         };

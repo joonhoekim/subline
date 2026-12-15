@@ -103,6 +103,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("top_bar.monitor_frame", "none") => tr!("choice-monitor-frame-none"),
         ("top_bar.monitor_frame", "each") => tr!("choice-monitor-frame-each"),
         ("top_bar.monitor_frame", "group") => tr!("choice-monitor-frame-group"),
+        ("top_bar.ssh", "always") => tr!("choice-ssh-always"),
+        ("top_bar.ssh", "connected") => tr!("choice-ssh-connected"),
         ("top_bar.grid_map", "all") => tr!("choice-grid-map-all"),
         ("top_bar.grid_map", "current") => tr!("choice-grid-map-current"),
         ("background.fit", "fill") => tr!("choice-fit-fill"),

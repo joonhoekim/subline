@@ -218,6 +218,11 @@ dock-drawer-close = 앱 끄기
 ## 상단 바
 
 ssh-menu = SSH 접속
+ssh-menu-past = 지난 SSH 접속
+ssh-past = 지난 접속
+ssh-past-none = 지난 접속 없음
+ssh-past-unreadable = 접속 기록을 읽을 수 없음
+ssh-past-moment = 1분 미만
 
 ## 홈
 

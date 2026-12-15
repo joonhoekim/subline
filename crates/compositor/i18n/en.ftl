@@ -218,6 +218,11 @@ dock-drawer-close = Close app
 ## The top bar
 
 ssh-menu = SSH logins
+ssh-menu-past = Past SSH logins
+ssh-past = Past logins
+ssh-past-none = No past logins
+ssh-past-unreadable = Login records can't be read
+ssh-past-moment = under 1 min
 
 ## Home
 

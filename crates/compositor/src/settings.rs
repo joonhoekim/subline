@@ -184,6 +184,7 @@ impl Subline {
         self.profile_follow();
         self.lock_style_choose();
         self.look_choose();
+        self.ssh_menu_follow();
         self.osk_shape_choose();
         self.osk_style_choose();
         self.key_sounds_choose();

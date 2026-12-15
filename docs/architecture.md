@@ -51,7 +51,7 @@ graph LR
 | `subline-gesture` | 터치 인식기, 엣지 구역과 사다리, 터치패드 제스처, 가장자리에서 스크롤 이어 가기 |
 | `subline-osk-layout` | 화상 키보드 배열과 히트, 모양 파일, 내장 배열 |
 | `subline-hangul` | 두벌식 오토마타 |
-| `subline-sysinfo` | /proc·sysfs 읽기 |
+| `subline-sysinfo` | /proc·sysfs와 로그인 기록(wtmp) 읽기 |
 | `subline-i18n` | 언어 고르기, Fluent 카탈로그, `tr!` |
 | `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`: 이분할 `bsp`, 주 타일 `main_tiles`), 설정이 주는 나눔 정책 `Policy`, 세션 저장 형식과 복원 규칙, 배치 문서 |
 | `subline-geom` | 점·크기·사각형·여백·`Rotation` |

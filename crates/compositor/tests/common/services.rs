@@ -693,6 +693,57 @@ pub struct Login {
     pub since: u64,
 }
 
+/// A line of the machine's record of logins (/var/log/wtmp), at seconds since the epoch.
+#[derive(Clone, Copy)]
+pub enum Wtmp {
+    /// The process that holds it, the user, the host and when.
+    Login(i32, &'static str, &'static str, i64),
+    /// The process whose login ended, and when.
+    Logout(i32, i64),
+}
+
+/// The record of logins as the C library writes it, each login on a terminal of its own.
+pub fn wtmp(records: &[Wtmp]) -> Vec<u8> {
+    fn put(field: &mut [libc::c_char], text: &str) {
+        for (to, from) in field.iter_mut().zip(text.bytes()) {
+            *to = from as libc::c_char;
+        }
+    }
+    records
+        .iter()
+        .flat_map(|record| {
+            let mut bytes = vec![0u8; size_of::<libc::utmpx>()];
+            // SAFETY: utmpx is integers and arrays of them alone, for which zeros are a value.
+            let mut r: libc::utmpx = unsafe { std::mem::zeroed() };
+            let (pid, at) = match *record {
+                Wtmp::Login(pid, user, host, at) => {
+                    r.ut_type = libc::USER_PROCESS;
+                    put(&mut r.ut_user, user);
+                    put(&mut r.ut_host, host);
+                    r.ut_addr_v6[0] = 1;
+                    (pid, at)
+                }
+                Wtmp::Logout(pid, at) => {
+                    r.ut_type = libc::DEAD_PROCESS;
+                    (pid, at)
+                }
+            };
+            r.ut_pid = pid;
+            r.ut_tv.tv_sec = at as _;
+            put(&mut r.ut_line, &format!("pts/{pid}"));
+            // SAFETY: both are as long as the record, and apart.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    (&raw const r).cast::<u8>(),
+                    bytes.as_mut_ptr(),
+                    bytes.len(),
+                );
+            }
+            bytes
+        })
+        .collect()
+}
+
 fn session_path(id: &str) -> String {
     format!("{LOGIN_PATH}/session/_{id}")
 }
@@ -769,6 +820,12 @@ impl Session {
     #[zbus(property)]
     fn state(&self) -> String {
         self.state.clone()
+    }
+
+    /// Its id, so that a test names the process that holds it.
+    #[zbus(property)]
+    fn leader(&self) -> u32 {
+        self.login.id.parse().unwrap()
     }
 
     #[zbus(property)]

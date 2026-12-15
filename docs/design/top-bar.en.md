@@ -110,13 +110,13 @@ The right group is, from the left, the resource monitor, the status marks, the c
 
 ### Status marks
 
-Small pictures shown only while that state holds. The criteria for choosing them are things that cause trouble when left on and forgotten, and things that explain why the screen looks the way it does.
+Small pictures shown only while that state holds (the SSH mark can also show dimmed with no login). The criteria for choosing them are things that cause trouble when left on and forgotten, and things that explain why the screen looks the way it does.
 
 | Order | Mark | Can it be turned off |
 | --- | --- | --- |
 | 1 | Screen recording (red dot) | Always shown |
 | 2 | Remote desktop | Always shown |
-| 3 | SSH login (the letters 'SSH') | Always shown |
+| 3 | SSH login (the letters 'SSH') | Always shown while someone is logged in. `top_bar.ssh` while nobody is |
 | 4 | Airplane mode | Always shown |
 | 5 | Do not disturb (struck-through bell) | `quiet` |
 | 6 | Hold off lock (open padlock) | `lock_held` |
@@ -132,11 +132,14 @@ Small pictures shown only while that state holds. The criteria for choosing them
 
 ### SSH mark
 
-While a session logged in to this machine from another machine is there, a small mark reading 'SSH' sits beside the remote desktop mark. What counts as a login is in [Remote access](remote.en.md#ssh-logins).
+A small mark reading 'SSH' sits beside the remote desktop mark. It is yellow while a session logged in to this machine from another machine is there, and the look's faint text color while none is. What counts as a login is in [Remote access](remote.en.md#ssh-logins).
 
-- Pressing the mark opens a small menu under it with one row per login. A row is the time of the login, the user and the host it came from (`15:21 jh@192.168.0.5`). A login from before today has the date in front.
+- `top_bar.ssh` is the mark while nobody is logged in: `always` (default) shows it dimmed, `connected` hides it. The dimmed mark is the place to see the past logins.
+- Pressing the mark opens a menu under it with one row per login. A row is the time of the login, the user and the host it came from (`15:21 jh@192.168.0.5`). A login from before today has the date in front.
+- Under the logins there now, a heading and up to eight [past logins](remote.en.md#past-logins), the newest first. How long each lasted is at the end of its row (`15:21 jh@192.168.0.5 · 12 min`). With nobody logged in only the past logins show. When the display is short of room, the logins there now come first.
 - The menu is read only. Pressing a row does nothing, and there is no button to disconnect.
-- Pressing outside the menu or pressing Esc closes it. Pressing the mark again closes it too. While the menu is open, its rows follow the logins as they come and go, and when every login has ended the mark and the menu go away together.
+- Pressing outside the menu or pressing Esc closes it. Pressing the mark again closes it too. While the menu is open, its rows follow the logins as they come and go. When every login has ended only the past ones are left, and with `connected` the mark and the menu go away together.
+- Locking closes the menu, and the lock screen has neither the mark nor the menu.
 - A finger can pick this mark too. It is the only finger target on the right that picks one picture ("Mouse and wheel on the right" below). The target is wider than the mark, to the minimum size a finger presses.
 
 ### Resource monitor
@@ -154,7 +157,7 @@ With `top_bar.monitor` (on by default) on, a small picture and a number per item
 - Names are shown as pictures, not written as text. The items to show are `top_bar.monitor_items`.
 - A number is written in the middle of a slot as wide as the common widest value (`99%`, `999K`). The pictures and the ends of the items do not move when the number changes. When it reaches three digits (`100%`), only that item widens.
 - `top_bar.monitor_frame` is the frame: `none`, per item (`each`), or `group` (the default), which puts all of them in one with dividing lines between.
-- If the right group exceeds 40 % of the display's width, items are removed from the back.
+- If the right group exceeds 40 % of the display's width, items are removed from the back. The SSH mark's width is not counted: a login coming or going does not change which items show.
 - It is not read when the screen is off or locked, or when the top bar is covered on every display. It is turned off during power saver (`power.saver_monitor`, [Power](power.en.md)).
 
 The top bar and the notification center's System tab use the same measurements.

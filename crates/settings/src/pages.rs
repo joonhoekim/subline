@@ -825,6 +825,7 @@ pub static PAGES: &[Page] = &[
                     "top_bar.clipboard",
                     "top_bar.ongoing",
                     "top_bar.marks",
+                    "top_bar.ssh",
                 ],
             },
             Group {

@@ -480,6 +480,7 @@ pub static KNOBS: &[Knob] = &[
     text("top_bar.monitor_items", || tr!("setting-top-bar-monitor-items"), "cpu ram disk net gpu", || tr!("setting-top-bar-monitor-items-about")),
     text("top_bar.marks", || tr!("setting-top-bar-marks"), "quiet lock_held awake mic saver hotspot vpn volume", || tr!("setting-top-bar-marks-about")),
     choice("top_bar.monitor_frame", || tr!("setting-top-bar-monitor-frame"), &["none", "each", "group"], "group", || tr!("setting-top-bar-monitor-frame-about")),
+    choice("top_bar.ssh", || tr!("setting-top-bar-ssh"), SshMark::NAMES, SshMark::Always.name(), || tr!("setting-top-bar-ssh-about")),
     choice("top_bar.grid_map", || tr!("setting-top-bar-grid-map"), &["all", "current"], "all", || tr!("setting-top-bar-grid-map-about")),
     flag("attention.raise", || tr!("setting-attention-raise"), false, || tr!("setting-attention-raise-about")),
     flag("attention.swipe", || tr!("setting-attention-swipe"), false, || tr!("setting-attention-swipe-about")),

@@ -605,25 +605,33 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
     format!("rgb({r},{g},{b})")
 }
 
+/// Whether someone is logged in from another machine, as the SSH mark tells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ssh {
+    Connected,
+    Idle,
+}
+
 /// A mark beside the radios: a glyph, or the letters that tell of logins from other machines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     Glyph(Glyph),
-    Ssh,
+    Ssh(Ssh),
 }
 
 impl Mark {
     fn name(self) -> String {
         match self {
             Mark::Glyph(glyph) => glyph.name(),
-            Mark::Ssh => "ssh".into(),
+            Mark::Ssh(Ssh::Connected) => "ssh".into(),
+            Mark::Ssh(Ssh::Idle) => "ssh-idle".into(),
         }
     }
 
     fn piece<'a>(self) -> Piece<'a> {
         match self {
             Mark::Glyph(glyph) => Piece::Glyph(glyph),
-            Mark::Ssh => Piece::Ssh,
+            Mark::Ssh(ssh) => Piece::Ssh(ssh),
         }
     }
 }
@@ -654,7 +662,7 @@ pub enum Piece<'a> {
     /// The line between two readings in one frame.
     Rule,
     /// The SSH mark: its letters in an outline.
-    Ssh,
+    Ssh(Ssh),
 }
 
 /// What the top bar marks beside the radios.
@@ -662,8 +670,8 @@ pub enum Piece<'a> {
 pub struct Marks {
     pub recording: bool,
     pub remote: bool,
-    /// A session logged in from another machine is there.
-    pub ssh: bool,
+    /// The SSH mark, where it shows.
+    pub ssh: Option<Ssh>,
     pub quiet: bool,
     pub lock_held: bool,
     pub awake: bool,
@@ -706,7 +714,7 @@ impl Status {
             recording.then_some(Glyph::Recording),
             remote.then_some(Glyph::Remote),
         ])
-        .chain(ssh.then_some(Mark::Ssh))
+        .chain(ssh.map(Mark::Ssh))
         .chain(glyphs(vec![
             airplane(&providers.network),
             quiet.then_some(Glyph::Quiet),
@@ -750,7 +758,8 @@ impl Status {
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
     /// they are together and how wide the monitor's readings first. The readings that would make
-    /// them wider than `room` are left out, the last first.
+    /// them wider than `room` are left out, the last first; the SSH mark takes none of it, so that
+    /// a login coming or going changes no reading.
     pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> Placed<'_> {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
         for piece in self.marks.iter().map(|m| m.piece()).chain(
@@ -793,7 +802,7 @@ impl Status {
                 Piece::Glyph(g) => g.size(),
                 Piece::Text(text, font, _) => paint.measure(text, font, line),
                 Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
-                Piece::Ssh => ssh_size(paint),
+                Piece::Ssh(_) => ssh_size(paint),
                 Piece::Frame | Piece::Rule => (0, 0).into(),
             }
         };
@@ -801,7 +810,11 @@ impl Status {
             .into_iter()
             .map(|(piece, gap)| (size_of(&piece), piece, gap))
             .collect();
-        let width: i32 = sized.iter().map(|(s, _, gap)| s.w + gap).sum();
+        let width: i32 = sized
+            .iter()
+            .filter(|(_, piece, _)| !matches!(piece, Piece::Ssh(_)))
+            .map(|(s, _, gap)| s.w + gap)
+            .sum();
         let (pad, between) = self.frame.spacing();
         let (each, group) = (
             if self.frame == Frame::Each {
@@ -938,7 +951,7 @@ pub fn spots(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Vec<(Spot, i32,
     for (i, (piece, rect)) in pieces.iter().enumerate() {
         let spot = match piece {
             Piece::Glyph(glyph) => glyph.spot(),
-            Piece::Ssh => Some(Spot::Ssh),
+            Piece::Ssh(_) => Some(Spot::Ssh),
             Piece::Text(..) | Piece::Numeral(..) if i == last => Some(Spot::Clock),
             Piece::Text(..) | Piece::Numeral(..) => spots
                 .last()
@@ -969,7 +982,7 @@ pub fn clipboard_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(
 pub fn ssh_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(i32, i32)> {
     pieces
         .iter()
-        .find(|(p, _)| matches!(p, Piece::Ssh))
+        .find(|(p, _)| matches!(p, Piece::Ssh(_)))
         .map(|(_, r)| (r.loc.x, r.size.w))
 }
 
@@ -1163,6 +1176,35 @@ mod tests {
             .map(short_rate),
             ["0B", "512B", "999B", "1.0K", "9.4K", "118M"]
         );
+    }
+
+    #[test]
+    fn the_ssh_mark_leaves_out_no_reading() {
+        let mut paint = Paint::default();
+        let mut readings_w = |ssh: Option<Ssh>, room: i32| {
+            let status = Status {
+                monitor: readings(&sample(), "cpu ram disk net gpu", true),
+                frame: Frame::Group,
+                clipboard: true,
+                marks: ssh.map(Mark::Ssh).into_iter().collect(),
+                volume: None,
+                bluetooth: None,
+                wifi: None,
+                battery: None,
+                clock: "09:41".into(),
+            };
+            status.width(&mut paint, room).monitor
+        };
+        let mut widths = Vec::new();
+        for room in (0..800).step_by(5) {
+            let without = readings_w(None, room);
+            for ssh in [Ssh::Idle, Ssh::Connected] {
+                assert_eq!(readings_w(Some(ssh), room), without, "{ssh:?} in {room}");
+            }
+            widths.push(without);
+        }
+        widths.dedup();
+        assert!(widths.len() > 2, "more readings in more room: {widths:?}");
     }
 
     #[test]

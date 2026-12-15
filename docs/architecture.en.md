@@ -51,7 +51,7 @@ graph LR
 | `subline-gesture` | The touch recognizer, edge zones and the ladder, touchpad gestures, continuing a scroll at the edge |
 | `subline-osk-layout` | On-screen keyboard layouts and hit testing, shape files, built-in layouts |
 | `subline-hangul` | The Dubeolsik automaton |
-| `subline-sysinfo` | Reading /proc and sysfs |
+| `subline-sysinfo` | Reading /proc, sysfs and the record of logins (wtmp) |
 | `subline-i18n` | Choosing the language, Fluent catalogs, `tr!` |
 | `subline-layout` | The layout `Layout<W>` (the cells of a grid and each cell's tiling `Tiling<W>`: binary splits `bsp`, main tile `main_tiles`), the tiling policy `Policy` that the config gives, the session's saved format and restore rules, the arrangement |
 | `subline-geom` | Points, sizes, rectangles, insets, `Rotation` |

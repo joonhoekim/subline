@@ -1,23 +1,41 @@
-//! The SSH mark's menu: the logins from other machines, a row each (when, who, from where), under
-//! the mark on the top bar it was pressed on. It only reads: a row does nothing, and a press
-//! anywhere else, Esc or the mark again closes it.
+//! The SSH mark's menu: the logins from other machines, a row each (when, who, from where), and
+//! under them the past ones with how long they lasted, under the mark on the top bar it was
+//! pressed on. It only reads: a row does nothing, and a press anywhere else, Esc or the mark again
+//! closes it.
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle},
 };
+use subline_config::SshMark;
 use subline_gesture::TouchEvent;
 use subline_i18n::tr;
+use subline_sysinfo::logins::{End, Login as PastLogin};
 
 use crate::{
-    draw::{self, MENU_W, PlacedMenu},
-    providers::logins::Login,
+    draw::{self, PlacedMenu},
+    providers::logins::{Login, Past},
     render::ShellElement,
     state::Subline,
+    status::Ssh,
     surfaces::Here,
     theme::SPACE_S,
     top_bar::TOP_BAR_H,
 };
+
+/// Wide enough for a row with its date, an IPv4 address and how long it lasted.
+const WIDTH: i32 = 380;
+/// The past logins shown at most.
+const PAST: usize = 8;
+
+/// What a row of the menu is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// A login, past or there now, or why there is none to show.
+    Told,
+    /// The title over the past logins.
+    Head,
+}
 
 /// A display's SSH menu: whether it is open, the fingers (and the pointer) that pressed while it
 /// was, and the menu as it fades.
@@ -39,16 +57,65 @@ impl SshMenu {
     }
 }
 
-/// `15:21 jh@192.168.0.5`; the date before it on another day, no host where logind has none.
-fn row(login: &Login) -> String {
-    let when = crate::time::when_at(login.since);
-    match login.host.as_str() {
-        "" => format!("{when} {}", login.user),
-        host => format!("{when} {}@{host}", login.user),
+/// `15:21 jh@192.168.0.5`; the date before it on another day, no host where none was told.
+fn row(since: i64, user: &str, host: &str) -> String {
+    let when = crate::time::when_at(since);
+    match host {
+        "" => format!("{when} {user}"),
+        host => format!("{when} {user}@{host}"),
+    }
+}
+
+/// A login that was, with how long it lasted where that is told: `15:21 jh@192.168.0.5 · 12분`.
+fn past_row(login: &PastLogin) -> String {
+    let row = row(login.since, &login.user, &login.host);
+    match login.lasted() {
+        None => row,
+        Some(..60) => format!("{row} · {}", tr!("ssh-past-moment")),
+        Some(seconds) => format!("{row} · {}", crate::time::duration_words(seconds)),
+    }
+}
+
+/// Whether `past` is one of the logins there now.
+fn still_there(past: &PastLogin, now: &[Login]) -> bool {
+    match past.end {
+        End::Open => now
+            .iter()
+            .any(|l| i64::from(l.leader) == i64::from(past.pid)),
+        End::At(_) | End::Untold => false,
+    }
+}
+
+/// The past logins' rows, or the one that says why there are none, in room for `room`.
+fn past_rows(past: &Past, now: &[Login], room: usize) -> Vec<String> {
+    let rows: Vec<String> = match past {
+        Past::Read(logins) => logins
+            .iter()
+            .filter(|l| !still_there(l, now))
+            .take(PAST.min(room))
+            .map(past_row)
+            .collect(),
+        Past::Unreadable => return vec![tr!("ssh-past-unreadable")],
+    };
+    match rows.is_empty() {
+        true => vec![tr!("ssh-past-none")],
+        false => rows,
     }
 }
 
 impl Subline {
+    /// The SSH mark as the top bar shows it now.
+    pub fn ssh_mark(&self) -> Option<Ssh> {
+        match (
+            self.providers.logins.is_empty(),
+            self.settings.chosen("top_bar.ssh"),
+        ) {
+            (false, SshMark::Always | SshMark::Connected) => Some(Ssh::Connected),
+            (true, SshMark::Always) => Some(Ssh::Idle),
+            (true, SshMark::Connected) => None,
+        }
+    }
+
     /// Opens the menu on display `display` under its mark, or closes it there if it was open.
     pub fn ssh_menu_toggle(&mut self, display: usize) {
         let Some(d) = self.displays.list.get_mut(display) else {
@@ -59,11 +126,10 @@ impl Subline {
             self.ssh_menu_close();
             return;
         }
-        if self.providers.logins.is_empty() {
-            return;
-        }
         menu.open = true;
         menu.opened += 1;
+        self.providers.past_logins = None;
+        self.providers_past_logins();
         self.cue(crate::feedback::Cue::Tick);
         self.request_redraw();
     }
@@ -80,6 +146,28 @@ impl Subline {
         closed
     }
 
+    /// Closes the menu where its mark is gone.
+    pub fn ssh_menu_follow(&mut self) {
+        if self.ssh_mark().is_none() || self.top_bar_reserve() == 0 {
+            self.ssh_menu_close();
+        }
+    }
+
+    /// Gone at once, not fading: what a lock covers does not show again as it goes.
+    pub fn ssh_menu_drop(&mut self) {
+        self.ssh_menu_close();
+        for d in &mut self.displays.list {
+            d.desk.top_bar.ssh_menu.fade = draw::MenuFade::default();
+        }
+    }
+
+    pub fn ssh_menu_is_open(&self) -> bool {
+        self.displays
+            .list
+            .iter()
+            .any(|d| d.desk.top_bar.ssh_menu.open)
+    }
+
     pub fn ssh_menu_open_on(&self, display: usize) -> bool {
         self.displays
             .list
@@ -87,35 +175,51 @@ impl Subline {
             .is_some_and(|d| d.desk.top_bar.ssh_menu.open)
     }
 
-    /// The menu open on display `here`, under the mark where it was last drawn; none when no login
-    /// is left to show.
-    fn ssh_menu_on(&self, here: &Here) -> Option<PlacedMenu<String>> {
+    /// The menu's title and rows on a display `h` high. The logins there now come first and the
+    /// past ones in the room left; none while there is nothing to show but what is being read.
+    fn ssh_menu_lines(&self, h: i32) -> Option<(String, Vec<(Line, String)>)> {
+        let (now, past) = (&self.providers.logins, &self.providers.past_logins);
+        let room = draw::menu_rows_in(h - TOP_BAR_H - SPACE_S);
+        let told = |rows: Vec<String>| rows.into_iter().map(|row| (Line::Told, row));
+        if now.is_empty() {
+            let rows = told(past_rows(past.as_ref()?, now, room)).collect();
+            return Some((tr!("ssh-menu-past"), rows));
+        }
+        let mut rows: Vec<_> =
+            told(now.iter().map(|l| row(l.since, &l.user, &l.host)).collect()).collect();
+        let room = room.saturating_sub(rows.len() + 1);
+        if let Some(past) = past.as_ref().filter(|_| room > 0) {
+            rows.push((Line::Head, tr!("ssh-past")));
+            rows.extend(told(past_rows(past, now, room)));
+        }
+        Some((tr!("ssh-menu"), rows))
+    }
+
+    /// The menu open on display `here`, under the mark where it was last drawn.
+    fn ssh_menu_on(&self, here: &Here) -> Option<PlacedMenu<Line>> {
         let top_bar = &self.displays.list.get(here.display)?.desk.top_bar;
-        if !top_bar.ssh_menu.open || self.providers.logins.is_empty() {
+        if !top_bar.ssh_menu.open {
             return None;
         }
         let view = here.viewport;
         let mark = top_bar.ssh?;
+        let (title, rows) = self.ssh_menu_lines(view.size.h)?;
+        let width = WIDTH.min(view.size.w - 2 * SPACE_S);
         let centre = view.loc.x + mark.loc.x + mark.size.w / 2;
-        let x = (centre - MENU_W / 2).clamp(
+        let x = (centre - width / 2).clamp(
             view.loc.x + SPACE_S,
-            (view.loc.x + view.size.w - SPACE_S - MENU_W).max(view.loc.x),
+            (view.loc.x + view.size.w - SPACE_S - width).max(view.loc.x),
         );
-        let rows: Vec<_> = self
-            .providers
-            .logins
-            .iter()
-            .map(|l| (l.id.clone(), row(l)))
-            .collect();
-        Some(PlacedMenu::under_or_over(
+        let menu = PlacedMenu::under_or_over(
             x,
             view.loc.y + TOP_BAR_H,
             view.loc.y,
             view.loc.y + view.size.h,
             centre,
-            tr!("ssh-menu"),
+            title,
             rows,
-        ))
+        );
+        Some(menu.wide(width))
     }
 
     /// A finger (or the pointer) down while the menu is open on display `here` is the menu's, and
@@ -208,7 +312,14 @@ impl Subline {
                 .top_bar
                 .ssh_menu
                 .opened;
-            (opened, menu.drawn(None))
+            let heads = menu.rows.iter().enumerate();
+            let heads = heads
+                .filter(|(_, r)| r.choice == Line::Head)
+                .map(|(i, _)| i)
+                .collect();
+            let mut menu = menu.drawn(None);
+            menu.heads = heads;
+            (opened, menu)
         });
         let (now, omega, grow) = (
             self.frame,

@@ -324,7 +324,11 @@ paths = ["crates/compositor/src/status.rs"]
 tests = ["status", "ssh"]
 
 [[compositor]]
-paths = ["crates/compositor/src/providers/logins.rs", "crates/compositor/src/ssh_menu.rs"]
+paths = [
+  "crates/compositor/src/providers/logins.rs",
+  "crates/compositor/src/ssh_menu.rs",
+  "crates/sysinfo/src/logins.rs",
+]
 tests = ["ssh", "status"]
 
 [[compositor]]

@@ -43,7 +43,8 @@ pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
 /// the defaults, and the 60% keyboard of before the mobile one did: each holds unless a test's
 /// settings name it. The defaults
 /// themselves are subline-config's to check, the dots look `looks.rs`'s. The top bar's readings
-/// come a sample or two after the start and widen its right zone: off unless a test reads them.
+/// come a sample or two after the start and widen its right zone, as the SSH mark with no login
+/// there does: off unless a test reads them.
 const BASE: &[(&str, &str, &str)] = &[
     ("appearance", "look", "\"default\""),
     ("overview", "gap", "0.04"),
@@ -51,6 +52,7 @@ const BASE: &[(&str, &str, &str)] = &[
     ("overview", "follow", "\"reveal\""),
     ("moves", "map_ms", "700"),
     ("top_bar", "monitor", "false"),
+    ("top_bar", "ssh", "\"connected\""),
     ("overview", "empty_style", "\"hole\""),
     ("keyboard", "style_portrait", "\"full\""),
     ("keyboard", "style_landscape", "\"full\""),
@@ -353,6 +355,13 @@ impl Compositor {
         let changed = fs::read_to_string(&path).ok().as_deref() != Some(config.as_str());
         fs::write(&path, config).unwrap();
         changed
+    }
+
+    /// Writes the settings file as it is told, with the defaults an owner has.
+    pub fn settings_write_bare(&self, config: &str) {
+        let path = self.dir.join("subline/config.toml");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, config).unwrap();
     }
 
     /// Writes the settings file anew, as the settings app would, and waits for the compositor to

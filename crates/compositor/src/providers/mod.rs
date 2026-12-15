@@ -3,7 +3,7 @@
 //!
 //! Eight threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
 //! command), `sampler` (sysfs and /proc through subline-sysinfo), `bluez` (BlueZ's signals),
-//! `logins` (logind's signals of the sessions from other machines), `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight), `files`
+//! `logins` (logind's signals of the sessions from other machines, and the past ones when asked), `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight), `files`
 //! (the recent screenshots, recordings and downloads) and `tray` (the StatusNotifierItems
 //! registered with subline's watcher). The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
@@ -425,6 +425,8 @@ pub enum Update {
     /// The hotspot as NetworkManager has it saved; none before it is first made.
     Hotspot(Option<subline_services::nm::HotspotSaved>),
     Logins(Vec<logins::Login>),
+    /// The past logins, and which asking they answer.
+    PastLogins(u64, logins::Past),
 }
 
 impl Update {
@@ -447,7 +449,9 @@ impl Update {
             Update::Tray(_) => Domain::Tray,
             Update::Logins(_) => Domain::Logins,
             Update::Sound(_) => Domain::Sound,
-            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => return None,
+            Update::Busy(..) | Update::Failed(_) | Update::Turn(..) | Update::PastLogins(..) => {
+                return None;
+            }
         })
     }
 }
@@ -519,6 +523,10 @@ pub struct Providers {
     pub tray: Arc<Tray>,
     /// The sessions logged in from other machines, the oldest first.
     pub logins: Vec<logins::Login>,
+    /// The logins that were, as read last since the SSH menu opened, and how often they were
+    /// asked for.
+    pub past_logins: Option<logins::Past>,
+    past_asked: u64,
     tray_commands: Option<tray::Commands>,
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
@@ -812,6 +820,9 @@ impl Providers {
             }
             Update::Sound(s) => put(&mut self.sound, s),
             Update::Logins(l) => put(&mut self.logins, l),
+            Update::PastLogins(asked, past) => {
+                asked == self.past_asked && put(&mut self.past_logins, Some(past))
+            }
             Update::Busy(key, on) => {
                 self.busy.retain(|k| *k != key);
                 if on {
@@ -914,6 +925,16 @@ impl Subline {
         self.providers.retime();
     }
 
+    /// Reads the past logins anew; what was read last stays until they come.
+    pub fn providers_past_logins(&mut self) {
+        self.providers.past_asked += 1;
+        logins::read_past(
+            root(),
+            self.providers.past_asked,
+            updates(&self.loop_handle),
+        );
+    }
+
     /// MPRIS players on the session bus, and commands to them.
     pub fn providers_media_start(&mut self) {
         self.providers.media_calls = Some(media::start(updates(&self.loop_handle)));
@@ -958,8 +979,11 @@ impl Subline {
                 self.saver_follow();
             }
             Some(Domain::Battery) if changed => self.saver_battery(),
-            Some(Domain::Logins) if self.providers.logins.is_empty() => {
-                self.ssh_menu_close();
+            Some(Domain::Logins) if changed => {
+                self.ssh_menu_follow();
+                if self.ssh_menu_is_open() {
+                    self.providers_past_logins();
+                }
             }
             _ => {}
         }

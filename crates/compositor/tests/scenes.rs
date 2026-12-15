@@ -1141,6 +1141,39 @@ fn ssh_menu() {
         pressed: false,
         secondary: false,
     });
-    wait_for("the menu", || (c.state().ssh_menu.len() == 2).then_some(()));
+    wait_for("the menu", || (c.state().ssh_menu.len() >= 2).then_some(()));
     shoot(&c, &dir, "44-ssh-menu", None);
+}
+
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn ssh_past() {
+    use services::Wtmp;
+    let Some(dir) = kept() else { return };
+    let c = Compositor::new("1280x800")
+        .config("version = 1\n[top_bar]\nssh = \"always\"\n")
+        .start();
+    let clock: i64 = common::CLOCK.parse().unwrap();
+    fs::write(
+        c.machine("/var/log/wtmp"),
+        services::wtmp(&[
+            Wtmp::Login(21, "alice", "fe80::1", clock - 86_400 - 600),
+            Wtmp::Logout(21, clock - 86_400 + 4800),
+            Wtmp::Login(22, "jh", "192.168.0.5", clock - 7200),
+            Wtmp::Logout(22, clock - 7195),
+        ]),
+    )
+    .unwrap();
+    let (x, w) = wait_for("the SSH mark", || {
+        c.state().displays[0]
+            .top_bar_spots
+            .iter()
+            .find(|s| s.0 == "ssh")
+            .map(|s| (s.1, s.2))
+    });
+    let [px, py] = c.outputs().pointer;
+    c.pointer_by(x as f64 + w as f64 / 2.0 - px, 16.0 - py);
+    c.click();
+    wait_for("the menu", || (c.state().ssh_menu.len() == 2).then_some(()));
+    shoot(&c, &dir, "45-ssh-past", None);
 }

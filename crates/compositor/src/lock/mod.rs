@@ -267,6 +267,7 @@ impl Subline {
     fn lock_take(&mut self) {
         self.dnd_cancel();
         self.touch_cancel_all();
+        self.ssh_menu_drop();
         self.lock.hangul = self.osk_hangul();
         self.osk_latin(true);
         self.lock.phase = Phase::Locked(Held {

@@ -139,6 +139,8 @@ choices! {
     Sensors { Auto = "auto", Never = "none" }
     /// `drawer.drop_effect`: how a tile let go over the dock leaves for its drawer.
     DrawerDrop { None = "none", Shrink = "shrink", Fade = "fade" }
+    /// `top_bar.ssh`: the SSH mark with no login from another machine there, or only while one is.
+    SshMark { Always = "always", Connected = "connected" }
     /// `background.fit`.
     BackgroundFit { Fill = "fill", Fit = "fit", Center = "center" }
     ; from

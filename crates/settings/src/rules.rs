@@ -97,6 +97,11 @@ const RULED: &[Ruled] = &[
         says: || tr!("rule-no-top-bar"),
     },
     Ruled {
+        key: "top_bar.ssh",
+        when: |s| !s.flag("shell.top_bar"),
+        says: || tr!("rule-no-top-bar"),
+    },
+    Ruled {
         key: "top_bar.monitor_frame",
         when: |s| !s.flag("shell.top_bar"),
         says: || tr!("rule-no-top-bar"),

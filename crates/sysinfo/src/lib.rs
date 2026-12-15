@@ -1,5 +1,6 @@
 //! What the kernel tells about the machine through /proc and /sys: processor, memory, disks,
-//! network, Bluetooth, temperatures, battery, backlight, GPU and the torch LED. Read-only, and never debugfs.
+//! network, Bluetooth, temperatures, battery, backlight, GPU and the torch LED; and the past logins
+//! of /var/log/wtmp. Read-only, and never debugfs.
 //!
 //! Every sampler reads below a [`Root`], "/" on a machine and a fixture tree in tests. Rates come
 //! from the difference to the previous sample.
@@ -15,6 +16,7 @@ pub mod cpu;
 pub mod disk;
 pub mod gpu;
 pub mod leds;
+pub mod logins;
 pub mod memory;
 pub mod net;
 pub mod power;
@@ -145,9 +147,13 @@ pub(crate) mod fixture {
         }
 
         pub fn file(&self, path: &str, text: &str) -> &Self {
+            self.bytes(path, text.as_bytes())
+        }
+
+        pub fn bytes(&self, path: &str, bytes: &[u8]) -> &Self {
             let path = self.0.join(path.trim_start_matches('/'));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, text).unwrap();
+            fs::write(path, bytes).unwrap();
             self
         }
 

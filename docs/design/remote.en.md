@@ -33,14 +33,26 @@ Remote use needs the `Mod+…` shortcuts and Hangul input. But the input method 
 
 ## SSH logins
 
-A shell logged in to this machine from another machine is remote access too. It runs commands on the same machine without seeing the screen, so the top bar has an SSH mark meanwhile ([Top bar](top-bar.en.md#ssh-mark)).
+A shell logged in to this machine from another machine is remote access too. It runs commands on the same machine without seeing the screen, so the top bar has an SSH mark ([Top bar](top-bar.en.md#ssh-mark)).
 
 - The source is logind. Among the logged-in sessions, those whose `Remote` is true and that are not closing (`closing`) count as logins. The user is not asked: whichever user came in to this machine is shown.
 - It is not narrowed by service name (`sshd`). A login shell from another machine is something to know about however it came in, and the common cases (ssh, mosh) are all `sshd`. The mark's letters follow the most common case: 'SSH'.
 - A closing session is not counted. Even if processes left after logging out (such as tmux) hold the session, the login has ended.
 - The list is read again on the signals logind sends when a session is made or removed and when a session's state changes. It is not asked at set times.
-- There is no setting to turn it on and off. The reason is the remote indicator's: who is logged in must always be visible.
+- There is no setting that hides the mark while someone is logged in. The reason is the remote indicator's: who is logged in must always be visible. What `top_bar.ssh` chooses is the mark while nobody is.
 - Disconnecting a login is not handled ([Open questions](open-questions.en.md#what-comes-next-for-remote-access)).
+
+### Past logins
+
+Under the logins there now, the mark's menu shows the past ones too. logind does not remember sessions that ended, so the source is the system's record of logins (`/var/log/wtmp`).
+
+- It is read only when the menu opens and when the logins change while it is open, from the end of the file back as far as needed.
+- Only a login with a remote address counts. Logins at this machine's own screen and the records tmux leaves have no address and are left out.
+- **Only logins that opened a terminal are there.** sshd does not write `ssh host command`, scp, sftp or a connection that only forwards ports to wtmp. While such a login is connected, the mark and the logins there now show it, but once it ends it is not among the past ones.
+- How long a login lasted is shown only when a logout or a shutdown is on record. When the machine went down without a word, when another login took over the same terminal, or when the clock went back so that the end is before the start, no time is written.
+- A login there now does not show again among the past ones. The login that has no end on record and whose process number (`ut_pid`) is the `Leader` of a logind session is the one there now. sshd leaves both from the same process.
+- When the file is not there or cannot be read, the menu says so. A distribution that moved the record to wtmpdb is one such case. The words differ from those for a record that was read and has no logins.
+- How long the record is kept is up to the distribution's logrotate. Only the file in use is read, not the ones rotated away (`wtmp.1`).
 
 ## What is missing
 

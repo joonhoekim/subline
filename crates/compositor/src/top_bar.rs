@@ -70,7 +70,7 @@ pub struct TopBarLayout {
     pub monitor: Option<Rectangle<i32, Logical>>,
     /// The clipboard's button, after them.
     pub clipboard: Option<Rectangle<i32, Logical>>,
-    /// The SSH mark, while a session from another machine is there.
+    /// The SSH mark, where it shows.
     pub ssh: Option<Rectangle<i32, Logical>>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
@@ -955,12 +955,15 @@ impl TopBar {
                     ));
                     continue;
                 }
-                Piece::Ssh => {
-                    let amber = pal().amber;
+                Piece::Ssh(ssh) => {
+                    let color = match ssh {
+                        crate::status::Ssh::Connected => pal().amber,
+                        crate::status::Ssh::Idle => pal().faint,
+                    };
                     let letters = paint.block(
                         crate::status::SSH,
                         FONT_SMALL,
-                        amber,
+                        color,
                         scale,
                         crate::text::Block {
                             width: 0,
@@ -974,7 +977,7 @@ impl TopBar {
                         rect.size,
                         crate::parts::radius(crate::status::FRAME_R).min(rect.size.h / 2),
                         crate::parts::edge(),
-                        amber,
+                        color,
                         scale,
                     )
                 }
@@ -1086,7 +1089,7 @@ impl Subline {
         crate::status::Marks {
             recording: self.screencast.since().is_some(),
             remote: !self.protocols.remote_pointers.is_empty(),
-            ssh: !self.providers.logins.is_empty(),
+            ssh: self.ssh_mark(),
             quiet: self.notes.quiet && wanted("quiet"),
             lock_held: self.power.lock_hold && wanted("lock_held"),
             awake: self.power.keep_awake && wanted("awake"),

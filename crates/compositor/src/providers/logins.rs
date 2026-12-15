@@ -1,10 +1,11 @@
 //! The logins from other machines as logind has them: its sessions whose `Remote` is true and
 //! that are not closing, read again whenever logind says a session came, went or changed state.
-//! Nothing polls.
+//! Nothing polls. The logins that were are read from the machine's record when asked for.
 
 use std::{collections::HashMap, time::Duration};
 
 use smithay::reexports::calloop::channel;
+use subline_sysinfo::logins as past;
 use zbus::{
     MatchRule,
     blocking::{Connection, MessageIterator, fdo::DBusProxy},
@@ -28,6 +29,41 @@ pub struct Login {
     pub host: String,
     /// When it began, seconds since the epoch.
     pub since: i64,
+    /// The process that holds it, which the record of logins names too.
+    pub leader: u32,
+}
+
+/// The logins that were.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Past {
+    /// The newest first, and those still there among them.
+    Read(Vec<past::Login>),
+    /// The machine keeps no record, or not one this user may read.
+    Unreadable,
+}
+
+/// How many logins are read back: more than a menu shows, as those still there are left out.
+const PAST: usize = 32;
+
+/// Reads the past logins on a thread of its own and tells them as the answer to `asked`.
+pub fn read_past(root: subline_sysinfo::Root, asked: u64, out: channel::Sender<Update>) {
+    let answer = out.clone();
+    let spawned = std::thread::Builder::new()
+        .name("past-logins".into())
+        .spawn(move || {
+            let past = match past::last(&root, PAST) {
+                Ok(logins) => Past::Read(logins),
+                Err(err) => {
+                    tracing::debug!(%err, "past logins");
+                    Past::Unreadable
+                }
+            };
+            let _ = answer.send(Update::PastLogins(asked, past));
+        });
+    if spawned.is_err() {
+        tracing::warn!("past logins: no thread");
+        let _ = out.send(Update::PastLogins(asked, Past::Unreadable));
+    }
 }
 
 pub fn start(out: channel::Sender<Update>) {
@@ -90,6 +126,7 @@ fn read(conn: &Connection) -> Vec<Login> {
                 user: get(&props, "Name").unwrap_or(user),
                 host: get(&props, "RemoteHost").unwrap_or_default(),
                 since: (get::<u64>(&props, "Timestamp").unwrap_or(0) / 1_000_000) as i64,
+                leader: get(&props, "Leader").unwrap_or(0),
             })
         })
         .collect();
