@@ -125,7 +125,7 @@ Like a phone, it is ten cells wide with four rows of letters, and numbers and sy
 - The function page is F1~F12, Esc, Tab, Home, End, PgUp, PgDn, Del, Ctrl, Alt, Super and the arrow keys. Tapping (latch) Ctrl·Alt·Super returns to the letter page and applies to the next key (Ctrl+C is 123 → Fn → Ctrl → c).
 - All printable ASCII is on the letter and symbol pages.
 - A long press gives the Shift-side character, then the one in the same row and the same position on symbol page 1.
-- The split keyboard divides so that the consonants of Dubeolsik go to the left and the vowels to the right (English is at the same positions). The bottom row divides the space bar in half.
+- The split keyboard divides so that the consonants of Dubeolsik go to the left and the vowels to the right (English is at the same positions). A row whose half has room without narrowing the keys also puts the character at the cut on that half (ㅎ·G and ㅍ·V are on the right too). The bottom row divides the space bar in half.
 - The keyboard height is the same as the 60% and is divided into four rows, so the keys are taller.
 - No separate number row is added on screens where a password is typed either: there too the numbers are on the symbol page.
 
@@ -145,6 +145,7 @@ The shape of a physical 60% keyboard with arrow keys added. On a screen with roo
 - **Layer keys change the layout only while held** (like a hyper key on a physical keyboard). 123 changes the letter positions into numbers and symbols, and Fn changes the number row into F1~F12, the arrow keys into Home/End/PgUp/PgDn, and ⌫ into Del. Lifting 123 without typing any key locks the symbol layer, and another tap releases it (one-handed typing).
 - Modifier keys are narrower than letter keys, and word labels are written in small type.
 - A long press gives the Shift side of the same position and the key of the symbol layer.
+- The split keyboard divides each row at half its width, and the key at the cut (6, ㅛ·Y, ㅗ·H, ㅠ·B) is on both halves, because the middle column should be within reach of either thumb. The bottom row divides the space bar in half.
 
 ### Following the xkb layout
 
@@ -159,7 +160,7 @@ The letter keys of the English layout follow the compositor's xkb keymap ([Input
 
 The two default layouts are data too (they are built into the binary in the same format as shape files). With a name written in `keyboard.osk_layout`, the pages written by `~/.config/subline/osk/<name>.toml` replace those pages of the default layout, and pages not written stay the default.
 
-- The pages are Hangul, English, two symbol pages and function, and a key is one of a character, a key position (an evdev code, shown and typed as the keymap's character) or an action. The label, the width, the long-press characters and where to divide in the split keyboard can be set per key and per row.
+- The pages are Hangul, English, two symbol pages and function, and a key is one of a character, a key position (an evdev code, shown and typed as the keymap's character) or an action. The label, the width, the long-press characters and where to divide in the split keyboard can be set per key and per row. A row that sets where to divide is divided there as in the mobile, and a row that does not is divided as in the 60%.
 - Reading is strict: if even one thing is wrong, the whole file is discarded, the default layout is used, and one warning line says where it was wrong. When it is fixed, it is read again at once.
 - The examples show the format: `tools/osk-layouts/` (Colemak written by character, ISO 60% written by position) and the default layouts in `crates/osk-layout/layouts/`.
 

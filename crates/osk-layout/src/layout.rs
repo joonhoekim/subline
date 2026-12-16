@@ -281,43 +281,76 @@ pub(super) fn placed(
             }
         }
         Form::Split => {
-            let half = size.0 * arrangement.split_width;
-            let unit = half / (units / 2.0 + 0.75);
-            for (i, row) in rows.iter().enumerate() {
-                let y = i as f64 * row_h;
-                let cells = &row.cells;
-                let (left, right) = match (
-                    row.split,
-                    cells.iter().position(|k| k.action == Action::Space),
-                ) {
-                    (Some(at), _) => (cells[..at].to_vec(), cells[at..].to_vec()),
-                    // A space bar under each thumb.
-                    (None, Some(s)) => {
-                        let half_space = Cell {
-                            width: cells[s].width / 2.0,
-                            ..cells[s].clone()
-                        };
-                        let mut left = cells[..s].to_vec();
-                        left.push(half_space.clone());
-                        let mut right = vec![half_space];
-                        right.extend_from_slice(&cells[s + 1..]);
-                        (left, right)
-                    }
-                    (None, None) => {
-                        let (l, r) = cells.split_at(split_point(
-                            cells,
-                            cells.iter().map(|k| k.width).sum::<f64>() / 2.0,
-                        ));
-                        (l.to_vec(), r.to_vec())
-                    }
+            let mut halves: Vec<(Vec<Cell>, Vec<Cell>)> = rows.iter().map(halves).collect();
+            let width = |cells: &[Cell]| cells.iter().map(|k| k.width).sum::<f64>();
+            let widest = rows
+                .iter()
+                .zip(&halves)
+                .map(|(row, (l, r))| (row.indent + width(l)).max(width(r)))
+                .fold(units / 2.0 + 0.75, f64::max);
+            for (row, (left, right)) in rows.iter().zip(&mut halves) {
+                if row.split.is_none() {
+                    continue;
+                }
+                let (Some(last), Some(first)) = (left.last().cloned(), right.first().cloned())
+                else {
+                    continue;
                 };
-                let right_w: f64 = right.iter().map(|k| k.width).sum::<f64>() * unit;
-                place(&mut keys, &left, (row.indent * unit, y), unit, row_h);
-                place(&mut keys, &right, (size.0 - right_w, y), unit, row_h);
+                let types = |c: &Cell| matches!(c.action, Action::Char(_));
+                if types(&last) && width(right) + last.width <= widest {
+                    right.insert(0, last);
+                } else if types(&first) && row.indent + width(left) + first.width <= widest {
+                    left.push(first);
+                }
+            }
+            let unit = size.0 * arrangement.split_width / widest;
+            for (i, (row, (left, right))) in rows.iter().zip(&halves).enumerate() {
+                let y = i as f64 * row_h;
+                place(&mut keys, left, (row.indent * unit, y), unit, row_h);
+                place(
+                    &mut keys,
+                    right,
+                    (size.0 - width(right) * unit, y),
+                    unit,
+                    row_h,
+                );
             }
         }
     }
     keys
+}
+
+/// A row's keys under the left thumb and under the right: where the shape says, a space bar
+/// under each thumb, or else about half the row each, with the key at the cut on both sides.
+/// A row cut where the shape says repeats a character key at the cut only where the half has room.
+fn halves(row: &Row) -> (Vec<Cell>, Vec<Cell>) {
+    let cells = &row.cells;
+    match (
+        row.split,
+        cells.iter().position(|k| k.action == Action::Space),
+    ) {
+        (Some(at), _) => (cells[..at].to_vec(), cells[at..].to_vec()),
+        (None, Some(s)) => {
+            let half_space = Cell {
+                width: cells[s].width / 2.0,
+                ..cells[s].clone()
+            };
+            let mut left = cells[..s].to_vec();
+            left.push(half_space.clone());
+            let mut right = vec![half_space];
+            right.extend_from_slice(&cells[s + 1..]);
+            (left, right)
+        }
+        (None, None) => {
+            let at = split_point(cells, cells.iter().map(|k| k.width).sum::<f64>() / 2.0);
+            let shared = if at > 0 && at < cells.len() {
+                at - 1
+            } else {
+                at
+            };
+            (cells[..at].to_vec(), cells[shared..].to_vec())
+        }
+    }
 }
 
 /// Each half of the split keyboard takes this share of the width unless set.
@@ -531,6 +564,43 @@ mod tests {
             keys.iter().filter(|k| k.action == Action::Space).count(),
             2,
             "space on both thumbs"
+        );
+    }
+
+    #[test]
+    fn the_key_at_the_cut_is_under_both_thumbs() {
+        let keys = layout(&Arrangement::US, Form::Split, Layer::Latin, (1600.0, 300.0));
+        for label in ["6", "y", "h", "b"] {
+            let at: Vec<f64> = keys
+                .iter()
+                .filter(|k| k.label == label)
+                .map(|k| k.rect.0)
+                .collect();
+            assert!(
+                at.len() == 2 && at[0] < 800.0 && at[1] > 800.0,
+                "{label} on both sides: {at:?}"
+            );
+        }
+        assert_eq!(keys.iter().filter(|k| k.label == "t").count(), 1);
+        let mobile = Arrangement {
+            split_style: Style::Mobile,
+            ..Arrangement::US
+        };
+        let hangul = layout(&mobile, Form::Split, Layer::Hangul, (1600.0, 300.0));
+        let twice: Vec<&str> = hangul
+            .iter()
+            .filter(|k| k.action != Action::Space)
+            .filter(|k| hangul.iter().filter(|o| o.label == k.label).count() == 2)
+            .map(|k| k.label.as_str())
+            .collect();
+        assert_eq!(
+            twice,
+            ["ㅎ", "ㅎ", "ㅍ", "ㅍ"],
+            "where the shape cuts, a key repeats only where its half has room"
+        );
+        assert!(
+            (find(&hangul, "ㅂ").rect.2 - 1600.0 * SPLIT_FRACTION / 5.75).abs() < 1e-9,
+            "the keys stay as wide as without the repeat"
         );
     }
 
@@ -913,6 +983,10 @@ keys = [{ action = "esc" }, { action = "space", label = "space", width = 3 }]
             "Hangul is built in"
         );
         let split = layout(&arrangement, Form::Split, Layer::Latin, (1600.0, 300.0));
-        assert_eq!(split.len(), 6, "the space bar is cut in two");
+        assert_eq!(
+            split.len(),
+            7,
+            "the space bar is cut in two, and the key at the cut repeats"
+        );
     }
 }

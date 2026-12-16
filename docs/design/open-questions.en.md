@@ -22,7 +22,7 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 
 ### The Dubeolsik jamo arrangement of the split on-screen keyboard
 
-- **Now**: Consonants go to the left half and vowels to the right half.
+- **Now**: Consonants go to the left half and vowels to the right half, and a row with room also puts the consonant in the middle (ㅎ, ㅍ) on the right.
 - **When to revisit**: When typing Hangul for a long time on the landscape split keyboard shows uncomfortable positions.
 - **Document**: [On-screen keyboard](osk.en.md)
 
