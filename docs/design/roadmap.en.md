@@ -118,6 +118,7 @@ subline's own apps to replace apps that are hard to use by touch. They are kept 
 ### Settings and tools
 
 - **Feel-level settings**: One higher-level setting that moves several physical values (such as springs, thresholds and the long press time) together (something like "snappy" and "smooth"). Now each value is separate. How it overlaps with individual values edited directly comes first.
+- **Choosing the tests for the agent skill**: `tools/agent/` is under `nothing` in `tools/test-changed.toml`, so when only the skill's files change, `just check` does not run the test that checks the commands the skill calls. That test runs only in `just test`.
 
 ### Code structure
 
@@ -135,6 +136,8 @@ subline's own apps to replace apps that are hard to use by touch. They are kept 
 - **The shell's accent color**: The shell's accent blue does not follow `appearance.accent` (only the focus line does). The clock and date header exists in three places.
 - **Drag and drop**: Shell screens are not drop targets (such as dropping a file on an app icon in the dock). While a finger drags, Smithay's grab discards other fingers, so apps do not see them.
 - **To check**: Whether `window.toplevel().unwrap()` is always true for X11 windows (xwayland-satellite) too.
+- **To check**: When the reading side closes first, as in `subline msg bindings | head`, the CLI panics on a broken pipe. It should end quietly when its output is cut.
+- **To check**: A drawer filled with `subline msg open <what to open> --drawer left.bottom` shows `right` in the state's `drawers[].edge` (headless, default config). A zone's drawer comes out of that zone's edge ([Drawer](drawer.en.md)).
 
 ## Cleanup candidates
 
