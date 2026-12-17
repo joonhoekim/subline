@@ -42,6 +42,7 @@ This is how an AI agent works with subline. An agent reads the state and moves t
 
 [`tools/agent/subline/SKILL.md`](../../tools/agent/subline/SKILL.md) is a skill that an agent (such as Claude Code) reads. It turns the principles above into an order of work: organizing windows by task, showing finished work as windows, checking what is shown.
 
-- It does not write out the format of the commands and has the agent read `help --json` and `schema`. A test checks the commands the skill calls against the usage table.
+- It does not write out the format of the commands and has the agent read `help --json` and `schema`. A test checks the commands the skill's files call against the usage table.
+- `SKILL.md`, which is always read, holds only the common tasks. The rules for editing an arrangement document, the reasons it is refused, and presets are in [`arrange.md`](../../tools/agent/subline/arrange.md), read when needed.
 - For Claude Code, it is installed with `ln -s "$PWD/tools/agent/subline" ~/.claude/skills/subline`. It is used in whichever directory the agent works.
 
