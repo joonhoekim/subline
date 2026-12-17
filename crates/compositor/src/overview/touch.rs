@@ -3,12 +3,13 @@ use std::time::{Duration, Instant};
 use smithay::{
     desktop::Window,
     output::Output,
-    utils::{Logical, Point},
+    utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::{Axis, TouchEvent, VelocityTracker};
 use subline_ipc::View;
 
 use super::Held;
+use super::menu::MenuOf;
 use crate::theme::LONG_PRESS;
 use crate::{
     motion::{Motion, Slide},
@@ -26,7 +27,7 @@ pub struct ShellTouch {
     /// A grid pans both ways: the other axis' start and speed.
     cross: Option<(f64, VelocityTracker)>,
     target: Target,
-    /// Held on a tile it lifts it, on a cell row's close button it closes its windows.
+    /// Held on a tile it opens its menu, on a cell row's close button it closes its windows.
     press: Option<LongPress>,
     /// The display it went down on.
     display: Option<Output>,
@@ -36,6 +37,8 @@ pub struct ShellTouch {
 enum Target {
     Empty,
     Tile(Tile),
+    /// A tile held still: its menu is open, and moving on lifts it.
+    TileHeld(Tile),
     TileClose(Tile),
     /// The button on a fullscreen window's tile that makes it a tile again.
     TileUnfull(Window),
@@ -55,8 +58,8 @@ enum Target {
         tiles: Vec<Tile>,
         done: bool,
     },
-    /// On the open grid menu: a choice, or away from it.
-    GridMenu(Option<crate::grid_menu::GridChoice>),
+    /// On the open menu: a choice, or away from it.
+    OverviewMenu(Option<crate::overview::menu::MenuChoice>),
 }
 
 impl Subline {
@@ -92,8 +95,8 @@ impl Subline {
     }
 
     fn shell_touch_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
-        let target = match self.grid_menu_hit(pos) {
-            Some(hit) => Target::GridMenu(hit),
+        let target = match self.overview_menu_hit(pos) {
+            Some(hit) => Target::OverviewMenu(hit),
             None => self.overview_target(pos),
         };
         let press = match target {
@@ -137,13 +140,22 @@ impl Subline {
         t_us: u64,
     ) -> bool {
         touch.track.last = pos;
-        if let Target::GridMenu(_) = touch.target {
+        let threshold = self.mm(self.recognizer.config.move_threshold_mm);
+        if let Target::TileHeld(tile) = &touch.target {
+            if !touch.track.past(threshold) {
+                return true;
+            }
+            let tile = tile.clone();
+            self.overview_menu_close();
+            self.tiles_lift(touch.track.slot, tile, touch.track.start, pos);
+            return false;
+        }
+        if let Target::OverviewMenu(_) = touch.target {
             // Its row under the finger now, as a button follows a finger that slides off it.
-            touch.target = Target::GridMenu(self.grid_menu_hit(pos).flatten());
+            touch.target = Target::OverviewMenu(self.overview_menu_hit(pos).flatten());
             self.request_redraw();
             return true;
         }
-        let threshold = self.mm(self.recognizer.config.move_threshold_mm);
         if let Target::Grid(grid) = touch.target
             && touch.track.past(threshold)
             && self.displays.list.len() > 1
@@ -313,14 +325,11 @@ impl Subline {
 
     fn shell_tap(&mut self, target: Target, press: Option<LongPress>) {
         match target {
-            Target::TileClose(Tile::Window(window)) => {
-                window.toplevel().unwrap().send_close();
+            Target::TileClose(tile) => {
+                self.close_tile(&tile);
                 return;
             }
-            Target::TileClose(Tile::Coming(id)) => {
-                self.coming_remove(id, subline_ipc::LaunchOutcome::Closed);
-                return;
-            }
+            Target::TileHeld(_) => return,
             Target::TileUnfull(window) => {
                 self.set_fullscreen(&window, false, None);
                 self.request_redraw();
@@ -363,12 +372,12 @@ impl Subline {
                 return;
             }
             Target::GridDrag(_) => return,
-            Target::GridMenu(Some(choice)) => {
-                self.grid_menu_choose(choice);
+            Target::OverviewMenu(Some(choice)) => {
+                self.overview_menu_choose(choice);
                 return;
             }
-            Target::GridMenu(None) => {
-                self.grid_menu_close();
+            Target::OverviewMenu(None) => {
+                self.overview_menu_close();
                 return;
             }
             Target::Empty => {}
@@ -402,43 +411,90 @@ impl Subline {
             return;
         };
         self.shell_touch = None;
-        self.grid_menu_open(grid, chip.rect);
+        self.overview_menu_open(MenuOf::Grid(grid), chip.rect);
     }
 
-    /// The grid menu's choice under the finger, to draw pressed.
-    pub(crate) fn grid_menu_pressed(&self) -> Option<crate::grid_menu::GridChoice> {
+    /// The menu's choice under the finger, to draw pressed.
+    pub(crate) fn overview_menu_pressed(&self) -> Option<crate::overview::menu::MenuChoice> {
         match &self.shell_touch {
             Some(ShellTouch {
-                target: Target::GridMenu(choice),
+                target: Target::OverviewMenu(choice),
                 ..
             }) => choice.clone(),
             _ => None,
         }
     }
 
-    /// A tile held still is lifted to be put elsewhere; the finger is the lifted tile's now.
+    /// A tile held still opens its menu where the finger is; the finger stays the tile's, to
+    /// lift it once it moves on.
     fn overview_tile_held(&mut self, press: LongPress) {
+        if self.desk().shell.view != View::Overview {
+            return;
+        }
         let Some(ShellTouch {
-            target: Target::Tile(tile),
-            track:
-                TouchTrack {
-                    axis: None,
-                    slot,
-                    last,
-                    ..
-                },
+            target: target @ Target::Tile(_),
+            track: TouchTrack {
+                axis: None, last, ..
+            },
             press: since,
             ..
-        }) = &self.shell_touch
+        }) = &mut self.shell_touch
         else {
             return;
         };
-        if *since != Some(press) || self.desk().shell.view != View::Overview {
+        if *since != Some(press) {
             return;
         }
-        let (tile, slot, last) = (tile.clone(), *slot, *last);
-        self.shell_touch = None;
-        self.tiles_lift(slot, tile, last);
+        let Target::Tile(tile) = target.clone() else {
+            return;
+        };
+        *target = Target::TileHeld(tile.clone());
+        let at = last.to_i32_round();
+        self.overview_menu_open(MenuOf::Tile(tile), Rectangle::new(at, (0, 0).into()));
+    }
+
+    /// A window's close asked for, or the place kept for one let go.
+    pub(crate) fn close_tile(&mut self, tile: &Tile) {
+        match tile {
+            Tile::Window(window) => window.toplevel().unwrap().send_close(),
+            Tile::Coming(id) => self.coming_remove(*id, subline_ipc::LaunchOutcome::Closed),
+        }
+    }
+
+    /// A right click in the overview: the menu of a grid's button or a tile under it, or away
+    /// from them the menu closes.
+    pub fn overview_secondary(&mut self, pos: Point<f64, Logical>) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Overview {
+            return false;
+        }
+        let at = pos.to_i32_round();
+        match self.overview_target(pos) {
+            Target::Grid(grid) => {
+                let Some(chip) = self
+                    .grid_chips()
+                    .into_iter()
+                    .find(|c| !c.new && c.grid == grid)
+                else {
+                    return false;
+                };
+                self.overview_menu_open(MenuOf::Grid(grid), chip.rect);
+                true
+            }
+            Target::Tile(tile) | Target::TileClose(tile) => {
+                self.overview_menu_open(MenuOf::Tile(tile), Rectangle::new(at, (0, 0).into()));
+                true
+            }
+            Target::Empty
+            | Target::TileHeld(_)
+            | Target::TileUnfull(_)
+            | Target::Row(_)
+            | Target::Cell(_)
+            | Target::NewGrid
+            | Target::GridDrag(_)
+            | Target::Settings
+            | Target::RowClose { .. }
+            | Target::OverviewMenu(_) => self.overview_menu_close(),
+        }
     }
 
     fn row_close_held(&mut self, press: LongPress) {
@@ -456,11 +512,8 @@ impl Subline {
         }
         *done = true;
         let tiles = tiles.clone();
-        for tile in tiles {
-            match tile {
-                Tile::Window(window) => window.toplevel().unwrap().send_close(),
-                Tile::Coming(id) => self.coming_remove(id, subline_ipc::LaunchOutcome::Closed),
-            }
+        for tile in &tiles {
+            self.close_tile(tile);
         }
         self.desk_mut().scene.overview.hint = None;
         self.cue(crate::feedback::Cue::Done);

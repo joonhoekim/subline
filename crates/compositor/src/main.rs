@@ -34,7 +34,6 @@ mod glass;
 mod gpu;
 mod greetd;
 mod greeter;
-mod grid_menu;
 mod grids;
 mod haptics;
 mod headless;

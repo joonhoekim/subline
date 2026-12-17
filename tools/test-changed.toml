@@ -131,7 +131,7 @@ paths = ["crates/compositor/src/greeter.rs", "crates/compositor/src/greetd.rs"]
 tests = ["greeter"]
 
 [[compositor]]
-paths = ["crates/compositor/src/grid_menu.rs", "crates/compositor/src/grids.rs"]
+paths = ["crates/compositor/src/overview/menu.rs", "crates/compositor/src/grids.rs"]
 tests = ["grid", "overview", "displays", "mirror"]
 
 [[compositor]]

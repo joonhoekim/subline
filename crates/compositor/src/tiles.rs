@@ -704,11 +704,18 @@ impl Subline {
         }) else {
             return;
         };
-        self.tiles_lift(slot, tile, start);
+        self.tiles_lift(slot, tile, start, start);
     }
 
-    /// The tile comes up under the finger at `pos`, keeping where the finger holds it.
-    pub fn tiles_lift(&mut self, slot: u32, tile: Tile, pos: Point<f64, Logical>) {
+    /// The tile held at `held` comes up under the finger, now at `pos`, keeping where the finger
+    /// holds it.
+    pub fn tiles_lift(
+        &mut self,
+        slot: u32,
+        tile: Tile,
+        held: Point<f64, Logical>,
+        pos: Point<f64, Logical>,
+    ) {
         let Some(rect) = self.tile_rect_of(&tile) else {
             return;
         };
@@ -725,15 +732,17 @@ impl Subline {
         );
         let lift = Lift {
             tile,
-            grab: rect.loc - pos,
+            grab: rect.loc - held,
             size: rect.size,
             scale,
             target: None,
             armed: true,
             velocity,
         };
+        let mut track = TouchTrack::new(slot, held, window_us);
+        track.last = pos;
         self.desk_mut().tiles.touch = Some(Claim {
-            track: TouchTrack::new(slot, pos, window_us),
+            track,
             on: Grip::Lift(lift),
         });
         self.cue(crate::feedback::Cue::Tick);

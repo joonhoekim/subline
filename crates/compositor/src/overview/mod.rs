@@ -1,4 +1,5 @@
 mod draw;
+pub(crate) mod menu;
 mod rows;
 mod touch;
 
@@ -48,7 +49,7 @@ pub struct Overview {
     hint: Option<(usize, Instant, Slide)>,
     rows: Memo<(), Rc<Vec<CellRow>>>,
     grids: Memo<(), Rc<Vec<GridRow>>>,
-    pub(crate) menu: crate::grid_menu::GridMenu,
+    pub(crate) menu: crate::overview::menu::OverviewMenu,
 }
 
 /// The overview's own finger, as it draws it: how far a close button is held, on which row, and

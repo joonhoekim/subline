@@ -75,7 +75,7 @@ Screens that go one level in within a panel (the detail of the control center, t
 - If the finger passes the move threshold during a long press, the long press is dropped and it becomes a drag (panel, scroll, page).
 - Lifting a finger that became a long press is not treated as a tap either.
 - For things opened by long press (the detail of a control center tile, the menu of the tray), the inside of the thing fills from the left while pressed, and when full it opens with a haptic tick. The fill is a sign that shows what is about to happen.
-- A long press that opens a menu (dock, apps in home, files) opens the menu after 0.5 seconds with one vibration.
+- A long press that opens a menu (dock, apps in home, files, tiles and grid buttons in the overview) opens the menu after 0.5 seconds with one vibration.
 - Things that cannot be undone (log out, restart, power off, closing all windows of a cell in the overview) can only be done by long press. If the finger lifts early while the button or row is filling, nothing happens. This keeps them from happening to a finger that brushed by mistake.
 - Buttons that repeat while held (+ and − of the timer) repeat with the same delay and rate as key repeat.
 

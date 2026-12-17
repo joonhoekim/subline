@@ -421,8 +421,8 @@ impl Subline {
         let held = self.overview_held(here.display);
         let overview = self.displays.list[here.display].desk.shell.view == View::Overview;
         let facts = (overview || held.grid.is_some()).then(|| self.grid_facts(here.display));
-        let pressed = self.grid_menu_pressed();
-        let menu = self.grid_menu_shown(here.display, here.viewport, pressed, here.frame);
+        let pressed = self.overview_menu_pressed();
+        let menu = self.overview_menu_shown(here.display, here.viewport, pressed, here.frame);
         let grow = self.settings.number("gesture.menu_grow");
         self.parts(here, |p| {
             let active = p.cx.layout.current_cell();

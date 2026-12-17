@@ -2,7 +2,7 @@
 
 [← Design](../design.en.md)
 
-The overview is where open windows are looked down on and moved. This document covers the overview's two models, moving within it, rearranging and closing, and the grid buttons for multiple displays.
+The overview is where open windows are looked down on and moved. This document covers the overview's two models, moving within it, rearranging, the tile menu and closing, and the grid buttons for multiple displays.
 
 ## A zoomed-out cell view
 
@@ -136,7 +136,7 @@ Turning on `overview.list` (off by default) shows every cell, one row each, at t
 If `overview.esc` (on by default) is on, Esc leaves one stage at a time: from whole to the overview, and from the overview to the focused window (to that cell's home if it is an empty cell). With `overview.fit` on there is one stage, so it leaves at once.
 
 - Only then does the shell take Esc.
-- While a grid's menu is open, Esc only closes the menu.
+- While a menu (a tile's or a grid's) is open, Esc only closes the menu.
 - When off, Esc goes to the focused app in the overview too. It is an option for users who use an app inside a large-zoom overview and want to send Esc to the app.
 - The Mod+O cycle is independent of Esc.
 
@@ -149,7 +149,7 @@ There is no selection mode in the overview that chooses a tile with the arrow ke
 
 ## Rearranging
 
-Long-pressing a tile ([Common interaction](interaction.en.md)) to lift it and dragging is the same action as moving a tile in the cell view ([Grid and cells](grid.en.md)). In the overview touch belongs to the shell, so the tile itself is pressed. Moving before the long press drags the overview.
+Long-pressing a tile ([Common interaction](interaction.en.md)) opens its [tile menu](#tile-menu); moving the same finger on closes the menu and lifts the tile. Lifting and dragging is the same action as moving a tile in the cell view ([Grid and cells](grid.en.md)). In the overview touch belongs to the shell, so the tile itself is pressed. Moving before the long press drags the overview.
 
 | Where it is dropped | Result |
 | --- | --- |
@@ -164,6 +164,16 @@ Long-pressing a tile ([Common interaction](interaction.en.md)) to lift it and dr
 - The place a tile left is drawn with `overview.lifted_style` (default `follow`: the same appearance as an empty cell), and appears as much as the tile is lifted.
 - In the overview, a tile does not slide to the next cell at the screen edge, because the neighboring cells and the list are already visible.
 
+## Tile menu
+
+A long press or a right click on a tile opens its menu below the press (above it if it would reach the dock): "Send to grid" with the numbers 1 to 9, and "Close window".
+
+- The numbers are three rows of three, as in the [grid menu](#grid-buttons). This grid's number is lit, and numbers other grids have are raised.
+- Pressing a number or typing a number key (top row or keypad) sends the tile to that grid's current cell. If there is no grid with that number, it is made on this display. It is the same as dropping the tile on a grid button, and the overview and the focus stay as they are.
+- "Close window" is the same as the ✕ on the label row.
+- Letting go without moving leaves the menu open. While the menu is open, touch in the overview belongs to the menu, and pressing outside only closes it.
+- Empty cells and empty places have no menu. What could be done there (a new grid) is done by the grid buttons' "+".
+
 ## Composing a split
 
 Long-pressing a dock icon, dragging it out of the dock and dropping it on a target in the overview opens that app at that place.
@@ -175,7 +185,7 @@ Long-pressing a dock icon, dragging it out of the dock and dropping it on a targ
 
 ## Closing
 
-- A window is closed with the ✕ at the right end of the tile's label row. The pressable area is the size of a finger (9 mm) and does not extend outside the tile. Entering the cell and closing there works too (Mod+Q).
+- A window is closed with the ✕ at the right end of the tile's label row or with "Close window" in the [tile menu](#tile-menu). The ✕'s pressable area is the size of a finger (9 mm) and does not extend outside the tile. Entering the cell and closing there works too (Mod+Q).
 - There is no action that closes a tile by flinging it up. When the overview is moved with one hand, vertical drags would overlap with closing.
 - The ✕ at the far left of a cell list row closes all of that cell's windows. To prevent mistakes it must be long-pressed, and while pressed the row fills with red from the left ([Common interaction](interaction.en.md)). When full, it closes and gives haptic feedback.
 - A force-quit gesture is not decided ([Open questions](open-questions.en.md)).

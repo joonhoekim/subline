@@ -1221,10 +1221,10 @@
             "done": [
               "changed:sent"
             ],
-            "en": "Send a window to the second grid. In the overview, holding a tile and dropping it on a grid button sends it too. The focus stays where it is, so several windows can be sent one after another; to follow the window instead, turn that on on the settings app's Grid page.",
+            "en": "Send a window to the second grid. In the overview, picking a number in a tile's menu (hold it or right-click it) sends it too, and so does dropping the tile on a grid button. The focus stays where it is, so several windows can be sent one after another; to follow the window instead, turn that on on the settings app's Grid page.",
             "figure": "grids",
             "id": "send",
-            "ko": "창을 두 번째 격자로 보내 보세요. 오버뷰에서 타일을 길게 눌러 격자 단추에 놓아도 보내져요. 포커스는 지금 자리에 남아 여러 창을 잇달아 보낼 수 있어요. 보낸 창을 따라가려면 설정 앱의 격자 페이지에서 켜요."
+            "ko": "창을 두 번째 격자로 보내 보세요. 오버뷰에서 타일을 길게 누르거나 오른쪽 클릭해 메뉴에서 번호를 골라도, 타일을 들고 가 격자 단추에 놓아도 보내져요. 포커스는 지금 자리에 남아 여러 창을 잇달아 보낼 수 있어요. 보낸 창을 따라가려면 설정 앱의 격자 페이지에서 켜요."
           },
           {
             "action": "grid:2",

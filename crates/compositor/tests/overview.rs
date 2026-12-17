@@ -1002,3 +1002,98 @@ fn a_grids_menu_gives_it_another_number_by_a_tap_or_a_key() {
     assert_eq!(c.state().view, View::Overview, "and only the menu");
     assert_eq!(numbered(&c), [(1, b.clone()), (3, a.clone())]);
 }
+
+#[test]
+fn a_tiles_menu_sends_it_to_another_grid_or_closes_it() {
+    let c = Compositor::start("1520x952");
+    let a = c.window("test.a");
+    let b = c.window("test.b");
+    c.wait_still();
+    let windows = |grid: usize| {
+        numbered(&c)
+            .into_iter()
+            .find(|(n, _)| *n == grid)
+            .map(|(_, w)| w.len())
+    };
+    assert_eq!(windows(1), Some(2));
+    enter_overview(&c);
+    let hits = || c.state().overview_hits;
+    let middle = |name: &str| {
+        let r = wait_for(name, || hits().into_iter().find(|h| h.name == name)).rect;
+        c.at_px((
+            r[0] as f64 + r[2] as f64 / 2.0,
+            r[1] as f64 + r[3] as f64 / 2.0,
+        ))
+    };
+    let menu = || {
+        hits()
+            .into_iter()
+            .filter(|h| h.name.starts_with("number:") || h.name.starts_with("menu:"))
+            .map(|h| h.name)
+            .collect::<Vec<_>>()
+    };
+    let open = |what: &str| wait_for(what, || (menu().len() == 10).then_some(()));
+    // At zoom 0.5 the cell is 760x476 at the center, a's tile its left half.
+    let on_a = c.at_px((570.0, 520.0));
+
+    let half = b.drawn_width.load(Ordering::Relaxed);
+    c.pointer_to(on_a);
+    c.click_secondary();
+    open("the menu by a right click");
+    assert!(menu().contains(&"menu:창 닫기".to_owned()), "{:?}", menu());
+    c.tap(middle("number:3"));
+    wait_for("a in grid 3", || (windows(3) == Some(1)).then_some(()));
+    assert_eq!(windows(1), Some(1));
+    assert!(menu().is_empty(), "the menu closed");
+    assert_eq!(c.state().view, View::Overview, "the overview stays");
+    assert_eq!(c.state().displays[0].grid, 1, "on the grid it showed");
+
+    // b grows into the whole cell once its wider buffer is in. Held still, its menu opens and
+    // stays once the finger lets go.
+    wait_for("b's wider buffer", || {
+        (b.drawn_width.load(Ordering::Relaxed) > half).then_some(())
+    });
+    c.wait_still();
+    let on_b = c.at_px((950.0, 520.0));
+    c.replay_events(&[(0, 0, "down", on_b)]);
+    c.wait_held();
+    open("the menu by a hold");
+    c.replay_events(&[(700_000, 0, "up", on_b)]);
+    c.wait_still();
+    assert_eq!(menu().len(), 10, "the menu stays after the finger");
+    c.tap(middle("menu:창 닫기"));
+    wait_for("b to close", || {
+        b.closed.load(Ordering::Relaxed).then_some(())
+    });
+    assert!(menu().is_empty());
+    assert!(!a.closed.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_tile_held_then_moved_leaves_its_menu_and_is_lifted() {
+    let c = Compositor::start("1520x952");
+    let _a = c.window("test.a");
+    let _b = c.window("test.b");
+    c.wait_still();
+    enter_overview(&c);
+    let numbers = || {
+        c.state()
+            .overview_hits
+            .into_iter()
+            .filter(|h| h.name.starts_with("number:"))
+            .count()
+    };
+    let (on_a, on_b) = (c.at_px((570.0, 520.0)), c.at_px((950.0, 520.0)));
+    c.replay_events(&[(0, 0, "down", on_a)]);
+    c.wait_held();
+    wait_for("the menu", || (numbers() == 9).then_some(()));
+    c.replay_events(&[
+        (600_000, 0, "motion", c.at_px((620.0, 520.0))),
+        (616_000, 0, "motion", c.at_px((800.0, 520.0))),
+        (632_000, 0, "motion", on_b),
+    ]);
+    wait_for("the menu to close", || (numbers() == 0).then_some(()));
+    c.replay_events(&[(700_000, 0, "up", on_b)]);
+    c.wait_still();
+    assert_eq!(apps(&c), ["test.b", "test.a"], "a put in b's place");
+}

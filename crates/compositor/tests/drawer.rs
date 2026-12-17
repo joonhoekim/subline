@@ -808,11 +808,13 @@ const RIGHT_HALF: (f64, f64) = (950.0 / 1520.0, 0.509);
 
 /// Holds the tile at `from` up in the overview, moves it to `to` and lets go there.
 fn lift_and_drop(c: &Compositor, from: (f64, f64), to: impl FnOnce() -> (f64, f64)) {
+    // Held still it opens the tile's menu; past the move threshold it is lifted.
+    let past = (from.0, from.1 + 0.06);
     c.replay_events(&[(0, 0, "down", from)]);
     c.wait_held();
-    c.replay_events(&[(700_000, 0, "motion", (from.0, from.1 + 0.02))]);
+    c.replay_events(&[(700_000, 0, "motion", past)]);
     let to = to();
-    let moves: Vec<_> = common::drag((from.0, from.1 + 0.02), to, 160)
+    let moves: Vec<_> = common::drag(past, to, 160)
         .into_iter()
         .skip(1)
         .map(|(t, x, y)| (716_000 + t, 0, "motion", (x, y)))

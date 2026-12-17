@@ -174,7 +174,7 @@ impl Subline {
         if self.desk().shell.view != View::Overview
             && self.desk().scene.overview.menu.open.is_some()
         {
-            self.grid_menu_close();
+            self.overview_menu_close();
         }
         self.osk_aim();
         self.fullscreen_view_changed();
