@@ -69,6 +69,7 @@ A finger that touches the edge strip (`gesture.edge_mm`) belongs to the app at f
 - Tapping a running app goes to that app's window. If it is already in front, it goes to that app's next window.
 - Tapping a pinned app that is not running launches it. As in home, the tile is created at once and the card grows from the dock icon ([Home](home.en.md)).
 - A long press ([Common interaction](interaction.en.md)) opens a menu above the icon: the app's name, "Close all windows" (only when running), "Pin to dock" or "Unpin". Lifting without moving leaves the menu open. Tapping outside closes it.
+- For an app with two or more windows, the menu lists numbered window titles in the order the dock cycles through them. A missing title falls back to the app name. If the list spans several pages, Next page wraps to the first page after the last. Selecting a window closes the dock and focuses that window.
 - The menu appears growing from the icon, and on closing it shrinks and fades. It is the same as the app menu of home.
 
 ## Dragging to move

@@ -61,7 +61,7 @@ pub struct Dock {
     scroll: Scroller,
     /// The pressed (or last pressed) app and its icon's size, 1 at rest.
     press: Option<(String, Slide)>,
-    menu: Option<String>,
+    menu: Option<AppMenu>,
     menu_fade: crate::draw::MenuFade<String>,
     handle: Option<SolidColorBuffer>,
     keyboard_hint: Option<SolidColorBuffer>,
@@ -139,8 +139,15 @@ impl DockDrag {
     }
 }
 
+struct AppMenu {
+    key: String,
+    page: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Choice {
+    Window(u64),
+    NextPage(usize),
     CloseAll,
     Pin,
     Unpin,
@@ -435,20 +442,46 @@ impl Dock {
         let next = active
             .and_then(|a| item.windows.iter().position(|w| *w == a))
             .map_or(0, |i| (i + 1) % item.windows.len());
+        Self::go_to(cx, &item.windows[next]);
+    }
+
+    fn go_to(cx: &mut Cx, window: &Window) {
         cx.fx.push(Fx::DockShown(false));
-        cx.fx.push(Fx::GoToWindow(item.windows[next].clone()));
+        cx.fx.push(Fx::GoToWindow(window.clone()));
     }
 
     fn choose(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, choice: Choice) {
-        let Some(key) = self.menu.take() else { return };
+        let Some(mut menu) = self.menu.take() else {
+            return;
+        };
         let Some(layout) = self.layout(cx, scene, kit) else {
             return;
         };
-        let Some((_, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else {
+        let Some((_, item)) = layout
+            .tiles
+            .iter()
+            .find(|(_, i)| i.key == menu.key)
+            .cloned()
+        else {
             return;
         };
         let mut pinned = kit.pinned.clone();
         match choice {
+            Choice::Window(id) => {
+                if let Some(window) = item
+                    .windows
+                    .iter()
+                    .find(|w| crate::state::window_id(w) == id)
+                {
+                    Self::go_to(cx, window);
+                }
+                return;
+            }
+            Choice::NextPage(page) => {
+                menu.page = page;
+                self.menu = Some(menu);
+                return;
+            }
             Choice::CloseAll | Choice::Close => {
                 for window in &item.windows {
                     window.toplevel().unwrap().send_close();

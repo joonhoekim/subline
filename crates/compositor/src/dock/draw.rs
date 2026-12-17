@@ -277,7 +277,8 @@ impl Dock {
     {
         let open = self
             .menu
-            .clone()
+            .as_ref()
+            .map(|m| m.key.clone())
             .zip(self.menu(cx, layout, home))
             .map(|(key, menu)| (key, self.menu_drawn(menu)));
         let Some((menu, t)) = self

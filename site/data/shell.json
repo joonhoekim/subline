@@ -1303,6 +1303,12 @@
             "en": "Open home to find and launch apps. You can also swipe up on an empty cell to open home. An app opened here takes its place just as the terminal did.",
             "id": "home",
             "ko": "홈을 열어 보세요. 빈 칸에서는 위로 밀어도 열려요. 홈에서 앱을 찾고 열 수 있어요. 여기서 연 앱도 터미널처럼 지금 자리에 놓여요."
+          },
+          {
+            "en": "When an app has several windows, press and hold or right-click its dock icon. Choose a title to switch to that window.",
+            "id": "dock-windows",
+            "ko": "같은 앱의 창이 여러 개라면 독에서 앱 아이콘을 길게 누르거나 오른쪽 클릭하세요. 목록에서 제목을 고르면 그 창으로 이동해요.",
+            "read": true
           }
         ]
       },

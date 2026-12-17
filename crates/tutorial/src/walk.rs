@@ -296,6 +296,8 @@ mod tests {
             "shown done a moment"
         );
         assert!(walk.tick(&f, t + PASSED));
+        assert_eq!(walk.step().unwrap().id, "dock-windows");
+        walk.next(&f, t + PASSED);
         assert_eq!(
             (walk.chapter, walk.step().unwrap().id.as_str()),
             (screen + 1, chapters()[screen + 1].steps[0].id.as_str()),
@@ -304,7 +306,7 @@ mod tests {
         walk.back(&f, t);
         assert_eq!(
             (walk.chapter, walk.step().unwrap().id.as_str()),
-            (screen, "home"),
+            (screen, "dock-windows"),
             "back across the chapters"
         );
         let first = Walk::start(0, &f, t);

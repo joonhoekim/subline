@@ -45,7 +45,7 @@ impl Dock {
         self.at(x, self.h - self.lift() - 12 - px)
     }
 
-    /// The menu over the n-th tile: its last row (pin or unpin), and the one above (close all).
+    /// From the bottom: pin or unpin, close all, then any window rows.
     fn menu_row(&self, n: i32, from_bottom: i32) -> (f64, f64) {
         let x = (self.tile(n).0 * self.w as f64) as i32;
         self.at(x, self.h - self.lift() - 76 - 8 - 6 - 28 - 56 * from_bottom)
@@ -137,6 +137,75 @@ fn the_menu_pins_unpins_and_closes() {
         "{}",
         config(&compositor)
     );
+}
+
+#[test]
+fn the_right_click_menu_focuses_the_chosen_window_of_an_app() {
+    let compositor = Compositor::start("1520x952");
+    let open_named = |title: &str| {
+        let window = compositor.open("test.a", 0xff808080);
+        window.ask(common::client::Ask::Title(title.into()));
+        let id = wait_for(title, || {
+            let state = compositor.state();
+            let id = state.focused_window?;
+            state
+                .cells
+                .iter()
+                .flat_map(|cell| &cell.tiles)
+                .any(|tile| tile.window.id == id && tile.window.title.as_deref() == Some(title))
+                .then_some(id)
+        });
+        (window, id)
+    };
+    let (_first, first) = open_named("First");
+    let (_second, second) = open_named("Second");
+    assert_ne!(first, second);
+    let dock = Dock {
+        w: 1520,
+        h: 952,
+        tiles: 1,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
+    compositor.wait_still();
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    compositor.pointer_to(dock.tile(0));
+    compositor.click_secondary();
+    compositor.wait_still();
+    compositor.pointer_to(dock.menu_row(0, 3));
+    compositor.click();
+    wait_for("the first window to regain focus", || {
+        (compositor.state().focused_window == Some(first)).then_some(())
+    });
+}
+
+#[test]
+fn a_long_press_lists_windows_across_pages_on_a_short_display() {
+    let compositor = Compositor::start("952x448");
+    let _first = compositor.open_still("test.a", 0xff808080);
+    let _second = compositor.open_still("test.a", 0xff008080);
+    let second = compositor.state().focused_window.unwrap();
+    let _third = compositor.open_still("test.a", 0xff800080);
+    assert_ne!(compositor.state().focused_window, Some(second));
+    let dock = Dock {
+        w: 952,
+        h: 448,
+        tiles: 1,
+        pinned: 0,
+        edge_mm: 3.5,
+    };
+    compositor.wait_still();
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    long_press(&compositor, dock.tile(0));
+    compositor.wait_still();
+    compositor.tap(dock.menu_row(0, 2));
+    compositor.wait_still();
+    compositor.tap(dock.menu_row(0, 3));
+    wait_for("the second window on the next page", || {
+        (compositor.state().focused_window == Some(second)).then_some(())
+    });
 }
 
 #[test]

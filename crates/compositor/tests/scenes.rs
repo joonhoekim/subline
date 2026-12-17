@@ -185,7 +185,10 @@ fn dock_menu() {
     let c = Compositor::start(PORTRAIT);
     let a = c.open("test.a", RED);
     let b = c.open("test.b", BLUE);
-    drawn(&c, &[&a, &b]);
+    let other = c.open("test.b", BLUE);
+    b.ask(common::client::Ask::Title("Project notes".into()));
+    other.ask(common::client::Ask::Title("Meeting agenda".into()));
+    drawn(&c, &[&a, &b, &other]);
     c.action(Action::ToggleDock);
     wait_for("the dock", || c.state().dock.then_some(()));
     c.wait_still();

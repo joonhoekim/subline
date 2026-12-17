@@ -51,7 +51,12 @@ impl Dock {
         pos: Point<f64, Logical>,
     ) {
         self.menu = match self.item_at(cx, scene, kit, pos) {
-            Some(Some((_, item))) if self.menu.as_ref() != Some(&item.key) => Some(item.key),
+            Some(Some((_, item))) if self.menu.as_ref().is_none_or(|m| m.key != item.key) => {
+                Some(super::AppMenu {
+                    key: item.key,
+                    page: 0,
+                })
+            }
             _ => None,
         };
         cx.redraw();
@@ -563,7 +568,10 @@ impl Dock {
             return;
         }
         *held = true;
-        self.menu = Some(key.clone());
+        self.menu = Some(super::AppMenu {
+            key: key.clone(),
+            page: 0,
+        });
         cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
         cx.redraw();
     }

@@ -270,22 +270,9 @@ impl Dock {
         layout: &DockLayout,
         home: &mut Home,
     ) -> Option<PlacedMenu<Choice>> {
-        let key = self.menu.clone()?;
+        let menu = self.menu.as_ref()?;
         let view = cx.viewport;
-        let (tile, item) = layout.tiles.iter().find(|(_, i)| i.key == key)?;
-        let mut choices = Vec::new();
-        if item.drawer.is_some() {
-            choices.extend([Choice::TakeOut, Choice::Close]);
-        } else {
-            if !item.windows.is_empty() {
-                choices.push(Choice::CloseAll);
-            }
-            choices.push(if item.pinned {
-                Choice::Unpin
-            } else {
-                Choice::Pin
-            });
-        }
+        let (tile, item) = layout.tiles.iter().find(|(_, i)| i.key == menu.key)?;
         let x = (tile.loc.x + TILE / 2 - MENU_W / 2).clamp(
             view.loc.x + SPACE_L,
             view.loc.x + view.size.w - SPACE_L - MENU_W,
@@ -296,19 +283,53 @@ impl Dock {
             .and_then(|_| crate::state::window_title(item.windows.first()?))
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| name(home, item));
-        let choices: Vec<_> = choices
-            .into_iter()
-            .map(|choice| {
-                let text = match choice {
-                    Choice::CloseAll => tr!("dock-close-all"),
-                    Choice::Pin => tr!("dock-pin"),
-                    Choice::Unpin => tr!("dock-unpin"),
-                    Choice::TakeOut => tr!("dock-drawer-take-out"),
-                    Choice::Close => tr!("dock-drawer-close"),
+        let mut choices = Vec::new();
+        if item.drawer.is_some() {
+            choices.push((Choice::TakeOut, tr!("dock-drawer-take-out")));
+            choices.push((Choice::Close, tr!("dock-drawer-close")));
+        } else {
+            if item.windows.len() > 1 {
+                let height = layout.backdrop.loc.y - view.loc.y - crate::top_bar::TOP_BAR_H;
+                let room = crate::draw::menu_rows_in(height).saturating_sub(2);
+                let count = item.windows.len();
+                let per_page = if count <= room {
+                    count
+                } else {
+                    room.saturating_sub(1).max(1)
                 };
-                (choice, text)
-            })
-            .collect();
+                let pages = count.div_ceil(per_page);
+                let page = menu.page.min(pages - 1);
+                for (i, window) in item
+                    .windows
+                    .iter()
+                    .enumerate()
+                    .skip(page * per_page)
+                    .take(per_page)
+                {
+                    let label = crate::state::window_title(window)
+                        .filter(|t| !t.trim().is_empty())
+                        .unwrap_or_else(|| title.clone());
+                    choices.push((
+                        Choice::Window(crate::state::window_id(window)),
+                        format!("{} · {label}", i + 1),
+                    ));
+                }
+                if pages > 1 {
+                    choices.push((
+                        Choice::NextPage((page + 1) % pages),
+                        format!("{}  {}/{pages}", tr!("dock-next-page"), page + 1),
+                    ));
+                }
+            }
+            if !item.windows.is_empty() {
+                choices.push((Choice::CloseAll, tr!("dock-close-all")));
+            }
+            choices.push(if item.pinned {
+                (Choice::Unpin, tr!("dock-unpin"))
+            } else {
+                (Choice::Pin, tr!("dock-pin"))
+            });
+        }
         Some(PlacedMenu::over(
             x,
             layout.backdrop.loc.y,
