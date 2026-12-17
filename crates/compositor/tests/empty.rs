@@ -260,7 +260,7 @@ fn the_portal_tells_the_appearance() {
 #[test]
 fn nothing_shows_until_home_is_called() {
     let compositor = Compositor::new(SIZE)
-        .config(&config(None, "follow_physical = false\ncontent = \"none\""))
+        .config(&config(None, "follow_physical = false"))
         .start();
     compositor.wait_still();
     compositor.screenshot();
@@ -287,7 +287,10 @@ fn nothing_shows_until_home_is_called() {
 #[test]
 fn the_cover_gives_way_to_home_pulled_up() {
     let compositor = Compositor::new(SIZE)
-        .config(&config(None, "follow_physical = false"))
+        .config(&config(
+            None,
+            "follow_physical = false\ncontent = \"cover\"",
+        ))
         .start();
     compositor.wait_still();
     compositor.screenshot();
@@ -295,7 +298,7 @@ fn the_cover_gives_way_to_home_pulled_up() {
     assert_eq!(
         (state.empty.as_deref(), state.home_bakes),
         (Some("cover"), 0),
-        "the cover by default"
+        "the cover without baking home"
     );
     assert!(state.cover_bakes > 0);
 
@@ -388,7 +391,10 @@ fn following_the_keyboard_chooses_home_or_nothing() {
         .start();
     typing.wait_still();
     assert_eq!(empty(&typing).as_deref(), Some("none"));
-    typing.configure(&config(None, "follow_physical = false"));
+    typing.configure(&config(
+        None,
+        "follow_physical = false\ncontent = \"cover\"",
+    ));
     wait_for("the cover", || {
         (empty(&typing).as_deref() == Some("cover")).then_some(())
     });
@@ -398,7 +404,10 @@ fn following_the_keyboard_chooses_home_or_nothing() {
 #[test]
 fn covers_are_drawn_once_and_moved() {
     let compositor = Compositor::new(SIZE)
-        .config(&config(None, "follow_physical = false"))
+        .config(&config(
+            None,
+            "follow_physical = false\ncontent = \"cover\"",
+        ))
         .start();
     compositor.wait_still();
     let bakes = || compositor.state().cover_bakes;

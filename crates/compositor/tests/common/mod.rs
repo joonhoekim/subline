@@ -47,6 +47,7 @@ pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
 /// there does: off unless a test reads them.
 const BASE: &[(&str, &str, &str)] = &[
     ("appearance", "look", "\"default\""),
+    ("empty", "follow_physical", "true"),
     ("overview", "gap", "0.04"),
     ("overview", "whole_fit", "false"),
     ("overview", "follow", "\"reveal\""),

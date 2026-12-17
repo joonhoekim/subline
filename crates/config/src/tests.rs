@@ -565,8 +565,8 @@ fn background_and_empty_cells() {
         (s.background_image.as_str(), s.choice("background.fit")),
         ("", "fill")
     );
-    assert_eq!(s.choice("empty.content"), "cover");
-    assert!(s.flag("empty.follow_physical"));
+    assert_eq!(s.choice("empty.content"), "none");
+    assert!(!s.flag("empty.follow_physical"));
     let text = "version = 1\n\n[background]\n# mine\nimage = \"/a.png\" # here\nfit = \"center\"\n\n[empty]\ncontent = \"cover\"\n";
     let (s, warnings) = Settings::parse(text);
     assert!(warnings.is_empty(), "{warnings:?}");

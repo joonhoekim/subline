@@ -233,11 +233,11 @@ The content is chosen with `empty.content`, and the same one is used for every c
 
 | Content | What is shown |
 | --- | --- |
-| `cover` (default) | The cell cover: the clock and date at the same place as in home, a large cell name around the middle ("Cell (x,y)", [Position of a cell](grid.en.md#cell-positions)), a small grid map below it (only this cell bright), and the hint "Swipe up for Home" above the dock |
+| `cover` | The cell cover: the clock and date at the same place as in home, a large cell name around the middle ("Cell (x,y)", [Position of a cell](grid.en.md#cell-positions)), a small grid map below it (only this cell bright), and the hint "Swipe up for Home" above the dock |
 | `home` | Home |
-| `none` | Only the background and the dock |
+| `none` (default) | Only the background and the dock |
 
-- If `empty.follow_physical` (on by default) is on, instead of the chosen content it shows home when there is no physical keyboard and nothing when there is one. Detection is the same as for the on-screen keyboard ([On-screen keyboard](osk.en.md)).
+- If `empty.follow_physical` (off by default) is on, instead of the chosen content it shows home when there is no physical keyboard and nothing when there is one. Detection is the same as for the on-screen keyboard ([On-screen keyboard](osk.en.md)).
 - The cell cover moves with the cell.
 
 ### Raising and lowering home

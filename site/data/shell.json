@@ -1300,9 +1300,9 @@
             "done": [
               "view:home"
             ],
-            "en": "Open home, where you find and open apps. An app opened here takes its place just as the terminal did.",
+            "en": "Open home to find and launch apps. You can also swipe up on an empty cell to open home. An app opened here takes its place just as the terminal did.",
             "id": "home",
-            "ko": "홈을 열어 보세요. 앱을 찾고 여는 곳이에요. 여기서 연 앱도 터미널처럼 지금 자리에 놓여요."
+            "ko": "홈을 열어 보세요. 빈 칸에서는 위로 밀어도 열려요. 홈에서 앱을 찾고 열 수 있어요. 여기서 연 앱도 터미널처럼 지금 자리에 놓여요."
           }
         ]
       },

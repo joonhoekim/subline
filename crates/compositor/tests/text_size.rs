@@ -102,7 +102,7 @@ fn every_surface_at_every_text_size() {
             c.action(Action::PowerMenu);
             keep(&c, &dir, &at("power-menu"));
             c.keys(&[1]);
-            c.configure(&format!("version = 1\n[appearance]\ntext_scale = {scale}\n[empty]\nfollow_physical = false\n"));
+            c.configure(&format!("version = 1\n[appearance]\ntext_scale = {scale}\n[empty]\nfollow_physical = false\ncontent = \"cover\"\n"));
             keep(&c, &dir, &at("cover"));
             for style in ["a", "b", "c", "d", "e"] {
                 c.configure(&format!(
