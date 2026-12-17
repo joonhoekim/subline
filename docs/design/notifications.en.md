@@ -211,7 +211,7 @@ Several timers and one stopwatch.
 
 The device's state at a glance.
 
-- **Loads**: CPU (total %, a bar per core), memory (used and total) and GPU. Each has its trend over the last 2 minutes (memory in the list style is a bar as full as it is).
+- **Loads**: CPU (total %, the number of cores and the fastest core's clock, a bar per core), memory (used and total) and GPU. Each has its trend over the last 2 minutes (memory in the list style is a bar as full as it is).
   - The GPU's main value is how busy it is; its clock and its own memory are fainter second values. The clock is the main value only on a device where how busy it is cannot be told. On the first sample that is not known yet, and it shows "—".
   - With several GPUs the busiest is the main one, and each one's value is in the small lines below.
 - **Storage**: what is left and the total of every file system on this device's disks. The bar is the used share (as `df` has it, used ÷ (used + what the user can still write)).

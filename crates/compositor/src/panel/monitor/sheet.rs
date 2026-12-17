@@ -193,14 +193,20 @@ fn cpu(s: &MonitorSample) -> Load {
     let cpu = s.cpu.as_ref();
     let percent = cpu.and_then(|c| c.total.percent);
     let cores = cpu.map_or(0, |c| c.cores.len());
+    let fastest = cpu.and_then(|c| c.cores.iter().filter_map(|c| c.khz).max());
+    let about = [
+        (cores > 0).then(|| tr!("monitor-cores", count = cores)),
+        fastest.map(|khz| clock(khz * 1000).text()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ");
     Load {
         gauge: Gauge {
             name: "CPU".into(),
             value: percent.map_or_else(Value::none, percents),
-            about: match cores {
-                0 => String::new(),
-                n => tr!("monitor-cores", count = n),
-            },
+            about,
             share: percent.map(|p| p / 100.0),
             level: Level::cpu(percent.unwrap_or(0.0) / 100.0),
         },
@@ -577,6 +583,17 @@ mod tests {
         assert_eq!(r.loads.len(), 2);
         assert_eq!(r.flows[0].now, Err("연결 없음".into()));
         assert!(r.spaces.is_empty() && r.vitals.is_empty());
+    }
+
+    #[test]
+    fn the_cpu_tells_its_fastest_cores_clock() {
+        let mut s = sample(40.0);
+        let cpu = s.cpu.as_mut().unwrap();
+        cpu.cores[0].khz = Some(1_651_026);
+        cpu.cores[1].khz = Some(4_485_185);
+        assert_eq!(sheet(&s).loads[0].gauge.about, "2 cores · 4.5 GHz");
+        s.cpu.as_mut().unwrap().cores[1].khz = None;
+        assert_eq!(sheet(&s).loads[0].gauge.about, "2 cores · 1.7 GHz");
     }
 
     #[test]
