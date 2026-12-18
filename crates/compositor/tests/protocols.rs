@@ -17,7 +17,7 @@ use wayland_client::{
     globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
-        wl_shm_pool, wl_surface,
+        wl_shm_pool, wl_subcompositor, wl_subsurface, wl_surface,
     },
 };
 use wayland_protocols::{
@@ -112,6 +112,7 @@ struct State {
     primary_offers: Vec<ZwpPrimarySelectionOfferV1>,
     inhibited: Option<bool>,
     token: Option<String>,
+    released: Vec<wl_buffer::WlBuffer>,
 }
 
 struct Client {
@@ -179,7 +180,7 @@ impl Client {
         (surface, toplevel)
     }
 
-    fn draw(&mut self, surface: &wl_surface::WlSurface, (w, h): (i32, i32)) {
+    fn draw(&mut self, surface: &wl_surface::WlSurface, (w, h): (i32, i32)) -> wl_buffer::WlBuffer {
         let qh = self.queue.handle();
         let shm: wl_shm::WlShm = self.bind(1);
         let file = tempfile();
@@ -190,6 +191,7 @@ impl Client {
         surface.attach(Some(&buffer), 0, 0);
         surface.damage_buffer(0, 0, w, h);
         surface.commit();
+        buffer
     }
 }
 
@@ -317,6 +319,36 @@ fn windows_are_told_the_server_decorates_them() {
         client.state.decoration,
         Some(Mode::ServerSide),
         "asked for client side, told server side"
+    );
+}
+
+#[test]
+fn a_sync_subsurface_gets_back_the_buffers_its_later_commits_replaced() {
+    let compositor = Compositor::start("1280x800");
+    let mut client = Client::connect(&compositor);
+    let qh = client.queue.handle();
+    let (surface, _toplevel) = client.window("test.subsurface");
+    surface.commit();
+    client.until("configure", |s| s.configured.is_some());
+    let size = client.state.configured.unwrap().1;
+    client.draw(&surface, size);
+    let wl_compositor: wl_compositor::WlCompositor = client.bind(4);
+    let subcompositor: wl_subcompositor::WlSubcompositor = client.bind(1);
+    let child = wl_compositor.create_surface(&qh, ());
+    let subsurface = subcompositor.get_subsurface(&child, &surface, &qh, ());
+    subsurface.set_sync();
+    // As GTK's GL area under a window that waits for its next frame before it commits: the
+    // driver draws on, and runs out of buffers unless the replaced ones come back.
+    let buffers: Vec<_> = (0..4).map(|_| client.draw(&child, (32, 32))).collect();
+    client.roundtrip();
+    let released: Vec<_> = buffers
+        .iter()
+        .filter(|b| client.state.released.contains(b))
+        .collect();
+    assert_eq!(
+        released,
+        buffers[..3].iter().collect::<Vec<_>>(),
+        "each buffer a later commit replaced comes back; the last waits for the parent"
     );
 }
 
@@ -1304,7 +1336,8 @@ ignore!(
     wl_seat::WlSeat,
     wl_shm::WlShm,
     wl_shm_pool::WlShmPool,
-    wl_buffer::WlBuffer,
+    wl_subcompositor::WlSubcompositor,
+    wl_subsurface::WlSubsurface,
     ZxdgDecorationManagerV1,
     ExtIdleNotifierV1,
     ZwpIdleInhibitManagerV1,
@@ -1317,6 +1350,21 @@ ignore!(
     ZwpRelativePointerManagerV1,
     XdgActivationV1
 );
+
+impl Dispatch<wl_buffer::WlBuffer, ()> for State {
+    fn event(
+        state: &mut Self,
+        buffer: &wl_buffer::WlBuffer,
+        event: wl_buffer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            state.released.push(buffer.clone());
+        }
+    }
+}
 
 impl Dispatch<WpSecurityContextManagerV1, ()> for State {
     fn event(

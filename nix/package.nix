@@ -51,7 +51,7 @@ rustPlatform.buildRustPackage {
     lockFile = ../Cargo.lock;
     # The Smithay fork's revision in Cargo.lock. When it moves, put lib.fakeHash here, build,
     # and copy the hash nix reports (or: nix flake prefetch "git+https://github.com/joonhoekim/smithay.git?rev=<rev>").
-    outputHashes."smithay-0.7.0" = "sha256-YQ+pTrTzNXNlW7dxDp+Ex7Q2DlPAfVTK+pikB5WR2WU=";
+    outputHashes."smithay-0.7.0" = "sha256-AbQzihTvLsXKp1Fr+FW3DPb1QVrWxgnpwQYif8IQEZ0=";
   };
 
   cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" ];
