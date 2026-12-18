@@ -85,6 +85,7 @@ A place is where a window goes: a grid and a cell, or the drawer of an edge zone
 - A window goes to that place if it belongs to the process of that command (or a descendant of it). A new window that no place recognizes as its own is received by the cell that has waited longest if there is a waiting cell, and otherwise by the drawer that has waited longest. This is because of apps that are started over D-Bus or whose window is produced by a process that is already running. So if a window of another app arrives first while waiting, that window can take the place.
 - When a place is given, no activation token is passed. If one were passed, the window would be called to the front and the view would change.
 - Without a place, it is laid in the cell in hand, like that binding.
+- When the tile is laid in the cell shown now, home goes down if it is up, and the cell view is shown. The grid and cell shown and the keyboard stay.
 
 **move-window**
 

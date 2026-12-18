@@ -406,6 +406,15 @@ impl Subline {
         });
         self.coming_timer(LAUNCH_WAIT);
         self.tile_place(Tile::Coming(id), grid, cell);
+        let layout = self.layout();
+        let shown = grid == self.grid_at_hand()
+            && layout.cells()[layout.current_cell()]
+                .windows()
+                .contains(&Tile::Coming(id));
+        if shown && self.desk().shell.view == View::Home {
+            self.set_view(View::Cell);
+            self.relayout();
+        }
         Some(id)
     }
 

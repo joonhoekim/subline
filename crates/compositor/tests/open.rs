@@ -5,7 +5,7 @@
 mod common;
 
 use common::{Compositor, at, client::TestWindow, wait_for};
-use subline_ipc::{CellAt, Place, Request, Response};
+use subline_ipc::{CellAt, Place, Request, Response, View};
 
 fn open(c: &Compositor, opens: &str, place: Option<Place>) -> Result<u64, String> {
     match c.reply(Request::Open {
@@ -53,6 +53,21 @@ fn held(c: &Compositor) -> Vec<u64> {
 fn view(c: &Compositor) -> (usize, CellAt, Option<String>) {
     let state = c.state();
     (state.grid, state.cell, c.focused_app())
+}
+
+#[test]
+fn an_app_opened_in_the_empty_cell_shown_puts_home_away() {
+    let c = Compositor::start("1520x952");
+    assert_eq!(c.state().view, View::Home, "an empty cell is home");
+    let before = view(&c);
+
+    open(&c, "spawn:true", Some(cell(2, 1, 1))).unwrap();
+    assert_eq!(c.state().view, View::Home, "a tile out of sight leaves it");
+
+    let (grid, shown) = (before.0, before.1);
+    open(&c, "spawn:true", Some(cell(grid, shown.x, shown.y))).unwrap();
+    assert_eq!(c.state().view, View::Cell, "its tile is in the cell shown");
+    assert_eq!(view(&c), before, "no place or keyboard moved");
 }
 
 #[test]
