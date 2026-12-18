@@ -469,11 +469,11 @@ impl Subline {
                 false
             }
             Action::LockHold => {
-                self.lock_hold_set(!self.power.lock_hold);
+                self.lock_hold_set(!self.settings.flag("lock.hold"));
                 false
             }
             Action::KeepAwake => {
-                self.keep_awake_set(!self.power.keep_awake);
+                self.keep_awake_set(!self.settings.flag("power.keep_awake"));
                 false
             }
         };

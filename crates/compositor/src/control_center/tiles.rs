@@ -312,8 +312,11 @@ pub(super) static TILES: [TileRow; COUNT] = [
     TileRow {
         tile: Tile::LockHold,
         name: || tr!("control-lock-hold"),
-        state: |s| (Some(s.power.lock_hold), word(Some(s.power.lock_hold))),
-        tap: Tap::Shell(|s| s.lock_hold_set(!s.power.lock_hold)),
+        state: |s| {
+            let on = s.settings.flag("lock.hold");
+            (Some(on), word(Some(on)))
+        },
+        tap: Tap::Shell(|s| s.lock_hold_set(!s.settings.flag("lock.hold"))),
         closes: false,
         radio: None,
         detail: None,
@@ -323,8 +326,11 @@ pub(super) static TILES: [TileRow; COUNT] = [
     TileRow {
         tile: Tile::KeepAwake,
         name: || tr!("control-keep-awake"),
-        state: |s| (Some(s.power.keep_awake), word(Some(s.power.keep_awake))),
-        tap: Tap::Shell(|s| s.keep_awake_set(!s.power.keep_awake)),
+        state: |s| {
+            let on = s.settings.flag("power.keep_awake");
+            (Some(on), word(Some(on)))
+        },
+        tap: Tap::Shell(|s| s.keep_awake_set(!s.settings.flag("power.keep_awake"))),
         closes: false,
         radio: None,
         detail: None,

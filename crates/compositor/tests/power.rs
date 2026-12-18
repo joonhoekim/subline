@@ -611,15 +611,21 @@ fn the_lock_held_off_lets_nothing_lock_by_itself_and_stays_through_a_lock() {
 }
 
 #[test]
-fn a_lock_hold_with_a_time_ends_by_itself() {
-    let c = Compositor::new("1520x952")
-        .config("version = 1\n[lock]\nhold_min = 10\n")
-        .start();
-    c.action(subline_ipc::Action::LockHold);
-    c.advance(9.0 * 60.0);
-    assert!(power(&c).lock_hold);
-    c.advance(120.0);
-    assert!(!power(&c).lock_hold, "over after lock.hold_min");
+fn the_hold_and_keep_awake_are_kept_in_the_settings() {
+    use subline_ipc::Action;
+    let c = Compositor::start("1520x952");
+    c.action(Action::LockHold);
+    c.action(Action::KeepAwake);
+    let text = c.config_text();
+    assert!(
+        text.contains("hold = true") && text.contains("keep_awake = true"),
+        "{text}"
+    );
+    let again = Compositor::new("1520x952").config(&text).start();
+    let p = power(&again);
+    assert!(p.lock_hold && p.keep_awake, "on after a restart");
+    again.action(Action::KeepAwake);
+    assert!(!power(&again).keep_awake);
 }
 
 #[test]

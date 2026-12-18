@@ -245,7 +245,7 @@ pub static PAGES: &[Page] = &[
                     "power.lid",
                     "power.key",
                     "power.touch_wake",
-                    "power.keep_awake_min",
+                    "power.keep_awake",
                     "power.key_logind",
                 ],
             },
@@ -944,7 +944,7 @@ pub static PAGES: &[Page] = &[
             },
             Group {
                 title: || tr!("lock-hold"),
-                keys: &["lock.hold_min", "lock.hold_ends_on_lock"],
+                keys: &["lock.hold", "lock.hold_ends_on_lock"],
             },
             Group {
                 title: || tr!("lock-client"),

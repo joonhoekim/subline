@@ -93,7 +93,9 @@ A power key press while asleep and within 1.5 seconds after waking only wakes. T
 
 ## Hold off lock and keep awake
 
-Both are control center tiles and are also turned on and off by actions (`lock-hold`, `keep-awake`). They are simple toggles that last until the user turns them off. They last for the session only and are off after a restart. While one is on, an open padlock or a cup shows in the top bar. If `lock.hold_min` and `power.keep_awake_min` are greater than 0, each turns off by itself that long after being turned on.
+Both are control center tiles and are also turned on and off by actions (`lock-hold`, `keep-awake`). They are simple toggles that last until the user turns them off. While one is on, an open padlock or a cup shows in the top bar.
+
+Both are settings keys (`lock.hold`, `power.keep_awake`). The tiles and actions write them to the settings file, so they last across restarts and reboots. A development device restarts its session in place often, and a toggle that turned off each time would lose what it was turned on for.
 
 **Hold off lock** is the same as turning off `lock.enabled`.
 
@@ -106,7 +108,7 @@ Both are control center tiles and are also turned on and off by actions (`lock-h
 
 - While locked it still prevents idle sleep: a build goes on. The locked screen turns off as usual.
 - It does not prevent the lid, the power key or a sleep asked for by name.
-- Turned off, by hand or when its time is up, idle is counted again from then, as with an app's inhibitor.
+- Once it is turned off, idle is counted again from then, as with an app's inhibitor.
 
 ## Power saver
 
