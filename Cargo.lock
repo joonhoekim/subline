@@ -2334,7 +2334,6 @@ version = "0.1.0"
 dependencies = [
  "image",
  "libc",
- "png",
  "subline-i18n",
  "tracing",
 ]

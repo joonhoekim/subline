@@ -236,7 +236,7 @@ paths = [
   "crates/compositor/src/providers/trends.rs",
   "crates/sysinfo/",
 ]
-tests = ["panel", "calendar", "files", "tray", "clipboard", "countdowns", "ongoing", "status"]
+tests = ["panel", "calendar", "tray", "clipboard", "countdowns", "ongoing", "status"]
 
 [[compositor]]
 paths = ["crates/compositor/src/perf.rs", "crates/compositor/src/latency.rs"]
@@ -275,10 +275,6 @@ paths = [
   "crates/services/",
 ]
 tests = ["control"]
-
-[[compositor]]
-paths = ["crates/compositor/src/providers/files.rs"]
-tests = ["files"]
 
 [[compositor]]
 paths = ["crates/compositor/src/providers/keysound.rs"]

@@ -2,7 +2,6 @@
 
 mod calendar;
 mod clipboard;
-mod files;
 mod media;
 pub(crate) mod monitor;
 mod ongoing;
@@ -26,7 +25,6 @@ use tabs::{banded, header_h, region_at, snap_tab, stepped, tab_header_elements, 
 
 pub use calendar::CalendarView;
 pub use clipboard::ClipView;
-pub use files::{FileChoice, FilesView};
 pub use media::MediaView;
 pub use tray::TrayView;
 
@@ -57,7 +55,6 @@ pub enum PageId {
     Timer,
     Monitor,
     Media,
-    Files,
     Tray,
     ControlCenter,
     Clipboard,
@@ -75,7 +72,6 @@ impl PageId {
             PageId::Timer => "timer",
             PageId::Monitor => "monitor",
             PageId::Media => "media",
-            PageId::Files => "files",
             PageId::Tray => "tray",
             PageId::ControlCenter => "control-center",
             PageId::Clipboard => "clipboard",
@@ -205,7 +201,6 @@ pub struct Panel {
     pub clips: ClipView,
     pub strip: ongoing::StripView,
     pub timer: timer::TimerView,
-    pub files: FilesView,
     pub monitor: monitor::MonitorView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -364,8 +359,6 @@ pub struct PageKit<'a> {
     /// Where the pointer is, while it shows.
     pub pointer: Option<Point<f64, Logical>>,
     pub timers: timer::TimerFacts,
-    /// The wall clock, in seconds since the epoch, as it was when the kit was made.
-    pub epoch: i64,
 }
 
 impl Panel {
@@ -383,7 +376,6 @@ impl Panel {
             PageId::Timer => timer::size(cx, kit, max_h),
             PageId::Monitor => monitor::size(cx, kit, max_h),
             PageId::Media => media::size(cx, kit),
-            PageId::Files => files::size(cx, kit, self.files_menu_open(), max_h),
             PageId::Tray => self.tray_size(cx, kit, paint, max_h),
             PageId::ControlCenter => self.cc_size(cx, kit),
             PageId::Clipboard => self.clip_size(cx, kit),
@@ -428,7 +420,6 @@ impl Panel {
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
             (PageId::Timer, input) => self.timer_input(cx, kit, paint, input),
-            (PageId::Files, input) => self.files_input(cx, kit, paint, input),
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
             (PageId::Monitor, input) => self.monitor_input(cx, kit, paint, input),
             (PageId::Clipboard, input) => self.clip_input(cx, kit, paint, input),
@@ -480,7 +471,6 @@ impl Panel {
             PageId::Timer => self.timer_elements(cx, kit, draw, rect),
             PageId::Monitor => self.monitor_elements(cx, kit, draw, rect),
             PageId::Media => self.media_elements(cx, kit, draw, rect),
-            PageId::Files => self.files_elements(cx, kit, draw, rect),
             PageId::Tray => self.tray_elements(cx, kit, draw, rect),
             PageId::ControlCenter => self.cc_elements(cx, kit, draw, rect),
             PageId::Clipboard => self.clip_elements(cx, kit, draw, rect),

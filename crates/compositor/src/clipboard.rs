@@ -320,8 +320,7 @@ impl Subline {
         let top = self.clipboard.entries.first().map(|e| e.text.as_str());
         let own = match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             Some(crate::field::ShellSelection::Text(text)) => Some(text.as_str()) == top,
-            Some(crate::field::ShellSelection::Png(_) | crate::field::ShellSelection::Files(_))
-            | None => false,
+            Some(crate::field::ShellSelection::Png(_)) | None => false,
         };
         Carried {
             entries: self

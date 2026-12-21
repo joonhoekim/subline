@@ -465,13 +465,13 @@ fn scenarios() -> Vec<Scenario> {
             body: |b, _| {
                 b.action(Action::Notifications);
                 b.still();
-                b.tap(at(537.0, 64.0));
+                b.tap(b.c.at_px(b.c.tab_middle("monitor")));
                 b.still();
                 // The monitor tab reads the system and draws its graphs as they come.
                 std::thread::sleep(Duration::from_secs(3));
-                b.tap(at(659.0, 64.0));
+                b.tap(b.c.at_px(b.c.tab_middle("media")));
                 b.still();
-                b.tap(at(293.0, 64.0));
+                b.tap(b.c.at_px(b.c.tab_middle("notifications")));
                 b.still();
                 b.action(Action::Notifications);
                 b.still();

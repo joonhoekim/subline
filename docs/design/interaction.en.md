@@ -33,7 +33,7 @@ Things that open and close, and things that have stages, are decided by the posi
 
 ## Scrolling
 
-Overflowing lists (the notification list, the control center, tray menus, files, clipboard history, the home grid, an overflowing dock, a large grid in the overview) all scroll with the same physics.
+Overflowing lists (the notification list, the control center, tray menus, clipboard history, the home grid, an overflowing dock, a large grid in the overview) all scroll with the same physics.
 
 - While dragged, it follows the finger 1:1.
 - Past the end it resists like a rubber band. The further past, the less it follows, and no matter how far it is dragged it does not go past one tenth of the scroll length (one twentieth for the dock).
@@ -75,7 +75,7 @@ Screens that go one level in within a panel (the detail of the control center, t
 - If the finger passes the move threshold during a long press, the long press is dropped and it becomes a drag (panel, scroll, page).
 - Lifting a finger that became a long press is not treated as a tap either.
 - For things opened by long press (the detail of a control center tile, the menu of the tray), the inside of the thing fills from the left while pressed, and when full it opens with a haptic tick. The fill is a sign that shows what is about to happen.
-- A long press that opens a menu (dock, apps in home, files, tiles and grid buttons in the overview) opens the menu after 0.5 seconds with one vibration.
+- A long press that opens a menu (dock, apps in home, tiles and grid buttons in the overview) opens the menu after 0.5 seconds with one vibration.
 - Things that cannot be undone (log out, restart, power off, closing all windows of a cell in the overview) can only be done by long press. If the finger lifts early while the button or row is filling, nothing happens. This keeps them from happening to a finger that brushed by mistake.
 - Buttons that repeat while held (+ and − of the timer) repeat with the same delay and rate as key repeat.
 
@@ -112,14 +112,13 @@ The same things work with the mouse as with a finger ([principle 5](../design.en
 ## Keys
 
 - While a shell screen is receiving keys, those keys do not go to the app. The shell's shortcuts and the keys that cannot be inhibited stay as they are ([Keyboard and shortcuts](keys.en.md)).
-- In screens where a list is selected from (the notifications tab, the files tab, clipboard history), ↑ and ↓ select, and the selection is shown with an accent-colored border. Enter is the same as pressing the selection, and Delete removes it.
-- On a row that has a menu, the Menu key or Shift+F10 opens the menu.
+- In screens where a list is selected from (the notifications tab, clipboard history), ↑ and ↓ select, and the selection is shown with an accent-colored border. Enter is the same as pressing the selection, and Delete removes it.
 
 ### Esc
 
 Esc backs out one level at a time.
 
-1. It closes a floating card or menu (the Wi-Fi connection card, the menu of files).
+1. It closes a floating card such as the Wi-Fi connection card.
 2. It comes back from a level that was entered (the detail and the power menu of the control center, a submenu of the tray).
 3. It closes the panel. An Esc the page did not use closes the panel from any tab.
 

@@ -1,6 +1,5 @@
-//! The system tab scrolls where it is taller than the display has room for, as the files tab
-//! does: a finger, the wheel and the arrows move it, and a finger pulling on at its end closes
-//! the panel.
+//! The system tab scrolls where it is taller than the display has room for. A finger, the wheel
+//! and the arrows move it, and a finger pulling on at its end closes the panel.
 
 use std::time::Instant;
 

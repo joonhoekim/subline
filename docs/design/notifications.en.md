@@ -2,7 +2,7 @@
 
 [← Design](../design.en.md)
 
-The panel pulled down from the top center. It holds notifications and attention requests, things that have not finished (ongoing), and the calendar, timer, system, media, files and tray tabs. How the panel comes out and goes back in is in [Top bar](top-bar.en.md).
+The panel pulled down from the top center. It holds notifications and attention requests, things that have not finished (ongoing), and the calendar, timer, system, media and tray tabs. How the panel comes out and goes back in is in [Top bar](top-bar.en.md).
 
 ## Notification server
 
@@ -107,7 +107,6 @@ A strip of things that have not finished, fixed above the tab header, apart from
 | Timer | `panel.timer_tab` |
 | System | `panel.system_tab` |
 | Media | `panel.media_tab` |
-| Files | `panel.files_tab` |
 | Tray | `panel.tray_tab` |
 
 - The order is the table's order. When only one tab remains, the tab header disappears and only the notification list is shown.
@@ -133,7 +132,7 @@ A strip of things that have not finished, fixed above the tab header, apart from
 
 ### Esc and the mouse in the notification center
 
-- An Esc that the page does not use closes the notification center on any tab. A level inside a page (the tray's submenu, the files menu) steps back one level first.
+- An Esc that the page does not use closes the notification center on any tab. In the tray menu, Esc goes back one level first.
 - A click, right click or wheel over the notification center belongs to the notification center or is nothing. It does not go to the window behind ([Common interaction](interaction.en.md)).
 
 ### Width of the notification center
@@ -146,7 +145,7 @@ The notification center's width is the same on every tab and grows with the scre
 - `appearance.text_scale` does not enter the calculation. It only enlarges the text, and the line wrapping inside the cards absorbs it.
 - 0.4 keeps a panel that comes down in the center from exceeding half of the screen. 720 keeps a line of notification body from passing about 90 characters and becoming hard to read. 504 is one card and the margins on both sides.
 - There is no config for it. On most screens the lower and upper bounds decide, so a single ratio changes almost nothing.
-- When it widens, the rows of the list, the strip, system, media and files widen. The calendar's month grid stays centered at a width of 504 (if the day cells stretched sideways, the circle marks would look awkward) and only the event rows below it widen. The tray grid gains columns.
+- When it widens, the rows in the notification list, the ongoing strip and the system and media tabs widen. The calendar's month grid stays centered at a width of 504 (if the day cells stretched sideways, the circle marks would look awkward) and only the event rows below it widen. The tray grid gains columns.
 - The control center and the clipboard history have their own widths and do not follow this.
 
 ## Calendar tab
@@ -221,7 +220,7 @@ The device's state at a glance.
   - Virtual interfaces such as bridges, containers and VPNs are not counted: their traffic also goes through a hardware interface and would count twice. Where there is no hardware interface, all but loopback are counted.
 - **Temperature and battery**: the temperature is the hottest value, and the small lines below it have one per part, up to the four hottest. They are in the order the device lists its sensors, so they keep their places as temperatures change.
 - What the device does not have does not show. What it has takes its place as "—" before there is a value, so the height does not change when the value comes.
-- Where it is taller than the screen it scrolls as the files tab does (finger, wheel, ↑ and ↓, Page Up/Down). Pushed up further at its end, the notification center closes.
+- Where it is taller than the screen it scrolls (finger, wheel, ↑ and ↓, Page Up/Down). Pushed up further at its end, the notification center closes.
 - It is read every second only while this tab is showing on any display (including while it is being pushed sideways). Measuring while nobody is looking is needless load. So the graphs start empty when it is opened again.
 - To hide temperatures, set `monitor.sensors = "none"`.
 - `panel.system_style` chooses the style. It is kept separately per look ([Looks](looks.en.md)). Every style shows the same content, and the notification center's width is the same.
@@ -244,23 +243,6 @@ The device's state at a glance.
 - If there are other players that are not stopped, an "Other players" list follows, and pressing one makes it active. This lasts until another player starts playing after that.
 - The control center's media row and the media keys show and command the same active player.
 - Album art uses `file://` pictures only. The shell does not fetch from the network.
-
-## Files tab
-
-The place to take out and use recently created files.
-
-- **Sources**: the screenshot directory (`<Pictures>/Screenshots`), the screen recording directory (`<Videos>/Screencasts`) and the downloads directory. Of those from the last 7 days, the newest first, up to twenty-four.
-  - Hidden files, empty files and files still downloading (`.part`, `.crdownload`, `.download`) are left out.
-- **Row**: a picture (a preview for image files, the file type's icon for the rest), one line of name, and a dimmed description ("Screenshot · 3 min ago · 1.2 MB"). The list scrolls inside the notification center.
-- **On press**: it opens with the default app and the notification center goes back in. The path is passed as a single argument without going through a shell: the name of a downloaded file cannot be trusted.
-- **Long press or right click**: a menu of the same shape as the dock's. "Open", "Open Folder", "Copy", "Remove from List".
-  - "Copy" puts the file on the clipboard (as a file list, and also its bytes if it is an image). A file held by the shell does not enter the clipboard history.
-  - "Remove from List" does not delete the file; it only hides it from this list for the session.
-  - "Copy" and "Remove from List" leave the notification center open.
-  - The menu appears below the row, or above it if there is no room, and while it is open the page grows enough to hold the menu. A menu outside the notification center would close the notification center when a finger touched it.
-- **Keys**: ↑ and ↓ select a row and Enter opens it. The Menu key or Shift+F10 opens the menu. Esc closes the menu first.
-- If there is nothing, "No recent files".
-- There is no dragging and dropping onto an app. The shell has no path for starting a drag and drop, so "Copy" stands in for it.
 
 ## Tray tab
 

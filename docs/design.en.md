@@ -49,7 +49,7 @@ They are what decides when decisions conflict.
 **Shell screens**
 
 - [Top bar](design/top-bar.en.md)
-- [Notification center](design/notifications.en.md): notifications, tabs (calendar, system, media, tray, timer, files), the ongoing strip
+- [Notification center](design/notifications.en.md): notifications, tabs (calendar, timer, system, media, tray), the ongoing strip
 - [Control center](design/control-center.en.md): tiles and detail, the power menu
 - [Bottom edge and dock](design/bottom-edge.en.md)
 - [Home](design/home.en.md): launcher, search, command palette, empty cells

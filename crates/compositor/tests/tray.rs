@@ -1,7 +1,7 @@
 //! The tray: StatusNotifierItems of the test's own on a bus of its own, registering with
 //! subline's watcher; the tray tab, its menus (com.canonical.dbusmenu) and the top bar's dot. A
 //! 952x1520 portrait display at scale 1: the panel is 504 wide from x 224, its top at 38, and its
-//! tab header 44 tall; with the tray there are five tabs.
+//! tab header 44 tall.
 
 mod common;
 
@@ -500,15 +500,15 @@ fn items_register_by_name_and_by_path() {
     let _ = std::fs::remove_dir_all(theme);
 }
 
-/// In English every tab's name does not fit the panel: the header scrolls at the names' own
-/// widths, the tab chosen always in sight, and only what lies within the panel is reached.
+/// With larger English labels the header scrolls at the names' own widths, keeping the chosen
+/// tab in sight. Only what lies within the panel can be tapped.
 #[test]
 fn names_too_long_for_the_header_scroll_it() {
     let bus = Bus::start();
     let c = Compositor::new("952x1520")
         .args(&["--notifications"])
         .envs(&[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))])
-        .config("[appearance]\nlanguage = \"en\"\n")
+        .config("[appearance]\nlanguage = \"en\"\ntext_scale = 1.2\n")
         .start();
     let _item = Fake::start(
         &bus,
