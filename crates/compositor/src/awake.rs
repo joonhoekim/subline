@@ -1,9 +1,22 @@
-//! What keeps the machine from sleeping by itself.
+//! What keeps the machine from sleeping by itself, named for the person: windows and apps that
+//! keep the screen on, and those that hold only the sleep off.
+
+use smithay::{reexports::wayland_server::Resource, wayland::compositor::get_parent};
+use subline_i18n::tr;
 
 use crate::state::Subline;
 
 /// How much of a program's own text is kept [characters]; a row shows what fits of it.
 const KEPT: usize = 160;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keeper {
+    pub name: String,
+    /// In its own words; empty where it gave none.
+    pub why: String,
+    /// The screen stays on for it too.
+    pub screen: bool,
+}
 
 /// A program's text as one line of what can be seen: no control characters, nothing that turns
 /// the direction of the text around it, and an end.
@@ -35,12 +48,95 @@ pub fn clean(text: &str) -> String {
 }
 
 impl Subline {
+    /// Whether something but the switch (`power.keep_awake`) keeps the machine from sleeping by
+    /// itself.
+    pub fn kept_awake(&self) -> bool {
+        self.power.inhibitors.iter().any(|s| s.is_alive())
+            || self.portal.inhibits.idle()
+            || self.sleep_held()
+    }
+
     /// Whether something holds only the sleep off, behind the lock too.
     pub fn sleep_held(&self) -> bool {
         // A sleeping machine cannot ring: idle sleep waits while a timer runs.
         self.portal.inhibits.suspend()
             || self.providers.idle_locks.held
             || self.countdowns.model.running()
+    }
+
+    /// Who they are: those that keep the screen on first.
+    pub fn keepers(&mut self) -> Vec<Keeper> {
+        let mut keepers = Vec::new();
+        let surfaces: Vec<_> = self.power.inhibitors.iter().cloned().collect();
+        for mut surface in surfaces.into_iter().filter(|s| s.is_alive()) {
+            while let Some(parent) = get_parent(&surface) {
+                surface = parent;
+            }
+            let window = self.window_for_surface(&surface);
+            let app_id = window.as_ref().and_then(crate::state::window_app_id);
+            let why = window.as_ref().and_then(crate::state::window_title);
+            keepers.push(Keeper {
+                name: self.keeper_name(app_id.as_deref().unwrap_or_default()),
+                why: clean(&why.unwrap_or_default()),
+                screen: true,
+            });
+        }
+        // Surfaces are kept in no order: by name, a row stays where it was.
+        keepers.sort_by(|a, b| (&a.name, &a.why).cmp(&(&b.name, &b.why)));
+        for inhibit in self.portal.inhibits.awake() {
+            keepers.push(Keeper {
+                name: self.keeper_name(&inhibit.app_id),
+                why: clean(&inhibit.reason),
+                screen: inhibit.idle(),
+            });
+        }
+        for lock in self.providers.idle_locks.by.clone() {
+            keepers.push(Keeper {
+                name: named(clean(&lock.who)),
+                why: clean(&lock.why),
+                screen: false,
+            });
+        }
+        if self.providers.idle_locks.held && self.providers.idle_locks.by.is_empty() {
+            keepers.push(Keeper {
+                name: named(String::new()),
+                why: String::new(),
+                screen: false,
+            });
+        }
+        if self.countdowns.model.running() {
+            keepers.push(Keeper {
+                name: tr!("timer-app"),
+                why: tr!("control-keep-awake-timer"),
+                screen: false,
+            });
+        }
+        keepers.sort_by_key(|k| !k.screen);
+        let mut seen: Vec<Keeper> = Vec::new();
+        for keeper in keepers {
+            if !seen.contains(&keeper) {
+                seen.push(keeper);
+            }
+        }
+        seen
+    }
+
+    /// The app's name as home shows it, else its id's last part.
+    fn keeper_name(&mut self, app_id: &str) -> String {
+        let home = &mut self.home;
+        let name = match home.find(app_id).and_then(|i| home.app(i)) {
+            Some(app) => app.name.clone(),
+            None => app_id.rsplit('.').next().unwrap_or(app_id).to_owned(),
+        };
+        named(clean(&name))
+    }
+}
+
+fn named(name: String) -> String {
+    if name.is_empty() {
+        tr!("control-keep-awake-unnamed")
+    } else {
+        name
     }
 }
 

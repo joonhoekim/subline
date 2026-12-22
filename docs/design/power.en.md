@@ -118,6 +118,7 @@ Both are settings keys (`lock.hold`, `power.keep_awake`). The tiles and actions 
 
 - While locked it still prevents idle sleep: a build goes on. The locked screen turns off as usual.
 - It does not prevent the lid, the power key or a sleep asked for by name.
+- A long press on the tile names what keeps the device awake now besides the switch, and why (the keep awake detail of the [control center](control-center.en.md)). The top bar shows the cup only while the switch is on.
 - Once it is turned off, idle is counted again from then, as with an app's inhibitor.
 
 ## Power saver

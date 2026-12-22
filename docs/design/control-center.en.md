@@ -53,7 +53,7 @@ When `control_center.layout` is `icons` (the default), they are round icons, fou
 | `lock` | Lock | Locks now | — |
 | `input_pad` | [Input pad](input-pad.en.md) | Turns on and off | — |
 | `lock_hold` | Hold off lock ([Power](power.en.md)) | Turns on and off | — |
-| `keep_awake` | Keep awake ([Power](power.en.md)) | Turns on and off | — |
+| `keep_awake` | Keep awake ([Power](power.en.md)). Off while an app holds it, "Held by an app" | Turns on and off | Keep awake detail |
 | `color_picker` | Color picker ([Color picker](capture.en.md)) | Puts the panel away and opens the picker | — |
 | `torch` | Torch | Turns on and off. Turned off on lock or sleep | — |
 | `hotspot` | Wi-Fi hotspot (its name when on) | Off at once; on as in "Hotspot" below | Hotspot detail |
@@ -184,8 +184,10 @@ A detail is not a screen attached to one tile but a small page gathering the set
 | White point | The white point tile | Five levels of white level |
 | Screen shader | The screen shader tile | Saved presets |
 | Motion | The reduce motion tile | Full · Reduced · No motion |
+| Keep awake | The keep awake tile | Apps keeping the screen on · apps holding only sleep off (below) |
 | Wi-Fi, Bluetooth, hotspot, VPN | Their tiles | Below |
 
+- The Keep awake detail names what keeps the device awake now besides the switch, and why: windows and apps keeping the screen on, apps and logind's `idle` locks holding only sleep off, and a running timer. The reason is the program's own text (for a window, its title), so control characters are dropped and it is cut to one line. Up to eight are named in each group, and the rest are only counted. Pressing one does not release it: that is done in the app that holds it.
 - The Display and Sound details have their own slider right under the header. The level can be changed while choosing things inside, without going back.
 - Grayscale and invert colors are not in the Display detail. They have tiles, and the detail would become longer than the screen.
 - The Power detail opens even without power-profiles-daemon (only the profile rows are missing).

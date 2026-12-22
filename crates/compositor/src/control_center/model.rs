@@ -9,6 +9,7 @@ use super::Detail;
 use super::items::{HeaderButton, PowerAct, PowerItem, Slider};
 use super::tiles::{COUNT, TILES, Tile};
 use crate::{
+    awake::Keeper,
     motion::{Reveal, Scroller},
     panel::{PanelKind, Way},
     providers::{Consumer, SystemCommand},
@@ -115,6 +116,8 @@ pub struct CcView {
     pub(super) wheeled: Option<Instant>,
     /// What this machine has that a detail's rows depend on.
     pub(super) has: Has,
+    /// What keeps the machine awake, as its detail names it.
+    pub(super) keepers: Vec<Keeper>,
     /// The scale stepped to and when: set once no step has come for a while, so the rows do
     /// not move from under the finger between two steps.
     pub(super) scale_wanted: Option<(f64, Instant)>,
@@ -286,6 +289,11 @@ impl Subline {
         let per_page = super::view::per_page(&self.settings);
         let motors = self.feedback.haptics.has_motors();
         let mut scales = Vec::new();
+        let keepers = if shown > 0 {
+            self.keepers()
+        } else {
+            Vec::new()
+        };
         for display in &mut self.displays.list {
             let panel = &mut display.desk.shell.panel;
             let shown = panel.shown(PanelKind::ControlCenter);
@@ -302,6 +310,7 @@ impl Subline {
                 motors,
                 scale: due.unwrap_or_else(|| display.output.current_scale().fractional_scale()),
             };
+            panel.cc.keepers.clone_from(&keepers);
             panel
                 .cc
                 .tick(shown, tiles.clone(), per_page, has, frame, omega);

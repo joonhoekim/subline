@@ -156,7 +156,7 @@ impl Shortcuts {
     }
 }
 
-fn text(options: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
+pub(super) fn text(options: &HashMap<String, OwnedValue>, key: &str) -> Option<String> {
     options
         .get(key)
         .and_then(|v| String::try_from(v.clone()).ok())
