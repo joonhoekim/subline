@@ -255,6 +255,17 @@ fn another_grid_comes_in_over_the_one_left() {
         (View::Overview, 2),
         "the overview shows the grid in place"
     );
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Cell);
+    compositor.send(Request::grid(2));
+    compositor.wait_still();
+    assert_eq!(
+        display(&compositor).grid_fades,
+        3,
+        "out of the overview and at rest, it fades again"
+    );
 }
 
 #[test]

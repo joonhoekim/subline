@@ -516,7 +516,8 @@ impl Subline {
         let desk = self.desk();
         if !self.settings.flag("moves.grid_fade")
             || desk.shell.view == View::Overview
-            || desk.moves.overview
+            // Told by the last frame, which may have been the one it came to rest in.
+            || (desk.moves.overview && desk.scene.camera.is_moving())
         {
             return None;
         }
