@@ -626,6 +626,15 @@ fn notes_scrolled() {
     c.wait_still();
     wheel_at(&c, (476.0, 760.0), 300.0);
     shoot(&c, &dir, "27-notes-scrolled", None);
+    wheel_at(&c, (476.0, 760.0), -300.0);
+    c.wait_still();
+    for i in 0..4 {
+        bus.notify_as("Mail", 0, &format!("Message {i}"), "body", "[]");
+    }
+    wait_for("stacked", || {
+        (c.state().notification_list.len() == 24).then_some(())
+    });
+    shoot(&c, &dir, "27-notes-stacked", None);
 }
 
 #[test]

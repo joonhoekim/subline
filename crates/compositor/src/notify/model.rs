@@ -510,7 +510,9 @@ impl Subline {
         let places = layout
             .cards
             .iter()
-            .map(|c| (self.notes.list[c.index].id, c.at.y as f64))
+            .map(|c| (c.index, c.at.y))
+            .chain(layout.hidden.iter().copied())
+            .map(|(index, y)| (self.notes.list[index].id, y as f64))
             .collect();
         Some((places, panel.size.h as f64))
     }
@@ -792,7 +794,12 @@ impl Subline {
         if let Some(id) = self.notes.banner_tick(held, panel, now, omega) {
             self.notes_remove(id, 1);
         }
-        let groups = groups(&self.notes);
+        let groups =
+            if !self.notes.list.is_empty() && self.panels().any(|p| !p.notes.groups.is_empty()) {
+                groups(&self.notes)
+            } else {
+                Vec::new()
+            };
         let mut open = false;
         for panel in self.panels_mut() {
             let shown = panel.shown(PanelKind::Notifications);
@@ -974,6 +981,44 @@ mod tests {
                 ("mail".to_owned(), vec![1, 3])
             ]
         );
+    }
+
+    #[test]
+    fn a_stack_keeps_positions_without_measuring_covered_text() {
+        let mut notes = Notes::default();
+        let mut button = note(3, "Mail");
+        button.actions.push(("reply".into(), "Reply".into()));
+        notes.add(button);
+        let mut covered = note(1, "Mail");
+        covered.body = "Hidden body".into();
+        covered.y = Slide::at(7.0);
+        notes.add(covered);
+        notes.add(note(2, "Mail"));
+        let mut panel = crate::panel::Panel::default();
+        let mut paint = crate::text::Paint::default();
+        let now = Instant::now();
+        let mut layout = |panel: &crate::panel::Panel| {
+            let page = panel.notes_below(
+                &notes,
+                &mut paint,
+                (10, 20).into(),
+                600,
+                12.0,
+                NOTE_W,
+                NOTE_W + 2 * LIST_PAD,
+                now,
+            );
+            (page, paint.rasters.iter().sum::<u64>())
+        };
+        let (closed, measures) = layout(&panel);
+        assert_eq!(closed.hidden, [(1, closed.cards[0].at.y + 7)]);
+        assert_eq!(closed.cards[1].layout.actions[0].1, "reply");
+        assert_eq!(closed.picks(), [Pick::Card(0)]);
+        panel.notes.groups.insert("mail".into(), Slide::at(1.0));
+        let (open, more) = layout(&panel);
+        assert_eq!(more, measures + 1);
+        assert!(open.hidden.is_empty());
+        assert_eq!(open.picks(), [Pick::Card(0), Pick::Card(1), Pick::Card(2)]);
     }
 
     #[test]

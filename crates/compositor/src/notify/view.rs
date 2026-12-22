@@ -49,6 +49,8 @@ pub(super) struct PanelLayout {
     pub(super) scroll_max: f64,
     pub(super) list: Rectangle<i32, Logical>,
     pub(super) cards: Vec<PanelCard>,
+    /// Index and y of cards behind a stack, for sliding from their old positions.
+    pub(super) hidden: Vec<(usize, i32)>,
     /// The row over each opened group: its key, its newest card, and how far it is open.
     pub(super) folds: Vec<(String, usize, Rectangle<i32, Logical>, f64)>,
     /// The windows waiting for attention, above the notifications, which start this far down.
@@ -139,8 +141,6 @@ pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usi
     let mut y = SPACE_L;
     let header = Point::from((text_x, y));
     y += header_h(paint);
-    let (summary, body) = (note.summary.clone(), note.body.clone());
-    let buttons: Vec<(String, String)> = note.buttons().cloned().collect();
     let mut place = |text: &str, size: f32, block: Block, y: &mut i32| {
         (!text.is_empty()).then(|| {
             *y += SPACE_XS;
@@ -150,7 +150,7 @@ pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usi
         })
     };
     let summary = place(
-        &summary,
+        &note.summary,
         SUMMARY_FONT,
         Block {
             width: text_w,
@@ -160,7 +160,7 @@ pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usi
         &mut y,
     );
     let body = place(
-        &body,
+        &note.body,
         FONT_BODY,
         Block {
             width: text_w,
@@ -169,12 +169,13 @@ pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usi
         },
         &mut y,
     );
-    let mut actions = Vec::new();
-    if !buttons.is_empty() {
+    let count = note.buttons().count();
+    let mut actions = Vec::with_capacity(count);
+    if count > 0 {
         y += SPACE_S + SPACE_XS;
-        let n = buttons.len() as i32;
+        let n = count as i32;
         let w = (text_w - (n - 1) * SPACE_S) / n;
-        for (i, (key, label)) in buttons.into_iter().enumerate() {
+        for (i, (key, label)) in note.buttons().cloned().enumerate() {
             let rect = Rectangle::new(
                 (text_x + i as i32 * (w + SPACE_S), y).into(),
                 (w, ACTION_H).into(),
@@ -514,7 +515,7 @@ impl crate::panel::Panel {
 
     /// The notifications under the attention rows, from `loc`.
     #[allow(clippy::too_many_arguments)]
-    fn notes_below(
+    pub(super) fn notes_below(
         &self,
         notes: &Notes,
         paint: &mut Paint,
@@ -539,6 +540,7 @@ impl crate::panel::Panel {
                 scroll_max: 0.0,
                 list,
                 cards: Vec::new(),
+                hidden: Vec::new(),
                 folds: Vec::new(),
                 rows: Vec::new(),
                 top: 0,
@@ -548,6 +550,7 @@ impl crate::panel::Panel {
         let shift = scroll.round() as i32;
         let mut y = top;
         let (mut cards, mut folds) = (Vec::new(), Vec::new());
+        let mut hidden = Vec::new();
         for (key, members) in groups(notes) {
             let slide = self.notes.groups.get(&key).filter(|_| members.len() > 1);
             let open = if members.len() > 1 {
@@ -569,14 +572,20 @@ impl crate::panel::Panel {
             let (group_top, mut laid) = (y, 0);
             let mut stacked_h = 0;
             for (k, &index) in members.iter().enumerate() {
-                let layout = card_layout(&notes.list[index], paint, width, PANEL_LINES);
-                let h = layout.size.h;
-                let settling = notes.list[index].y.value(frame).round() as i32;
+                let note = &notes.list[index];
+                let settling = note.y.value(frame).round() as i32;
                 let at = loc
                     + Point::from((
                         LIST_PAD,
                         group_top + (laid as f64 * open).round() as i32 - shift + settling,
                     ));
+                // A finger may still lift on a button pressed before the card was covered.
+                if k > 0 && stacked && open == 0.0 && note.buttons().next().is_none() {
+                    hidden.push((index, at.y));
+                    continue;
+                }
+                let layout = card_layout(note, paint, width, PANEL_LINES);
+                let h = layout.size.h;
                 let stack = (k == 0 && members.len() > 1).then(|| Stack {
                     key: key.clone(),
                     under: members.len() - 1,
@@ -619,6 +628,7 @@ impl crate::panel::Panel {
             scroll_max: (full - h) as f64,
             list,
             cards,
+            hidden,
             folds,
             rows: Vec::new(),
             top: 0,
