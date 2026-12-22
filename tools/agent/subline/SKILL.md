@@ -1,27 +1,34 @@
 ---
 name: subline
-description: subline 컴포지터의 창을 `subline msg` CLI로 다룬다. 앱이나 명령을 정한 격자·칸·서랍에 열고, 열린 창을 업무별로 격자와 칸에 정리하고, 한 일을 창으로 띄워 사용자에게 보여 주고, 화면을 찍어 확인한다. subline 세션 안(`SUBLINE_SOCKET`이 있거나 `subline msg version`이 답할 때)에서 창, 격자, 칸, 서랍, 레이아웃, 프리셋, 스크린샷을 말하면 이 스킬이다.
+description: Subline 데스크톱에서 앱 창을 격자·칸·서랍에 배치하거나 작업 결과를 사용자에게 보여 줄 때 쓴다. `subline msg`로 창 배치와 프리셋을 관리하고 화면을 찍어 확인한다. 터미널 안의 pane이나 워크벤치 탭은 각 앱에서 다룬다.
 ---
 
 # subline 다루기
 
-subline은 창을 격자의 칸에 타일로 놓는 Wayland 컴포지터다. 너는 사용자의 손으로 일한다. 네가 부르는 `subline msg` 명령은 사용자가 터미널에서 부르는 것과 같고, 네가 한 일은 사용자가 한 일로 본다.
+작업을 나눠 맡겼다면 리드가 사용자에게 보여 줄 창을 정리한다. 기존 위임 방식은 유지한다.
+터미널 세션·pane·워크벤치 탭 여러 개가 같은 창을 쓸 수 있다. 창 ID는 반드시 `layout`에서 확인한다.
+
+| 할 일 | 읽을 곳 |
+|---|---|
+| 현재 화면과 창 확인, 전용 창 이동, 스크린샷 | 이 문서 |
+| 결과를 새 창으로 보여 주기 | [창 열기와 실행 결과 확인](arrange.md#새-창-열기) |
+| 여러 창을 한 번에 정리하거나 배치를 저장·복원하기 | [배치 문서](arrange.md#배치-문서-적용) · [프리셋](arrange.md#프리셋) |
 
 ## 먼저 알아볼 것
 
 - `subline msg version`: 세션에 붙는지 본다. 답이 없으면 subline 세션 밖이다.
 - `subline msg help --json`: 요청마다 명령과 설명(`.requests`), `perform`이 받는 동작(`.actions`). 명령의 형식은 여기서 읽고 외워 쓰지 않는다.
-- `subline msg layout [--grid N]`: 격자와 칸의 창, 나눔, 판(`revision`). 창마다 `id`, `app_id`, `title`, `cwd`, `command`, `pid`가 있다.
+- `subline msg layout [--grid N]`: 격자와 칸의 창, 나눔, 판(`revision`). 창은 `id`로 구분한다. `app_id`, `title`, `pid` 등은 없을 수 있다.
 - 창을 자리와 함께 한 줄씩 본다:
 
   ```sh
-  subline msg layout | jq -c '.grids[] | .number as $g | .cells[] | .at as $at | .windows[] | {grid: $g, at: $at, id, app_id, title}'
+  subline msg layout | jq -c '.grids[] | .number as $g | .cells[]? | .at as $at | .windows[]? | {grid: $g, at: $at, id, app_id, title}'
   ```
 
 - 사용자가 지금 보는 격자와 칸, 키보드를 가진 창, 서랍에 든 창을 본다. `state`는 크니 이것만 뽑는다:
 
   ```sh
-  subline msg state | jq -c '{focused_window, displays: [.displays[] | {output, grid, cell, view}], drawers: [.drawers[] | {edge, window: .window.id}]}'
+  subline msg state | jq -c '{locked, focused_window, displays: [.displays[] | {output, grid, cell, view}], drawers: [.drawers[]? | {edge, window: .window.id}]}'
   ```
 
 ## 셈
@@ -39,44 +46,21 @@ subline은 창을 격자의 칸에 타일로 놓는 Wayland 컴포지터다. 너
 - **창을 닫는 것은 사용자에게 묻고 한다.** `close-window`는 앱이 저장을 묻지 않으면 바로 닫는다.
 - **서랍은 사용자가 말한 구역에만 쓴다.** 서랍은 사용자가 그 구역의 엣지나 키(`drawer:<구역>`)에 묶어 두었을 때만 꺼낼 수 있고, 묶음은 CLI로 알 수 없다. 구역 이름은 엣지 다음에 자리다(`left.bottom`, `top.right`). 서랍에는 창이 하나만 들고, 닫힌 채로 들어간다.
 
-## 업무별로 창 정리하기
+## 기존 창으로 결과 보여 주기
 
-1. `subline msg layout > /tmp/before.json`으로 지금 배치와 판을 받는다.
-2. 창을 업무별로 나눌 계획을 사용자에게 한두 줄로 말한다. 창이 많거나 무엇을 어디 둘지 애매하면 먼저 묻는다.
-3. 문서를 고쳐 `subline msg arrange /tmp/after.json`(또는 `-`로 표준 입력)으로 보낸다. 한 번에 다 되거나 아무것도 바뀌지 않는다.
-4. 답으로 온 새 배치를 사용자에게 짧게 알린다. 다시 쓸 배치면 `preset save <이름>`을 권한다.
-
-문서를 고치는 규칙, 거절된 까닭과 할 일, 새 창과 새 격자, 타일 모양, 프리셋은 [arrange.md](arrange.md)에 있다. 문서를 고치기 전에 읽는다.
-
-## 한 일을 창으로 보여 주기
-
-이벤트는 일이 일어나기 전에 구독한다. 늦게 붙으면 `window-opened`를 놓친다.
-
-```sh
-subline msg events > /tmp/subline-events.jsonl & events=$!
-id=$(subline msg open "terminal:less /tmp/report.md" --grid 2 --cell 0,0)
-for _ in $(seq 30); do
-  jq -ce --argjson id "$id" 'select(.["window-opened"].window.id == $id or .["launch-ended"].id == $id)' /tmp/subline-events.jsonl && break
-  sleep 0.5
-done
-kill $events
-```
-
-- `open`은 창이 받을 id를 바로 낸다. 칸에는 기다리는 타일이 먼저 깔리고 10초 동안 창을 기다린다. 여는 것은 `terminal[:명령]`, `files`, `browser`, `spawn:<명령>`이다.
-- 창이 오면 `{"window-opened":{"window":{"id":<id>,"app_id":...},"place":{"cell":{"grid":2,"cell":[0,0]}}}}`가 온다. 기다리는 동안 다른 앱의 창이 먼저 오면 그 창이 자리를 차지할 수 있으니 `app_id`를 본다.
-- 오지 않으면 `{"launch-ended":{"id":<id>,"outcome":...}}`가 온다. `failed`는 명령이 실패한 것, `timed-out`은 시간이 지난 것, `closed`는 사용자가 기다리는 타일을 닫은 것, `raised`는 앱이 새 창 대신 이미 있던 창을 앞으로 불러온 것이다.
-- 창이 옮겨지거나 제목이 바뀌면 `window-changed`, 닫히면 `window-closed`가 온다.
-- 다 띄웠으면 `subline msg attention <id>`로 사용자에게 알린다.
-- 이미 있는 창은 `subline msg move-window <id> --grid N --cell x,y`로 옮긴다.
+- 작업 전용 창을 확인했을 때만 `subline msg move-window <id> --grid N --cell x,y`로 요청한 칸에 옮긴다.
+- 공유 창을 옮기거나 탭을 바꾸면 다른 작업까지 보일 수 있다. 이때는 보여 줄 결과만 별도 파일로 준비해 [새 창으로 연다](arrange.md#새-창-열기).
+- 작업한 창과 자리를 확인한 뒤 `subline msg attention <id>`로 알리고 격자와 칸을 알려 준다. 사용자가 전환을 요청했을 때만 `subline msg focus-window <id>`를 쓴다.
+- 잠금 때문에 요청이 거절되면 잠금을 그대로 두고 남은 일을 대화에 알린다.
 
 ## 보이는 것 확인하기
 
-찍은 그림은 읽어서 본다. 확인용이면 늘 파일을 준다. 주지 않으면 사용자의 사진 폴더에 남는다.
+요청에 필요한 범위만 찍고 그림을 열어 확인한다. 확인용 파일은 `dir=$(mktemp -d)`로 만든 폴더에 둔다. 경로를 생략하면 사용자의 사진 폴더에 남는다.
 
-- `subline msg shot window <id> /tmp/w.png`: 창이 마지막으로 그린 모습. 보이지 않는 격자나 닫힌 서랍의 창은 오래된 모습일 수 있다.
-- `subline msg shot display /tmp/d.png`: 손에 든 디스플레이. 다른 디스플레이는 이름(`subline msg outputs`의 첫 낱말)을 준다.
-- `subline msg shot region <디스플레이> X,Y,W,H /tmp/r.png`: 디스플레이의 한 부분.
-- `subline msg shot all /tmp/a.png`: 모든 디스플레이를 한 장에.
+- `subline msg shot window <id> "$dir/w.png"`: 창이 마지막으로 그린 모습. 보이지 않는 격자나 닫힌 서랍의 창은 오래된 모습일 수 있다.
+- `subline msg shot display "$dir/d.png"`: 손에 든 디스플레이. 다른 디스플레이는 이름(`subline msg outputs`의 첫 낱말)을 준다.
+- `subline msg shot region <디스플레이> X,Y,W,H "$dir/r.png"`: 디스플레이의 한 부분.
+- `subline msg shot all "$dir/a.png"`: 모든 디스플레이를 한 장에.
 
 ## 하지 말 것
 

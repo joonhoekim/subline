@@ -1,14 +1,41 @@
-# 배치 문서로 창 정리하기
+# 창 열기와 배치
 
-`layout`이 내는 JSON이 배치 문서이고, `arrange`가 그것을 받는다(JSON이나 TOML, `-`는 표준 입력). 항목마다의 뜻과 예는 `subline msg schema`가 출처다.
+## 새 창 열기
 
-## 흐름
+`state`와 `layout`에서 사용자가 보고 있지 않은 빈 칸을 찾는다. 아래는 2번 격자 가운데 칸을 확인한 뒤 결과 파일을 여는 예다.
+파일 경로는 실제 경로로 바꾼다. 창이 파일을 읽기 전에 파일을 지우지 않는다.
+
+열기 전에 `subline msg events`를 구독하고 확인이 끝나면 구독을 종료한다. 이벤트를 놓쳤으면 `open`이 준 ID로 배치를 다시 본다. `coming: true`면 아직 창이 오지 않았다.
 
 ```sh
-subline msg layout > /tmp/before.json
-jq '<고칠 것>' /tmp/before.json > /tmp/after.json
-subline msg arrange /tmp/after.json
+id=$(subline msg open "terminal:less /path/to/report.md" --grid 2 --cell 0,0)
+subline msg layout --grid 2 | jq -c --argjson id "$id" '
+  .grids[].cells[]? | .at as $at | .windows[]? | select(.id == $id) |
+  {at: $at, id, app_id, title, coming}'
 ```
+
+- `open`은 창이 받을 id를 바로 낸다. 칸에는 기다리는 타일이 먼저 깔리고 10초 동안 창을 기다린다. 여는 것은 `terminal[:명령]`, `files`, `browser`, `spawn:<명령>`이다.
+- 창이 오면 `{"window-opened":{"window":{"id":<id>,"app_id":...},"place":{"cell":{"grid":2,"cell":[0,0]}}}}`가 온다. 기다리는 동안 다른 앱의 창이 먼저 오면 그 창이 자리를 차지할 수 있으니 `app_id`를 본다.
+- 오지 않으면 `{"launch-ended":{"id":<id>,"outcome":...}}`가 온다. `failed`는 명령이 실패한 것, `timed-out`은 시간이 지난 것, `closed`는 사용자가 기다리는 타일을 닫은 것, `raised`는 앱이 새 창 대신 이미 있던 창을 앞으로 불러온 것이다.
+- 창이 옮겨지거나 제목이 바뀌면 `window-changed`, 닫히면 `window-closed`가 온다.
+
+원하는 창이 맞는지 확인한 다음에만 `subline msg attention <id>`로 알린다. `raised`이거나 이벤트가 불분명하면 현재 창과 위치를 다시 확인한다. 확인 없이 같은 명령을 재실행하면 창이 중복될 수 있다.
+
+## 배치 문서 적용
+
+배치 계획을 짧게 설명한다. 대상이나 위치가 모호하면 먼저 묻는다.
+`layout`이 내는 JSON이 배치 문서이고, `arrange`가 그것을 받는다(JSON이나 TOML, `-`는 표준 입력). 항목마다의 뜻과 예는 `subline msg schema`가 출처다.
+
+아래에서 `<고칠 것>`을 필요한 jq 식으로 바꾼다. `revision`은 유지한다. 임시 폴더나 파일을 만들지 못하면 중단한다.
+
+```sh
+dir=$(mktemp -d) &&
+  subline msg layout > "$dir/before.json" &&
+  jq '<고칠 것>' "$dir/before.json" > "$dir/after.json" &&
+  subline msg arrange "$dir/after.json"
+```
+
+응답으로 온 배치를 확인해 알려 준다. 임시 파일은 확인이 끝난 후 정리한다.
 
 - 성공하면 답은 새 배치 문서다. 새 창의 id도 그 안에 있다.
 - 거절되면 종료 코드가 1이고, 까닭이 `subline: ...` 한 줄로 온다. 아무것도 바뀌지 않는다.
