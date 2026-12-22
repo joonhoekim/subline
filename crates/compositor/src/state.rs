@@ -1044,6 +1044,7 @@ impl Subline {
                 (tile.w.max(min.0), tile.h.max(min.1)).into()
             };
             set_tile_cut(window, (!full).then_some(tile));
+            let suspended = self.suspended_placed(window);
             let size = Some(laid);
             let resized = toplevel.is_initial_configure_sent()
                 && toplevel.with_pending_state(|s| s.size) != size;
@@ -1066,6 +1067,7 @@ impl Subline {
                         state.states.unset(s);
                     }
                 }
+                crate::suspended::set_suspended(window, state, suspended);
             });
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();

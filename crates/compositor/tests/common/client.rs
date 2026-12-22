@@ -10,7 +10,7 @@ use std::{
 
 use smithay_client_toolkit::{
     activation::{ActivationHandler, ActivationState, RequestData},
-    compositor::{CompositorHandler, CompositorState},
+    compositor::{CompositorHandler, CompositorState, Region},
     delegate_registry,
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
@@ -155,6 +155,8 @@ pub struct Spec {
     pub moves: bool,
     /// Asks for the next frame each time it hears of one, as a video does.
     pub framed: bool,
+    /// It says nothing is seen through it (an opaque region over all it draws).
+    pub opaque: bool,
     /// Columns three pixels wide, its colour and black by turns: what a filter softens first.
     pub striped: bool,
     /// Asks to be maximized before its first commit, as GTK does for a window it last saw so.
@@ -208,6 +210,8 @@ pub struct TestWindow {
     pub frames: Arc<AtomicU32>,
     /// The last configure said it is suspended.
     pub suspended: Arc<AtomicBool>,
+    /// Every configure heard, whether it said so.
+    pub configures: Arc<std::sync::Mutex<Vec<bool>>>,
     /// Buffers the compositor said were shown (wp_presentation), for a window that asks.
     pub presented: Arc<AtomicU32>,
     pub pointer: Arc<PointerLog>,
@@ -281,6 +285,7 @@ impl TestWindow {
             text,
             frames,
             suspended,
+            configures,
             presented,
             pointer,
             scale,
@@ -296,6 +301,7 @@ impl TestWindow {
             text,
             frames,
             suspended,
+            configures,
             presented,
             pointer,
             scale,
@@ -351,6 +357,7 @@ struct Logs {
     text: Arc<TextLog>,
     frames: Arc<AtomicU32>,
     suspended: Arc<AtomicBool>,
+    configures: Arc<std::sync::Mutex<Vec<bool>>>,
     presented: Arc<AtomicU32>,
     pointer: Arc<PointerLog>,
     scale: Arc<AtomicU32>,
@@ -394,6 +401,7 @@ struct State {
     frames: Option<Arc<AtomicU32>>,
     framing: bool,
     suspended: Arc<AtomicBool>,
+    configures: Arc<std::sync::Mutex<Vec<bool>>>,
     presentation: Option<(WpPresentation, Arc<AtomicU32>)>,
     configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     /// A press asks to move the window.
@@ -439,6 +447,7 @@ fn run(
         text,
         frames,
         suspended,
+        configures,
         presented,
         pointer,
         scale,
@@ -478,6 +487,13 @@ fn run(
     if spec.maximized {
         window.set_maximized();
     }
+    if spec.opaque {
+        let region = Region::new(&compositor).unwrap();
+        region.add(0, 0, i32::MAX, i32::MAX);
+        window
+            .wl_surface()
+            .set_opaque_region(Some(region.wl_region()));
+    }
     window.commit();
     let dialog_size = dialog.unwrap_or((300, 200));
     let dialog = dialog.map(|_| {
@@ -514,6 +530,7 @@ fn run(
         frames,
         framing: false,
         suspended,
+        configures,
         presentation: None,
         configured,
         moves: spec.moves,
@@ -737,12 +754,11 @@ impl WindowHandler for State {
         let height = configure.new_size.1.map_or(self.natural.1, |v| v.get());
         *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
         let (width, height) = (width.max(self.min.0), height.max(self.min.1));
-        self.suspended.store(
-            configure
-                .state
-                .contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED),
-            Ordering::Relaxed,
-        );
+        let suspended = configure
+            .state
+            .contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED);
+        self.configures.lock().unwrap().push(suspended);
+        self.suspended.store(suspended, Ordering::Relaxed);
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
             surface.frame(

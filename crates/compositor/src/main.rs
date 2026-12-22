@@ -93,6 +93,7 @@ mod ssh_menu;
 mod state;
 mod status;
 mod surfaces;
+mod suspended;
 mod switcher;
 mod text;
 mod tile;
@@ -287,6 +288,7 @@ fn run(
         state.foreign_toplevels_tick();
         state.input_flush();
         state.redraw_queued();
+        state.suspended_follow();
         state.loop_turned();
     })?;
     if let Some(manager) = manager {

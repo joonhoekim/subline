@@ -337,6 +337,10 @@ paths = [
 tests = ["ssh", "status"]
 
 [[compositor]]
+paths = ["crates/compositor/src/suspended.rs"]
+tests = ["suspended", "drawer", "pip", "fullscreen", "capture"]
+
+[[compositor]]
 paths = ["crates/compositor/src/switcher.rs"]
 tests = ["switcher", "focus"]
 
