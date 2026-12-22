@@ -235,9 +235,9 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 
 ### Whether to postpone idle sleep while busy
 
-- **Now**: Idle sleep looks only at input and at inhibitors from apps (idle-inhibit, the portal's Inhibit). Even while a long build is running, the device sleeps if it is not touched. The way to prevent it in advance is the keep awake tile of the control center.
+- **Now**: Idle sleep looks only at input and at the inhibitors programs take themselves (idle-inhibit, the portal's Inhibit, logind's `idle`). Even while a long build that takes none is running, the device sleeps if it is not touched. The ways to prevent it in advance are the keep awake tile of the control center and running the build under `systemd-inhibit --what=idle`.
 - **When to revisit**: When falling asleep while work was running has caused trouble.
-- **What is known**: The candidates are postponing while PSI or dirty pages (`Dirty`) are over a threshold, and finding out by looking at logind's inhibitor list (`ListInhibitors`) before locking. The threshold and the name of the setting have to be decided.
+- **What is known**: The candidate is postponing while PSI or dirty pages (`Dirty`) are over a threshold. The threshold and the name of the setting have to be decided.
 - **Document**: [Power](power.en.md)
 
 ## Outside

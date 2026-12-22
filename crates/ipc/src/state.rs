@@ -154,6 +154,9 @@ pub struct PowerState {
     /// Apps holding the portal's inhibit, each as "app-id: idle, suspend" (the flags held).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inhibitors: Vec<String>,
+    /// Programs holding logind's lock on idling, each as "who: why" in its own words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub idle_locks: Vec<String>,
     /// The session does not lock by itself until this is turned off (`lock-hold`).
     #[serde(default)]
     pub lock_hold: bool,

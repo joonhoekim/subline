@@ -51,7 +51,17 @@ Auto brightness does not move while the screen is dimmed or off ([Screen color a
 - Once everything that prevented it has let go, idle is counted again from then: the device does not turn off or sleep the moment a video ends, or between two videos. Locked while it is prevented, it counts from the lock. Only what was prevented starts over, so letting go of sleep alone leaves the time to turn the screen off as it was.
 - The portal's `suspend` prevents only idle sleep, and does so while locked too. It does not prevent sleep from the power menu, the lid or logind.
 - `logout` and `user-switch` are only recorded ([Portal](portal.en.md)).
-- logind's inhibitors are kept by logind.
+- logind's other inhibitors (`sleep`, `shutdown` and so on) are kept by logind.
+
+### logind's idle lock
+
+While any program holds an `idle` inhibitor in logind (`systemd-inhibit --what=idle`), idle sleep is prevented. This is the way for an agent working in a terminal, a backup, or a daemon with no window.
+
+- It prevents only idle sleep, and does so while locked too. The screen dims, turns off and locks as usual: work that goes on through the night does not leave the screen lit or unlocked. An app that wants the screen on too uses Wayland's idle-inhibit or `idle` of the portal's Inhibit.
+- It does not prevent sleep from the power menu, the power key, the lid or logind, nor the sleep of an all but empty battery.
+- A `delay` inhibitor does not count. `block` and `block-weak` are treated alike.
+- Once it is let go, idle sleep is counted again from then.
+- It is read only when logind says the inhibitors changed. Without logind, or once the system bus is gone, nothing is prevented.
 
 ### When the lock is turned off
 
@@ -108,6 +118,7 @@ Both are settings keys (`lock.hold`, `power.keep_awake`). The tiles and actions 
 
 - While locked it still prevents idle sleep: a build goes on. The locked screen turns off as usual.
 - It does not prevent the lid, the power key or a sleep asked for by name.
+- A long press on the tile names what keeps the device awake now besides the switch, and why (the keep awake detail of the [control center](control-center.en.md)). The top bar shows the cup only while the switch is on.
 - Once it is turned off, idle is counted again from then, as with an app's inhibitor.
 
 ## Power saver

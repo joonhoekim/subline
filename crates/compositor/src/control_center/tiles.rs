@@ -328,12 +328,17 @@ pub(super) static TILES: [TileRow; COUNT] = [
         name: || tr!("control-keep-awake"),
         state: |s| {
             let on = s.settings.flag("power.keep_awake");
-            (Some(on), word(Some(on)))
+            let line = if !on && s.kept_awake() {
+                tr!("control-keep-awake-held")
+            } else {
+                word(Some(on))
+            };
+            (Some(on), line)
         },
         tap: Tap::Shell(|s| s.keep_awake_set(!s.settings.flag("power.keep_awake"))),
         closes: false,
         radio: None,
-        detail: None,
+        detail: Some(Detail::KeepAwake),
         there: |_| true,
     },
     TileRow {

@@ -3,6 +3,7 @@ mod access;
 mod action;
 mod arrange;
 mod attention;
+mod awake;
 mod backend;
 mod bake;
 mod brightness;

@@ -6,7 +6,11 @@ use std::{
     process::Child,
 };
 
-use common::{Bus, Compositor, client::TestWindow, wait_for};
+use common::{
+    Bus, Compositor,
+    client::{Ask, TestWindow},
+    wait_for,
+};
 use subline_ipc::{Action, Request};
 
 fn start(bus: &Bus) -> Compositor {
@@ -874,4 +878,255 @@ fn a_stack_tag_is_ordinary_and_progress_notes_are_kept_to_sixteen() {
             .iter()
             .any(|n| n.id == tagged)
     );
+}
+
+const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A click on a note as its app hears it: the token, then the action, both for `id`.
+fn clicked(bus: &zbus::blocking::Connection, id: u32) -> std::sync::mpsc::Receiver<String> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.Notifications")
+        .unwrap()
+        .build();
+    let signals = zbus::blocking::MessageIterator::for_match_rule(rule, bus, Some(64)).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut token = None;
+        for signal in signals.map_while(Result::ok) {
+            let member = signal.header().member().unwrap().to_string();
+            let Ok((of, what)) = signal.body().deserialize::<(u32, String)>() else {
+                continue;
+            };
+            match member.as_str() {
+                "ActivationToken" if of == id => token = Some(what),
+                "ActionInvoked" if of == id => {
+                    let _ = tx.send(token.take().expect("the token comes first"));
+                    return;
+                }
+                _ => {}
+            }
+        }
+    });
+    rx
+}
+
+/// A note of `app`'s with a default action, sent over `conn`.
+fn note_of(conn: &zbus::blocking::Connection, app: &str) -> u32 {
+    let hints =
+        std::collections::HashMap::from([("desktop-entry", zbus::zvariant::Value::from(app))]);
+    let actions: &[&str] = &["default", ""];
+    conn.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        &(app, 0u32, "", "Done", "", actions, hints, -1i32),
+    )
+    .unwrap()
+    .body()
+    .deserialize()
+    .unwrap()
+}
+
+fn connected(bus: &Bus) -> zbus::blocking::Connection {
+    zbus::blocking::connection::Builder::address(bus.address.as_str())
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn focused(compositor: &Compositor, app: &str) {
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+}
+
+/// Taps the newest card in the notification list.
+fn tap_first_card(compositor: &Compositor) {
+    compositor.wait_still();
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.4, 0.11), (30_000, 0.4, 0.11)]);
+}
+
+#[test]
+fn a_note_acted_on_brings_its_apps_window_forward_by_the_token() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let app = TestWindow::open(&compositor.wayland, "test.app", 0xff404040);
+    focused(&compositor, "test.app");
+    let _other = TestWindow::open(&compositor.wayland, "test.other", 0xff808080);
+    focused(&compositor, "test.other");
+    let conn = connected(&bus);
+
+    // On its banner.
+    let id = note_of(&conn, "test.app");
+    let told = clicked(&conn, id);
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.3, 0.05), (30_000, 0.3, 0.05)]);
+    app.ask_now(Ask::Activate(told.recv_timeout(WAIT).unwrap()));
+    focused(&compositor, "test.app");
+
+    // In the list, after the session was locked and unlocked.
+    let _third = TestWindow::open(&compositor.wayland, "test.third", 0xff202020);
+    focused(&compositor, "test.third");
+    let id = note_of(&conn, "test.app");
+    let told = clicked(&conn, id);
+    compositor.action(Action::Lock);
+    wait_for("locked", || {
+        (compositor.state().power.lock == "locked").then_some(())
+    });
+    compositor.send(Request::Power(subline_ipc::PowerHook::Unlock));
+    wait_for("unlocked", || (!compositor.state().locked).then_some(()));
+    tap_first_card(&compositor);
+    app.ask_now(Ask::Activate(told.recv_timeout(WAIT).unwrap()));
+    focused(&compositor, "test.app");
+}
+
+#[test]
+fn a_note_whose_sender_ended_brings_the_app_forward_or_opens_it() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let app = TestWindow::open(&compositor.wayland, "test.app", 0xff404040);
+    focused(&compositor, "test.app");
+    let _other = TestWindow::open(&compositor.wayland, "test.other", 0xff808080);
+    focused(&compositor, "test.other");
+    let conn = connected(&bus);
+    note_of(&conn, "test.app");
+    drop(conn);
+    tap_first_card(&compositor);
+    focused(&compositor, "test.app");
+
+    drop(app);
+    focused(&compositor, "test.other");
+    let apps = compositor.data_home().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let opened = compositor.dir().join("opened");
+    std::fs::write(
+        apps.join("test.app.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=App\nExec=touch {}\n",
+            opened.display()
+        ),
+    )
+    .unwrap();
+    let conn = connected(&bus);
+    note_of(&conn, "test.app");
+    drop(conn);
+    tap_first_card(&compositor);
+    wait_for("the app opened", || opened.exists().then_some(()));
+}
+
+/// An installed app that leaves a mark when it is opened; where the mark is.
+fn installed(compositor: &Compositor, id: &str) -> std::path::PathBuf {
+    let apps = compositor.data_home().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let opened = compositor.dir().join(format!("opened-{id}"));
+    std::fs::write(
+        apps.join(format!("{id}.desktop")),
+        format!(
+            "[Desktop Entry]\nType=Application\nName={id}\nExec=touch {}\n",
+            opened.display()
+        ),
+    )
+    .unwrap();
+    opened
+}
+
+#[test]
+fn a_sender_that_leaves_once_it_heard_the_click_was_there_to_hear_it() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let opened = installed(&compositor, "test.app");
+    let after = installed(&compositor, "test.after");
+    for _ in 0..8 {
+        // As `notify-send --action` does: it says what was clicked and ends.
+        let conn = connected(&bus);
+        let id = note_of(&conn, "test.app");
+        let told = clicked(&conn, id);
+        let left = std::thread::spawn(move || {
+            told.recv_timeout(WAIT).unwrap();
+            conn.close().unwrap();
+        });
+        tap_first_card(&compositor);
+        left.join().unwrap();
+        wait_for("the list closes", || {
+            (compositor.state().panel_rect.is_none()).then_some(())
+        });
+    }
+    let conn = connected(&bus);
+    note_of(&conn, "test.after");
+    drop(conn);
+    tap_first_card(&compositor);
+    wait_for("one whose sender had ended", || {
+        after.exists().then_some(())
+    });
+    assert!(!opened.exists(), "opened beside what heard the click");
+}
+
+#[test]
+fn a_note_opens_only_the_app_its_desktop_entry_names() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let named = installed(&compositor, "test.app");
+    // The last parts of these are what the entries sent end in.
+    let desktop = installed(&compositor, "org.other.desktop");
+    let same_end = installed(&compositor, "org.other.thing");
+    for entry in ["test.thing", "/tmp/test.thing", "test.app.desktop"] {
+        let conn = connected(&bus);
+        note_of(&conn, entry);
+        drop(conn);
+        tap_first_card(&compositor);
+        compositor.wait_still();
+    }
+    wait_for("the app named", || named.exists().then_some(()));
+    assert!(!desktop.exists() && !same_end.exists());
+}
+
+#[test]
+fn a_note_whose_sender_ended_goes_to_the_window_used_last_also_in_a_drawer() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let opened = installed(&compositor, "test.app");
+    let ended = || {
+        let conn = connected(&bus);
+        note_of(&conn, "test.app");
+    };
+    let titled = |title: &str| {
+        wait_for(title, || {
+            let state = compositor.state();
+            let mut windows = state.cells.iter().flat_map(|c| &c.tiles).map(|t| &t.window);
+            windows
+                .any(|w| Some(w.id) == state.focused_window && w.title.as_deref() == Some(title))
+                .then_some(())
+        });
+    };
+    let first = compositor.open("test.app", 0xff404040);
+    first.ask_now(Ask::Title("first".into()));
+    titled("first");
+    let second = TestWindow::open(&compositor.wayland, "test.app", 0xff606060);
+    second.ask_now(Ask::Title("second".into()));
+    titled("second");
+    let _other = compositor.open("test.other", 0xff808080);
+    ended();
+    tap_first_card(&compositor);
+    titled("second");
+
+    drop(first);
+    compositor.wait_still();
+    compositor.action(Action::SendToDrawer);
+    let away = |open: bool| {
+        wait_for("the drawer", || {
+            let drawers = compositor.state().drawers;
+            (drawers.iter().any(|d| d.window.is_some() && d.open == open)).then_some(())
+        });
+    };
+    away(false);
+    focused(&compositor, "test.other");
+    ended();
+    tap_first_card(&compositor);
+    away(true);
+    assert!(!opened.exists(), "a second one is not opened");
 }

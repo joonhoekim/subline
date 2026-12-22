@@ -1,11 +1,14 @@
 //! The power policy driven from outside, without waiting or sleeping: the hooks move its clock
-//! on and stand in for logind; nothing here asks logind anything.
+//! on and stand in for logind; what is asked of logind is asked of the test's own.
 
 mod common;
+#[path = "common/services.rs"]
+mod services;
 
-use std::fs;
+use std::{fs, path::Path};
 
 use common::{Compositor, wait_for};
+use services::{Inhibitor, System};
 use subline_ipc::{PowerHook, Request, ShellState, SwitchKind};
 
 fn power(c: &Compositor) -> subline_ipc::PowerState {
@@ -658,4 +661,118 @@ fn kept_awake_the_screen_stays_on_and_nothing_sleeps() {
     c.advance(400.0);
     let s = c.state();
     assert!(s.screen_off, "off again by idle once it is turned off");
+}
+
+/// A compositor beside a logind of the test's own, asleep after 20 minutes on the charger.
+fn with_logind(name: &str) -> (Compositor, System) {
+    let dir = std::env::temp_dir().join(format!("subline-power-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let system = System::start(&dir);
+    let tools = system.tools();
+    let envs: Vec<(&str, &Path)> = tools.iter().map(|(k, v)| (*k, v.as_path())).collect();
+    let c = Compositor::new("1520x952")
+        .config("version = 1\n[power]\nsuspend_idle_min_ac = 20\n")
+        .args(&["--system-services"])
+        .envs(&envs)
+        .start();
+    c.send(Request::Power(PowerHook::Ac(true)));
+    (c, system)
+}
+
+fn idle_lock(who: &str, why: &str, mode: &'static str) -> Inhibitor {
+    Inhibitor {
+        what: "idle",
+        who: who.into(),
+        why: why.into(),
+        mode,
+    }
+}
+
+fn locks_until(c: &Compositor, want: &[&str]) {
+    wait_for("logind's idle locks", || {
+        (power(c).idle_locks == want).then_some(())
+    });
+}
+
+#[test]
+fn an_idle_lock_in_logind_holds_only_the_sleep_off_until_it_is_let_go() {
+    for mode in ["block", "block-weak"] {
+        let (c, system) = with_logind(mode);
+        system.inhibit(vec![idle_lock("agent", "At work", mode)]);
+        locks_until(&c, &["agent: At work"]);
+        c.advance(3600.0);
+        c.advance(5.0);
+        let s = c.state();
+        assert!(s.screen_off && s.locked, "as without it: {:?}", s.power);
+        assert_eq!(s.power.suspends, 0, "{mode}: behind the lock too");
+        c.advance(3600.0);
+        assert_eq!(power(&c).suspends, 0);
+
+        system.inhibit(Vec::new());
+        locks_until(&c, &[]);
+        assert_eq!(power(&c).suspends, 0, "counted from when it was let go");
+        c.advance(1100.0);
+        assert_eq!(power(&c).suspends, 0);
+        c.advance(110.0);
+        assert_eq!(power(&c).suspends, 1);
+    }
+}
+
+#[test]
+fn a_lock_held_before_the_desktop_came_counts_and_other_locks_do_not() {
+    let (c, system) = with_logind("others");
+    let mut lid = idle_lock("someone", "The lid", "block");
+    lid.what = "sleep:handle-lid-switch";
+    system.inhibit(vec![lid, idle_lock("waits", "Before idling", "delay")]);
+    system.inhibit(vec![idle_lock("seen", "Told after the others", "block")]);
+    locks_until(&c, &["seen: Told after the others"]);
+    let mut backup = idle_lock("backup", "Copying", "block");
+    backup.what = "sleep:idle";
+    system.inhibit(vec![backup]);
+    locks_until(&c, &["backup: Copying"]);
+
+    let again = Compositor::new("1520x952")
+        .args(&["--system-services"])
+        .envs(
+            &system
+                .tools()
+                .iter()
+                .map(|(k, v)| (*k, v.as_path()))
+                .collect::<Vec<_>>(),
+        )
+        .start();
+    locks_until(&again, &["backup: Copying"]);
+}
+
+#[test]
+fn sleep_asked_for_and_the_lid_pass_over_an_idle_lock() {
+    let (c, system) = with_logind("asked");
+    system.inhibit(vec![idle_lock("agent", "At work", "block")]);
+    locks_until(&c, &["agent: At work"]);
+    c.action(subline_ipc::Action::Suspend);
+    assert_eq!(power(&c).suspends, 1);
+}
+
+#[test]
+fn a_lock_does_not_outlive_the_bus_it_was_read_from() {
+    let (c, system) = with_logind("bus");
+    system.inhibit(vec![idle_lock("agent", "At work", "block")]);
+    locks_until(&c, &["agent: At work"]);
+    drop(system);
+    locks_until(&c, &[]);
+    c.advance(1300.0);
+    assert_eq!(power(&c).suspends, 1);
+}
+
+#[test]
+fn an_idle_lock_is_read_again_when_logind_comes_back() {
+    let (c, system) = with_logind("restart");
+    system.inhibit(vec![idle_lock("agent", "At work", "block")]);
+    locks_until(&c, &["agent: At work"]);
+    system.logind_there(false);
+    locks_until(&c, &[]);
+    system.logind_there(true);
+    locks_until(&c, &["agent: At work"]);
+    c.advance(3600.0);
+    assert_eq!(power(&c).suspends, 0);
 }

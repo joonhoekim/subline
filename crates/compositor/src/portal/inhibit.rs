@@ -24,6 +24,15 @@ pub struct Inhibit {
     pub caller: String,
     pub app_id: String,
     pub flags: u32,
+    /// Why, as the app says it; empty where it does not.
+    pub reason: String,
+}
+
+impl Inhibit {
+    /// The screen is kept from idling, and the machine from sleeping with it.
+    pub fn idle(&self) -> bool {
+        self.flags & IDLE != 0
+    }
 }
 
 #[derive(Debug, Default)]
@@ -32,12 +41,21 @@ pub struct Inhibits(Vec<Inhibit>);
 impl Inhibits {
     /// An app keeps the screen from idling.
     pub fn idle(&self) -> bool {
-        self.0.iter().any(|i| i.flags & IDLE != 0)
+        self.0.iter().any(Inhibit::idle)
     }
 
     /// An app keeps the machine from sleeping by itself.
     pub fn suspend(&self) -> bool {
         self.0.iter().any(|i| i.flags & SUSPEND != 0)
+    }
+
+    /// Those that keep the screen on or the machine awake.
+    pub fn awake(&self) -> Vec<Inhibit> {
+        self.0
+            .iter()
+            .filter(|i| i.flags & (IDLE | SUSPEND) != 0)
+            .cloned()
+            .collect()
     }
 
     pub(super) fn of_caller(&self, caller: &str) -> Vec<OwnedObjectPath> {
@@ -88,7 +106,7 @@ impl Backend {
         app_id: String,
         _window: String,
         flags: u32,
-        _options: HashMap<String, OwnedValue>,
+        options: HashMap<String, OwnedValue>,
         #[zbus(header)] header: Header<'_>,
         #[zbus(object_server)] server: &ObjectServer,
     ) {
@@ -98,6 +116,7 @@ impl Backend {
                 caller: sender(&header),
                 app_id,
                 flags,
+                reason: super::shortcuts::text(&options, "reason").unwrap_or_default(),
             }));
         }
     }

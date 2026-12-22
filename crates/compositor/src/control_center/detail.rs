@@ -18,6 +18,7 @@ use super::view::{
 use crate::look::{Role, role};
 use crate::theme::{ROW_TALL, SPACE_L, SPACE_S, SPACE_XS};
 use crate::{
+    awake::Keeper,
     look::pal,
     providers::{BluetoothOp, Providers, SystemCommand},
     status::Glyph,
@@ -39,6 +40,7 @@ pub enum Detail {
     Vpn,
     Motion,
     Hotspot,
+    KeepAwake,
 }
 
 pub(super) struct DetailRow {
@@ -53,7 +55,7 @@ pub(super) struct DetailRow {
 }
 
 #[rustfmt::skip]
-pub(super) static DETAILS: [DetailRow; 12] = [
+pub(super) static DETAILS: [DetailRow; 13] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), sliders: &[], rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), sliders: &[], rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, sliders: &[Slider::Volume], rows: sound_rows },
@@ -66,6 +68,7 @@ pub(super) static DETAILS: [DetailRow; 12] = [
     DetailRow { detail: Detail::Vpn, id: "vpn", title: || tr!("control-vpn"), switch: Some(Tile::Vpn), sliders: &[], rows: vpn_rows },
     DetailRow { detail: Detail::Motion, id: "motion", title: || tr!("control-motion"), switch: None, sliders: &[], rows: motion_rows },
     DetailRow { detail: Detail::Hotspot, id: "hotspot", title: || tr!("control-hotspot"), switch: Some(Tile::Hotspot), sliders: &[], rows: hotspot_rows },
+    DetailRow { detail: Detail::KeepAwake, id: "keep_awake", title: || tr!("control-keep-awake"), switch: Some(Tile::KeepAwake), sliders: &[], rows: |_, _| vec![Row::more("power")] },
 ];
 
 impl Detail {
@@ -939,6 +942,44 @@ fn display_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
     ]
 }
 
+/// Who keeps the machine awake besides the switch, under what each holds.
+fn keeper_rows(keepers: &[Keeper]) -> Vec<Row> {
+    if keepers.is_empty() {
+        return vec![Row::line(Kind::Note, tr!("control-keep-awake-none"))];
+    }
+    let mut rows = Vec::new();
+    for (screen, title) in [
+        (true, tr!("control-keep-awake-screen")),
+        (false, tr!("control-keep-awake-sleep")),
+    ] {
+        let held: Vec<&Keeper> = keepers.iter().filter(|k| k.screen == screen).collect();
+        if held.is_empty() {
+            continue;
+        }
+        rows.push(Row::line(Kind::Section, title));
+        rows.extend(held.iter().take(KEEPERS).map(|k| {
+            Row::item(
+                format!("keeper:{}:{}", k.name, k.why),
+                k.name.clone(),
+                k.why.clone(),
+                Mark::None,
+                None,
+                false,
+            )
+        }));
+        if held.len() > KEEPERS {
+            rows.push(Row::line(
+                Kind::Section,
+                tr!("control-keep-awake-more", n = held.len() - KEEPERS),
+            ));
+        }
+    }
+    rows
+}
+
+/// How many of each kind are named.
+const KEEPERS: usize = 8;
+
 /// A step row's − or + at its right end, a finger wide, with the value between the two.
 fn step_button(row: Rectangle<i32, Logical>, up: bool) -> Rectangle<i32, Logical> {
     let right = row.loc.x + row.size.w;
@@ -993,8 +1034,13 @@ impl crate::panel::Panel {
         let item_h = two_lines_h(ts, ROW_TALL);
         let has = self.cc.has;
         let scale = self.cc.scale_wanted.map_or(has.scale, |(scale, _)| scale);
-        let rows = (row.rows)(providers, cx.settings)
+        let keepers = match detail {
+            Detail::KeepAwake => keeper_rows(&self.cc.keepers),
+            _ => Vec::new(),
+        };
+        let rows = keepers
             .into_iter()
+            .chain((row.rows)(providers, cx.settings))
             .filter(|r| has.motors || r.key != "haptics.keys")
             .map(|r| {
                 if r.key == SCALE_ROW {
@@ -1240,7 +1286,7 @@ impl crate::panel::Panel {
                         let (a, b) = two_lines_at(rect.loc.y, rect.size.h, ts);
                         canvas.text(name, FONT, Point::from((x, a)), pal().white);
                         canvas.text(
-                            r.sub.clone(),
+                            paint.fit(&r.sub, FONT_SMALL, right - x),
                             FONT_SMALL,
                             Point::from((x, b)),
                             if r.on {

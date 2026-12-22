@@ -128,6 +128,14 @@ impl Home {
         found
     }
 
+    /// The app whose desktop file is `entry`, with or without its ending; none that is only like it.
+    pub fn of_entry(&mut self, entry: &str) -> Option<usize> {
+        let lower = entry.to_lowercase();
+        let apps = self.apps();
+        let by = |id: &str| apps.iter().position(|a| a.id_lower == id);
+        by(&lower).or_else(|| by(lower.strip_suffix(".desktop")?))
+    }
+
     fn launches(&mut self) -> &mut crate::launches::Launches {
         self.launches
             .get_or_insert_with(crate::launches::Launches::load)

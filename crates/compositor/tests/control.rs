@@ -9,7 +9,7 @@ mod services;
 use std::{fs, path::Path};
 
 use common::{Compositor, wait_for};
-use services::{BtDevice, System};
+use services::{BtDevice, Inhibitor, System};
 use subline_ipc::{Action, ControlState, Request};
 
 fn open(c: &Compositor) -> ControlState {
@@ -1724,6 +1724,65 @@ fn the_vpn_tile_brings_up_the_last_used_and_its_detail_each() {
     });
     wait_for("held at its limit", || {
         (tile(&c, "charge_limit")? == (Some(true), "80%".into())).then_some(())
+    });
+}
+
+#[test]
+fn the_keep_awake_detail_names_who_keeps_the_machine_awake() {
+    let (c, system) = with_system("awake", "952x1520", &[]);
+    assert_eq!(
+        open(&c)
+            .tiles
+            .iter()
+            .find(|t| t.name == "keep_awake")
+            .map(|t| (t.on, t.text.clone())),
+        Some((Some(false), "꺼짐".into()))
+    );
+    c.cc_hold("tile:keep_awake");
+    wait_for("the detail", || {
+        (detail(&c).as_deref() == Some("keep_awake")).then_some(())
+    });
+    wait_for("nobody", || row(&c, "지금 잠들지 않게 막는 앱이 없어요"));
+
+    let lock = |who: &str, why: &str| Inhibitor {
+        what: "idle",
+        who: who.into(),
+        why: why.into(),
+        mode: "block",
+    };
+    system.inhibit(vec![
+        lock("agent", "Working\n\u{202e}in a\u{7} session"),
+        lock("", &"long ".repeat(4000)),
+    ]);
+    let agent = wait_for("the one at work", || row(&c, "agent"));
+    assert_eq!(agent.text, "Working in a session");
+    let unnamed = row(&c, "이름 없는 프로그램").expect("one without a name");
+    assert!(unnamed.text.len() < 200, "{}", unnamed.text.len());
+    assert!(row(&c, "잠만 막는 앱").is_some());
+    assert_eq!(
+        tile(&c, "keep_awake"),
+        Some((Some(false), "앱이 막는 중".into()))
+    );
+    c.wait_still();
+    c.keep("keep-awake-detail");
+
+    system.inhibit((0..11).map(|i| lock(&format!("app {i}"), "")).collect());
+    wait_for("the rest are counted", || row(&c, "외 3개"));
+    assert!(row(&c, "app 7").is_some() && row(&c, "app 8").is_none());
+
+    // More than can be of use, each with more to say than fits: the screen goes on moving.
+    let much = "a ".repeat(2000);
+    system.inhibit(
+        (0..8000)
+            .map(|i| lock(&format!("{i} {much}"), &much))
+            .collect(),
+    );
+    wait_for("the flood", || row(&c, "외 248개"));
+    c.wait_still();
+
+    system.inhibit(Vec::new());
+    wait_for("nobody again", || {
+        row(&c, "지금 잠들지 않게 막는 앱이 없어요")
     });
 }
 

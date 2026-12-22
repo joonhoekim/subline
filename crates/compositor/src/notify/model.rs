@@ -7,6 +7,7 @@ use std::{
 
 use smithay::{
     desktop::Window,
+    reexports::calloop::channel,
     utils::{Logical, Point},
 };
 
@@ -31,8 +32,9 @@ pub struct Note {
     pub(super) image: Option<NoteImage>,
     pub(super) icon: Option<String>,
     pub(super) desktop: Option<String>,
-    /// The process that sent it, as the bus tells.
+    /// The process that sent it and its connection's name, as the bus tells.
     pub(super) pid: Option<u32>,
+    pub(super) sender: Option<String>,
     pub(super) summary: String,
     pub(super) body: String,
     /// (key, label); "default" is what a tap on the card does.
@@ -53,6 +55,23 @@ pub struct Note {
     pub(super) x: Slide,
     /// Down from its place in the panel, after a card above it went (logical px).
     pub(super) y: Slide,
+}
+
+/// What a note's app is found by once the note is gone.
+pub struct Sent {
+    app: String,
+    desktop: Option<String>,
+    pid: Option<u32>,
+}
+
+impl Sent {
+    fn of(note: &Note) -> Self {
+        Self {
+            app: note.app.clone(),
+            desktop: note.desktop.clone(),
+            pid: note.pid,
+        }
+    }
 }
 
 impl Note {
@@ -476,6 +495,8 @@ pub struct Bus {
     pub(super) conn: Option<zbus::blocking::Connection>,
     /// The name is being asked for.
     pub(super) starting: bool,
+    /// Into the loop, from the bus and what asks it.
+    pub(super) tx: Option<channel::Sender<Message>>,
     /// This session serves notifications (the device, or --notifications), as far as
     /// `notifications.server` lets it.
     pub serve: bool,
@@ -659,6 +680,7 @@ impl Subline {
             icon,
             desktop: None,
             pid: None,
+            sender: None,
             summary: summary.to_owned(),
             body: body.to_owned(),
             actions,
@@ -698,6 +720,7 @@ impl Subline {
             (Some(key), Some(answer)) => answer(self, &key),
             (None, Some(_)) => {}
             (Some(key), None) => {
+                self.notes_look_for_sender(id);
                 // Sent first so the app can bring its window forward when it acts.
                 let token = self
                     .protocols
@@ -729,31 +752,8 @@ impl Subline {
                 }
             }
             (None, None) => {
-                let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())]
-                    .into_iter()
-                    .flatten()
-                    .map(str::to_lowercase)
-                    .collect();
-                let named = |w: &&Window| {
-                    crate::state::window_app_id(w)
-                        .map(|a| a.to_lowercase())
-                        .is_some_and(|a| {
-                            names
-                                .iter()
-                                .any(|n| *n == a || a.rsplit('.').next() == Some(n))
-                        })
-                };
-                let pid = note
-                    .pid
-                    .filter(|_| self.settings.flag("notifications.find_by_pid"));
-                let sent = |w: &&Window| pid.is_some() && self.window_pid(w) == pid;
-                let window = self
-                    .all_windows()
-                    .find(sent)
-                    .or_else(|| self.all_windows().find(named));
-                if let Some(window) = window.cloned() {
-                    self.go_to_window(&window);
-                }
+                let sent = Sent::of(note);
+                self.notes_go_to_sender(&sent);
             }
         }
         if !resident {
@@ -766,6 +766,98 @@ impl Subline {
                 Instant::now(),
                 self.recognizer.config.spring_omega,
             );
+        }
+    }
+
+    /// The window of what sent a note comes forward; whether there is one.
+    fn notes_go_to_sender(&mut self, sent: &Sent) -> bool {
+        let desktop = sent.desktop.as_deref();
+        let names: Vec<String> = [
+            desktop,
+            desktop.and_then(|d| d.strip_suffix(".desktop")),
+            Some(sent.app.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::to_lowercase)
+        .collect();
+        let named = |w: &&Window| {
+            crate::state::window_app_id(w)
+                .map(|a| a.to_lowercase())
+                .is_some_and(|a| {
+                    names
+                        .iter()
+                        .any(|n| *n == a || a.rsplit('.').next() == Some(n))
+                })
+        };
+        let pid = sent
+            .pid
+            .filter(|_| self.settings.flag("notifications.find_by_pid"));
+        let by_pid = |w: &&Window| pid.is_some() && self.window_pid(w) == pid;
+        let all: Vec<Window> = self
+            .all_windows()
+            .chain(self.drawers.windows())
+            .cloned()
+            .collect();
+        let all = crate::switcher::by_recent(self.switcher.recent(), &all);
+        let window = all.iter().find(by_pid).or_else(|| all.iter().find(named));
+        if let Some(window) = window {
+            self.go_to_window(window);
+        }
+        window.is_some()
+    }
+
+    /// Asks the bus whether what sent note `id` is there to hear that it was acted on, before it
+    /// is told: it may end as soon as it hears. The answer is waited for on a thread of its own,
+    /// and `Message::SenderGone` says when it is not there.
+    fn notes_look_for_sender(&self, id: u32) {
+        let (Some(note), Some(conn), Some(tx)) = (
+            self.notes.find(id),
+            &self.notes.bus.conn,
+            self.notes.bus.tx.clone(),
+        ) else {
+            return;
+        };
+        let Some(sender) = &note.sender else {
+            return;
+        };
+        let ask = zbus::Message::method_call("/org/freedesktop/DBus", "NameHasOwner")
+            .and_then(|m| m.destination("org.freedesktop.DBus"))
+            .and_then(|m| m.interface("org.freedesktop.DBus"))
+            .and_then(|m| m.build(&(sender,)));
+        let answers = zbus::blocking::MessageIterator::from(conn);
+        let ask = match ask.and_then(|ask| conn.send(&ask).map(|()| ask)) {
+            Ok(ask) => ask.primary_header().serial_num(),
+            Err(err) => {
+                tracing::warn!(%err, "NameHasOwner");
+                return;
+            }
+        };
+        let sent = Sent::of(note);
+        let spawned = std::thread::Builder::new()
+            .name("note-sender".into())
+            .spawn(move || {
+                let answer = answers
+                    .map_while(Result::ok)
+                    .find(|m| m.header().reply_serial() == Some(ask));
+                let there = answer.map(|m| m.body().deserialize::<bool>());
+                if matches!(there, Some(Ok(false))) {
+                    let _ = tx.send(Message::SenderGone(sent));
+                }
+            });
+        if spawned.is_err() {
+            tracing::warn!("notifications: no thread");
+        }
+    }
+
+    /// A note was acted on and nobody heard: its app comes forward all the same, opened anew
+    /// where it has no window.
+    pub(super) fn notes_sender_gone(&mut self, sent: &Sent) {
+        if self.lock.locked() || self.notes_go_to_sender(sent) {
+            return;
+        }
+        if let Some(app) = sent.desktop.as_deref().and_then(|d| self.home.of_entry(d)) {
+            self.app_launch(app, None);
         }
     }
 
@@ -881,6 +973,7 @@ mod tests {
             icon: None,
             desktop: None,
             pid: None,
+            sender: None,
             summary: String::new(),
             body: String::new(),
             actions: Vec::new(),
