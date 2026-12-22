@@ -1,18 +1,24 @@
 //! logind's locks on idling (`systemd-inhibit --what=idle`): whether any program holds one, and
 //! which. logind tells when one is taken or let go.
 
+use std::collections::HashSet;
+
 use smithay::reexports::calloop::channel;
 use zbus::{MatchRule, blocking::Connection, message::Type, zvariant::OwnedValue};
 
 use super::{Update, follow::Followed};
+use crate::awake::clean;
 
 const LOGIN: &str = "org.freedesktop.login1";
 const MANAGER_PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
-/// A lock as its program describes it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// How many are kept: any program may take thousands, and each frame of the detail goes over them.
+const MOST: usize = 256;
+
+/// A lock as its program describes it, each as a line of text may show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct IdleLock {
     pub who: String,
     pub why: String,
@@ -22,19 +28,16 @@ pub struct IdleLock {
 pub struct IdleLocks {
     /// Whoever holds it, also where logind does not say who.
     pub held: bool,
-    /// The oldest first, one that is there twice only once.
+    /// As logind lists them, one that is there twice only once.
     pub by: Vec<IdleLock>,
 }
 
 impl IdleLocks {
-    /// "who: why" of each, as a line of text may show it.
+    /// "who: why" of each.
     pub fn names(&self) -> Vec<String> {
         self.by
             .iter()
-            .map(|l| {
-                let who = crate::awake::clean(&l.who);
-                format!("{who}: {}", crate::awake::clean(&l.why))
-            })
+            .map(|l| format!("{}: {}", l.who, l.why))
             .collect()
     }
 }
@@ -107,14 +110,16 @@ fn on_idling(what: &str) -> bool {
 }
 
 fn holding(list: Vec<Inhibitor>) -> Vec<IdleLock> {
-    let mut by: Vec<IdleLock> = Vec::new();
-    for (what, who, why, mode, _, _) in list {
-        let lock = IdleLock { who, why };
-        if on_idling(&what) && mode != "delay" && !by.contains(&lock) {
-            by.push(lock);
-        }
-    }
-    by
+    let mut seen = HashSet::new();
+    list.into_iter()
+        .filter(|(what, _, _, mode, _, _)| on_idling(what) && mode != "delay")
+        .map(|(_, who, why, _, _, _)| IdleLock {
+            who: clean(&who),
+            why: clean(&why),
+        })
+        .filter(|lock| seen.insert(lock.clone()))
+        .take(MOST)
+        .collect()
 }
 
 #[cfg(test)]

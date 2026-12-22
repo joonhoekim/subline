@@ -1770,6 +1770,16 @@ fn the_keep_awake_detail_names_who_keeps_the_machine_awake() {
     wait_for("the rest are counted", || row(&c, "외 3개"));
     assert!(row(&c, "app 7").is_some() && row(&c, "app 8").is_none());
 
+    // More than can be of use, each with more to say than fits: the screen goes on moving.
+    let much = "a ".repeat(2000);
+    system.inhibit(
+        (0..8000)
+            .map(|i| lock(&format!("{i} {much}"), &much))
+            .collect(),
+    );
+    wait_for("the flood", || row(&c, "외 248개"));
+    c.wait_still();
+
     system.inhibit(Vec::new());
     wait_for("nobody again", || {
         row(&c, "지금 잠들지 않게 막는 앱이 없어요")

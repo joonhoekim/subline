@@ -53,7 +53,7 @@ When `control_center.layout` is `icons` (the default), they are round icons, fou
 | `lock` | Lock | Locks now | — |
 | `input_pad` | [Input pad](input-pad.en.md) | Turns on and off | — |
 | `lock_hold` | Hold off lock ([Power](power.en.md)) | Turns on and off | — |
-| `keep_awake` | Keep awake ([Power](power.en.md)). Off while an app holds it, "Held by an app" | Turns on and off | Keep awake detail |
+| `keep_awake` | Keep awake ([Power](power.en.md)). Off while an app holds it, "Held by an app" in the `tiles` layout | Turns on and off | Keep awake detail |
 | `color_picker` | Color picker ([Color picker](capture.en.md)) | Puts the panel away and opens the picker | — |
 | `torch` | Torch | Turns on and off. Turned off on lock or sleep | — |
 | `hotspot` | Wi-Fi hotspot (its name when on) | Off at once; on as in "Hotspot" below | Hotspot detail |

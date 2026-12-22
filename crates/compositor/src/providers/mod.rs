@@ -988,7 +988,13 @@ impl Subline {
             }
             Some(Domain::IdleLocks) if changed => {
                 let locks = &self.providers.idle_locks;
-                tracing::info!(held = locks.held, by = ?locks.names(), "logind's idle lock");
+                let by = &locks.by[..locks.by.len().min(8)];
+                tracing::info!(
+                    held = locks.held,
+                    count = locks.by.len(),
+                    ?by,
+                    "logind's idle lock"
+                );
                 self.power_event(subline_power::Event::Tick);
             }
             Some(Domain::Logins) if changed => {
