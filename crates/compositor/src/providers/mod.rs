@@ -12,6 +12,7 @@ pub mod accel;
 mod bluez;
 pub mod calendar;
 pub mod control;
+mod follow;
 pub mod keysound;
 pub mod light;
 pub mod logind;

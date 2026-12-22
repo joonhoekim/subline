@@ -2,18 +2,18 @@
 //! that are not closing, read again whenever logind says a session came, went or changed state.
 //! Nothing polls. The logins that were are read from the machine's record when asked for.
 
-use std::{collections::HashMap, time::Duration};
+use std::collections::HashMap;
 
 use smithay::reexports::calloop::channel;
 use subline_sysinfo::logins as past;
 use zbus::{
     MatchRule,
-    blocking::{Connection, MessageIterator, fdo::DBusProxy},
+    blocking::Connection,
     message::Type,
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-use super::Update;
+use super::{Update, follow::Followed};
 
 const LOGIN: &str = "org.freedesktop.login1";
 const MANAGER_PATH: &str = "/org/freedesktop/login1";
@@ -67,16 +67,38 @@ pub fn read_past(root: subline_sysinfo::Root, asked: u64, out: channel::Sender<U
 }
 
 pub fn start(out: channel::Sender<Update>) {
-    let spawned = std::thread::Builder::new()
-        .name("logins".into())
-        .spawn(move || {
-            if let Err(err) = run(&out) {
-                tracing::warn!(%err, "logins");
-            }
-        });
-    if spawned.is_err() {
-        tracing::warn!("logins: no thread");
+    Followed {
+        name: "logins",
+        service: LOGIN,
+        rules,
+        read,
     }
+    .start(move |logins| out.send(Update::Logins(logins)).is_ok());
+}
+
+/// A login comes with a burst: the session, its user, their properties.
+fn rules() -> zbus::Result<Vec<MatchRule<'static>>> {
+    Ok(vec![
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(LOGIN)?
+            .interface(MANAGER)?
+            .member("SessionNew")?
+            .build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(LOGIN)?
+            .interface(MANAGER)?
+            .member("SessionRemoved")?
+            .build(),
+        MatchRule::builder()
+            .msg_type(Type::Signal)
+            .sender(LOGIN)?
+            .interface("org.freedesktop.DBus.Properties")?
+            .member("PropertiesChanged")?
+            .arg(0, SESSION)?
+            .build(),
+    ])
 }
 
 type Props = HashMap<String, OwnedValue>;
@@ -132,67 +154,4 @@ fn read(conn: &Connection) -> Vec<Login> {
         .collect();
     logins.sort_by(|a, b| a.since.cmp(&b.since).then_with(|| a.id.cmp(&b.id)));
     logins
-}
-
-fn run(out: &channel::Sender<Update>) -> zbus::Result<()> {
-    // As bluez: signals and calls on connections of their own.
-    let conn = Connection::system()?;
-    let calls = Connection::system()?;
-    let rules = [
-        MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(LOGIN)?
-            .interface(MANAGER)?
-            .member("SessionNew")?
-            .build(),
-        MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(LOGIN)?
-            .interface(MANAGER)?
-            .member("SessionRemoved")?
-            .build(),
-        MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(LOGIN)?
-            .interface("org.freedesktop.DBus.Properties")?
-            .member("PropertiesChanged")?
-            .arg(0, SESSION)?
-            .build(),
-        MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .arg(0, LOGIN)?
-            .build(),
-    ];
-    let messages = MessageIterator::from(&conn);
-    let matches = DBusProxy::new(&conn)?;
-    for rule in rules {
-        matches.add_match_rule(rule)?;
-    }
-    let mut sent = read(&calls);
-    out.send(Update::Logins(sent.clone()))
-        .map_err(|_| zbus::Error::InvalidReply)?;
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
-    std::thread::Builder::new()
-        .name("logins-signals".into())
-        .spawn(move || {
-            for message in messages {
-                if message.is_ok_and(|m| m.message_type() == Type::Signal) && tx.send(()).is_err() {
-                    return;
-                }
-            }
-        })?;
-    // A login comes with a burst (the session, its user, their properties): one read after each lull.
-    while rx.recv().is_ok() {
-        while rx.recv_timeout(Duration::from_millis(50)).is_ok() {}
-        let now = read(&calls);
-        if now != sent {
-            sent = now;
-            if out.send(Update::Logins(sent.clone())).is_err() {
-                break;
-            }
-        }
-    }
-    Ok(())
 }

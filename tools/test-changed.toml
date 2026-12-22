@@ -263,6 +263,10 @@ paths = [
 tests = ["power", "lock", "hooks", "switches", "protocols"]
 
 [[compositor]]
+paths = ["crates/compositor/src/providers/follow.rs"]
+tests = ["control", "power", "ssh", "status"]
+
+[[compositor]]
 paths = ["crates/compositor/src/providers/calendar.rs", "crates/calendar/"]
 tests = ["calendar"]
 
