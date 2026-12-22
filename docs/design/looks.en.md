@@ -25,17 +25,21 @@ App icons stay the same in every look. Symbolic icons (the white icons of the co
 
 ## Built-in looks
 
-| Name | Colors | Parts |
-| --- | --- | --- |
-| `default` | The shell's default colors | Shell font, bar, fill, fill |
-| `dots` | Black plates, white dots, red warning (the same colors as the dots of lock screen E and the system tab) | Dot font, dot row, one dot, border |
-| `segment` | Black plates, amber lit, very dark amber unlit, amber-tinted white text | 7-segment, dot row, one dot, border |
-| `contrast` (high contrast) | Black plates and ground, white text, lit dots and borders, one blue as the accent | Shell font, dot row, one dot, border 2 px |
-| `terminal` | Black ground, green text, lit dots and icons | Monospace, dot row, one dot, border, square corners |
-| `braun` | Dark warm gray plates, off-white text, one orange for lit | Shell font, bar, fill, fill |
-| `paper` | Off-white ground and plates, ink text, borders and icons, highlighter yellow for what is selected. It is a light look, so it tells apps light as well | Shell font, dot row, one dot, border, square corners |
-| `veil` (translucent) | Plates, OSD and cards are slightly see-through, so what is behind shows faintly (there is no blur) | Shell font, bar, fill, border (ring) |
-| `glass` | Colors close to veil, and the plates are glass ([Glass](#glass)) | Shell font, bar, fill, fill. Without a GPU it is drawn as `veil` |
+Settings groups built-in looks by their numerals, card style and panel transparency. A short description beside each color swatch helps distinguish looks with similar palettes. Dots (`dots`) comes first and is the default. The configuration key `appearance.look` takes the value `default` for Classic.
+
+User looks follow in a separate “My looks” group. Each shows its file name so looks with the same title are easy to tell apart.
+
+| Group | Name | Colors | Parts |
+| --- | --- | --- | --- |
+| Digital | `dots` | Black plates, white dots, red warning (the same colors as the dots of lock screen E and the system tab) | Dot font, dot row, one dot, border |
+| Digital | `segment` | Black plates, amber lit, very dark amber unlit, amber-tinted white text | 7-segment, dot row, one dot, border |
+| Digital | `terminal` | Black ground, green text, lit dots and icons | Monospace, dot row, one dot, border, square corners |
+| Filled cards | `default` | Dark gray with blue accents | Shell font, bar, fill, fill |
+| Filled cards | `braun` | Dark warm gray plates, off-white text, one orange for lit | Shell font, bar, fill, fill |
+| Bold outlines | `contrast` (high contrast) | Black plates and ground, white text, lit dots and borders, one blue as the accent | Shell font, dot row, one dot, border 2 px |
+| Bold outlines | `paper` | Off-white ground and plates, ink text, borders and icons, highlighter yellow for what is selected. It is a light look, so it tells apps light as well | Shell font, dot row, one dot, border, square corners |
+| Translucent panels | `veil` (translucent) | Plates, OSD and cards are slightly see-through, so what is behind shows faintly (there is no blur) | Shell font, bar, fill, border (ring) |
+| Translucent panels | `glass` | Colors close to veil, and the plates are glass ([Glass](#glass)) | Shell font, bar, fill, fill. Without a GPU it is drawn as `veil` |
 
 - **High contrast** is for ease of viewing: all text is above 7:1 against black, and the accent is a blue that is above 4.5:1 against both the black ground and the white text on it. Yellow is easier to see on black, but it was not chosen because white text on the accent color, where the shell uses it, could not be read. The accessibility page of the settings app does not have a second copy of the same setting; the words of settings search (고대비, contrast) lead to the appearance page.
 - **Having only dark plates is fine.** The built-in looks other than paper are dark regardless of `appearance.dark`. `appearance.dark` remains as the value told to apps, and a light look (`[follow] apps = "light"`) overrides it and tells apps light.

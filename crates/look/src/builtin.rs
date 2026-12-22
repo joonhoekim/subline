@@ -5,17 +5,31 @@ use std::sync::LazyLock;
 use crate::Look;
 
 macro_rules! looks {
-    ($($name:literal)*) => {
+    ($($family:ident: $($name:literal)+;)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Family { $($family),* }
+
+        pub fn family(name: &str) -> Option<Family> {
+            match name {
+                $($($name)|+ => Some(Family::$family),)*
+                _ => None,
+            }
+        }
+
         /// Their names, in the order the settings app lists them.
-        pub const BUILT_IN: [&str; [$($name),*].len()] = [$($name),*];
+        pub const BUILT_IN: [&str; [$($($name,)+)*].len()] = [$($($name,)+)*];
 
         const FILES: [&str; BUILT_IN.len()] =
-            [$(include_str!(concat!("../looks/", $name, ".toml"))),*];
+            [$($(include_str!(concat!("../looks/", $name, ".toml")),)+)*];
     };
 }
 
-// A new one is a file, a name here and its words in the settings app.
-looks! { "default" "dots" "segment" "contrast" "terminal" "braun" "paper" "veil" "glass" }
+looks! {
+    Digital: "dots" "segment" "terminal";
+    Filled: "default" "braun";
+    Outlined: "contrast" "paper";
+    Translucent: "veil" "glass";
+}
 
 static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {
     BUILT_IN

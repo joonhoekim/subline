@@ -13,7 +13,7 @@ pub mod file;
 mod roles;
 pub mod skin;
 
-pub use builtin::{BUILT_IN, built_in};
+pub use builtin::{BUILT_IN, Family, built_in, family};
 pub use roles::{ROLES, Role};
 
 macro_rules! palette {
@@ -491,26 +491,16 @@ mod tests {
     #[test]
     fn every_built_in_look_reads_and_is_itself() {
         for name in BUILT_IN {
-            assert_eq!(look(name).base, name);
+            let preset = look(name);
+            assert_eq!(preset.base, name);
+            let system = match name {
+                "dots" | "segment" | "terminal" | "contrast" => System::Dots,
+                _ => System::List,
+            };
+            assert_eq!(preset.system, system, "{name}");
+            assert_eq!(preset.apps == Tone::Light, name == "paper", "{name}");
+            assert_eq!(preset.glass.is_some(), name == "glass", "{name}");
         }
-        assert_eq!(
-            BUILT_IN.map(|n| look(n).system),
-            [
-                System::List,
-                System::Dots,
-                System::Dots,
-                System::Dots,
-                System::Dots,
-                System::List,
-                System::List,
-                System::List,
-                System::List
-            ]
-        );
-        assert_eq!(
-            BUILT_IN.map(|n| look(n).apps == Tone::Light),
-            [false, false, false, false, false, false, true, false, false]
-        );
         assert_eq!(
             (
                 look("segment").parts.numbers,
@@ -518,10 +508,6 @@ mod tests {
                 look("contrast").parts.edge
             ),
             (Numbers::Segment, Font::Mono, 2)
-        );
-        assert_eq!(
-            BUILT_IN.map(|n| look(n).glass.is_some()),
-            [false, false, false, false, false, false, false, false, true]
         );
         assert!(
             BUILT_IN

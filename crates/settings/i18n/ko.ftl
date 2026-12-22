@@ -249,15 +249,35 @@ choice-border-outside = 타일 바깥의 틈
 choice-cc-tiles = 타일
 choice-cc-icons = 아이콘
 choice-system-follow = 모양 묶음을 따름
-choice-look-default = 기본
-choice-look-dots = 점
-choice-look-segment = 세그먼트
-choice-look-contrast = 고대비
-choice-look-terminal = 단말기
-choice-look-braun = 브라운
-choice-look-paper = 종이
-choice-look-veil = 반투명
-choice-look-glass = 유리
+look-group-digital = 디지털
+look-group-filled = 색을 채운 카드
+look-group-outlined = 선명한 테두리
+look-group-translucent = 비치는 판
+look-group-user = 내 묶음
+choice-look = { $name ->
+    [dots] 점
+    [segment] 세그먼트
+    [terminal] 단말기
+    [default] 클래식
+    [braun] 브라운
+    [contrast] 고대비
+    [paper] 종이
+    [veil] 반투명
+    [glass] 유리
+   *[other] { $name }
+}
+look-detail = { $name ->
+    [dots] 검정 바탕에 흰 점 · 기본값
+    [segment] 호박색 7세그먼트 숫자
+    [terminal] 검정 바탕에 초록색 고정폭 글자
+    [default] 짙은 회색에 파란 강조색
+    [braun] 따뜻한 회색에 주황 강조색
+    [contrast] 검정 바탕에 굵은 흰 테두리
+    [paper] 미색 종이에 잉크 · 앱도 밝게
+    [veil] 얇은 테두리, 흐림 없음
+    [glass] 흐림과 굴절 · GPU가 없으면 반투명
+   *[other] { $name }
+}
 choice-look-user = { $name } (내 묶음)
 choice-system-list = 목록
 choice-system-cards = 게이지 카드

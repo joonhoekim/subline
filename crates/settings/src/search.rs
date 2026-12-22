@@ -44,12 +44,15 @@ pub fn index() -> Vec<(Hit, Vec<String>)> {
             let group_title = (group.title)();
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
-                let fields = vec![
+                let mut fields = vec![
                     knob.title(),
                     knob.about(),
                     knob.key.to_owned(),
                     group_title.clone(),
                 ];
+                if knob.key == "appearance.look" {
+                    fields.extend(crate::knobs::look_words());
+                }
                 let place = if group_title.is_empty() {
                     (page.title)()
                 } else {
@@ -102,6 +105,27 @@ pub fn entries() -> Vec<subline_ipc::SettingsEntry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_are_found_by_id_title_and_detail() {
+        use subline_i18n::{Lang, with_lang};
+        for lang in Lang::ALL {
+            with_lang(lang, || {
+                let (_, fields) = index()
+                    .into_iter()
+                    .find(|(hit, _)| hit.key == Some("appearance.look"))
+                    .unwrap();
+                let fields: Vec<_> = fields.iter().map(String::as_str).collect();
+                for name in subline_look::BUILT_IN {
+                    let detail = tr!("look-detail", name = name);
+                    assert_ne!(detail, name);
+                    for query in [name.to_owned(), crate::knobs::look_title(name), detail] {
+                        assert!(matches(&words(&query), &fields), "{query}");
+                    }
+                }
+            });
+        }
+    }
 
     #[test]
     fn finds_pages_and_knobs() {

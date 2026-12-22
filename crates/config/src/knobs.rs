@@ -541,7 +541,7 @@ pub static KNOBS: &[Knob] = &[
     choice("appearance.language", || tr!("setting-appearance-language"), &["auto", "en", "ko"], "auto", || tr!("setting-appearance-language-about")),
     choice("appearance.accent", || tr!("setting-appearance-accent"), &["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate", "custom"], "blue", || tr!("setting-appearance-accent-about")),
     color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
-    text("appearance.look", || tr!("setting-appearance-look"), "dots", || tr!("setting-appearance-look-about")),
+    text("appearance.look", || tr!("setting-appearance-look"), "dots", || tr!("setting-appearance-look-about", names = subline_look::BUILT_IN.join(", "))),
     text("appearance.fonts.sans", || tr!("setting-appearance-fonts-sans"), "", || tr!("setting-appearance-fonts-sans-about")),
     text("appearance.fonts.serif", || tr!("setting-appearance-fonts-serif"), "", || tr!("setting-appearance-fonts-serif-about")),
     text("appearance.fonts.mono", || tr!("setting-appearance-fonts-mono"), "", || tr!("setting-appearance-fonts-mono-about")),

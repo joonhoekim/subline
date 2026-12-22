@@ -205,27 +205,45 @@ fn looks() -> Vec<String> {
         .collect()
 }
 
+fn look_groups(names: &[String]) -> impl Iterator<Item = &[String]> {
+    names.chunk_by(|a, b| subline_look::family(a) == subline_look::family(b))
+}
+
 /// A look's name for people: a built-in one's by its words, one's own by what its file calls it.
 pub fn look_title(name: &str) -> String {
-    match name {
-        "default" => tr!("choice-look-default"),
-        "dots" => tr!("choice-look-dots"),
-        "segment" => tr!("choice-look-segment"),
-        "contrast" => tr!("choice-look-contrast"),
-        "terminal" => tr!("choice-look-terminal"),
-        "veil" => tr!("choice-look-veil"),
-        "glass" => tr!("choice-look-glass"),
-        "paper" => tr!("choice-look-paper"),
-        "braun" => tr!("choice-look-braun"),
-        other => subline_config::look_file::title(other).unwrap_or_else(|| other.to_owned()),
+    if subline_look::family(name).is_some() {
+        tr!("choice-look", name = name)
+    } else {
+        subline_config::look_file::title(name).unwrap_or_else(|| name.to_owned())
     }
 }
 
-pub fn look_label(name: &str) -> String {
-    match subline_look::built_in(name) {
+fn look_label(name: &str) -> String {
+    match subline_look::family(name) {
         Some(_) => look_title(name),
         None => tr!("choice-look-user", name = look_title(name)),
     }
+}
+
+fn look_group(name: &str) -> String {
+    use subline_look::Family;
+    match subline_look::family(name) {
+        Some(Family::Digital) => tr!("look-group-digital"),
+        Some(Family::Filled) => tr!("look-group-filled"),
+        Some(Family::Outlined) => tr!("look-group-outlined"),
+        Some(Family::Translucent) => tr!("look-group-translucent"),
+        None => tr!("look-group-user"),
+    }
+}
+
+pub fn look_words() -> impl Iterator<Item = String> {
+    subline_look::BUILT_IN.into_iter().flat_map(|name| {
+        [
+            look_group(name),
+            look_title(name),
+            tr!("look-detail", name = name),
+        ]
+    })
 }
 
 /// What a look is told apart by at a glance: its panel, and on it its text, what is lit, its
@@ -265,45 +283,80 @@ fn draw_swatch(cr: &gtk::cairo::Context, height: f64, colors: [[u8; 4]; 5]) {
 const SWATCH_WIDTH: f64 = 52.0;
 const SWATCH_HEIGHT: f64 = 20.0;
 
-/// Each look by its name with its swatch before it; the list's items are the looks' names.
-fn look_items() -> gtk::SignalListItemFactory {
+fn look_headers() -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
-            return;
-        };
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let swatch = gtk::DrawingArea::new();
-        swatch.set_content_width(SWATCH_WIDTH as i32);
-        swatch.set_content_height(SWATCH_HEIGHT as i32);
-        swatch.set_valign(gtk::Align::Center);
-        line.append(&swatch);
-        line.append(&gtk::Label::builder().xalign(0.0).build());
-        item.set_child(Some(&line));
-    });
     factory.connect_bind(|_, item| {
+        let Some(header) = item.downcast_ref::<gtk::ListHeader>() else {
+            return;
+        };
+        let Some(name) = header.item().and_downcast::<gtk::StringObject>() else {
+            return;
+        };
+        let title = gtk::Label::builder()
+            .label(look_group(&name.string()))
+            .margin_start(16)
+            .xalign(0.0)
+            .css_classes(["heading"])
+            .margin_top(8)
+            .margin_bottom(4)
+            .build();
+        header.set_child(Some(&title));
+    });
+    factory
+}
+
+fn look_items(expanded: bool) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_bind(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
-        let (Some(line), Some(name)) = (
-            item.child(),
-            item.item().and_downcast::<gtk::StringObject>(),
-        ) else {
+        let Some(name) = item.item().and_downcast::<gtk::StringObject>() else {
             return;
         };
         let name = name.string();
-        if let Some(area) = line.first_child().and_downcast::<gtk::DrawingArea>() {
-            let colors = swatch(&name);
-            area.set_visible(colors.is_some());
-            area.set_draw_func(move |_, cr, _, height| {
-                if let Some(colors) = colors {
-                    draw_swatch(cr, height as f64, colors);
-                }
-            });
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        if let Some(colors) = swatch(&name) {
+            let area = gtk::DrawingArea::new();
+            area.set_content_width(SWATCH_WIDTH as i32);
+            area.set_content_height(SWATCH_HEIGHT as i32);
+            area.set_valign(gtk::Align::Center);
+            area.set_draw_func(move |_, cr, _, height| draw_swatch(cr, height as f64, colors));
+            line.append(&area);
         }
-        if let Some(label) = line.last_child().and_downcast::<gtk::Label>() {
-            label.set_text(&look_label(&name));
+        let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let title = if expanded {
+            look_title(&name)
+        } else {
+            look_label(&name)
+        };
+        words.append(
+            &gtk::Label::builder()
+                .label(title)
+                .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .max_width_chars(20)
+                .build(),
+        );
+        if expanded {
+            let detail = match subline_look::family(&name) {
+                Some(_) => tr!("look-detail", name = name.as_str()),
+                None => format!("{name}.toml"),
+            };
+            words.append(
+                &gtk::Label::builder()
+                    .label(detail)
+                    .xalign(0.0)
+                    .css_classes(["caption", "dim-label"])
+                    .wrap(true)
+                    .width_chars(28)
+                    .max_width_chars(36)
+                    .wrap_mode(gtk::pango::WrapMode::WordChar)
+                    .build(),
+            );
         }
+        line.append(&words);
+        item.set_child(Some(&line));
     });
     factory
 }
@@ -511,11 +564,17 @@ impl Named {
             .collect()
     }
 
-    fn item_texts<'a>(&self, names: &'a [String], items: &'a [(String, Swatch)]) -> Vec<&'a str> {
-        match self.drawn {
-            Drawn::Words | Drawn::Faces => items.iter().map(|(l, _)| l.as_str()).collect(),
-            Drawn::Looks => names.iter().map(String::as_str).collect(),
+    fn model(&self, names: &[String], items: &[(String, Swatch)]) -> gtk::gio::ListModel {
+        if self.drawn != Drawn::Looks {
+            let labels: Vec<_> = items.iter().map(|(label, _)| label.as_str()).collect();
+            return gtk::StringList::new(&labels).upcast();
         }
+        let sections = gtk::gio::ListStore::new::<gtk::StringList>();
+        for group in look_groups(names) {
+            let ids: Vec<_> = group.iter().map(String::as_str).collect();
+            sections.append(&gtk::StringList::new(&ids));
+        }
+        gtk::FlattenListModel::new(Some(sections)).upcast()
     }
 }
 
@@ -729,7 +788,6 @@ enum Control {
         drop: gtk::DropDown,
         names: std::cell::RefCell<Vec<String>>,
         items: std::cell::RefCell<Vec<(String, Swatch)>>,
-        list: gtk::StringList,
     },
 }
 
@@ -796,10 +854,12 @@ impl Control {
             Kind::Text if let Some(named) = named(knob.key) => {
                 let names = (named.names)();
                 let items = named.items(&names);
-                let list = gtk::StringList::new(&named.item_texts(&names, &items));
-                let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
+                let list = named.model(&names, &items);
+                let drop = gtk::DropDown::new(Some(list), None::<gtk::Expression>);
                 if named.drawn == Drawn::Looks {
-                    drop.set_factory(Some(&look_items()));
+                    drop.set_factory(Some(&look_items(false)));
+                    drop.set_list_factory(Some(&look_items(true)));
+                    drop.set_header_factory(Some(&look_headers()));
                 }
                 if named.drawn == Drawn::Faces {
                     drop.set_expression(Some(gtk::PropertyExpression::new(
@@ -835,7 +895,6 @@ impl Control {
                     drop,
                     names: names.into(),
                     items: items.into(),
-                    list,
                 }
             }
             Kind::Text => {
@@ -910,7 +969,6 @@ impl Control {
                     drop,
                     names,
                     items,
-                    list,
                 },
                 Value::Text(t),
             ) => {
@@ -923,11 +981,7 @@ impl Control {
                 let shown = named.items(&now);
                 if *names.borrow() != now || *items.borrow() != shown {
                     names.replace(now);
-                    list.splice(
-                        0,
-                        list.n_items(),
-                        &named.item_texts(&names.borrow(), &shown),
-                    );
+                    drop.set_model(Some(&named.model(&names.borrow(), &shown)));
                     items.replace(shown);
                 }
                 if let Some(i) = names.borrow().iter().position(|n| n == t)
@@ -1170,6 +1224,25 @@ pub fn group(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn looks_start_with_the_default_and_keep_user_files_separate() {
+        let built_in = subline_look::BUILT_IN;
+        assert_eq!(
+            Knob::get("appearance.look").unwrap().default,
+            Value::Text(built_in[0])
+        );
+        let mut names = built_in.map(str::to_owned).to_vec();
+        names.extend(["mine".to_owned(), "missing".to_owned()]);
+        let groups: Vec<_> = look_groups(&names).collect();
+        assert_eq!(*groups.last().unwrap(), ["mine", "missing"]);
+        assert_eq!(groups.concat(), names);
+        assert!(
+            groups[..groups.len() - 1]
+                .iter()
+                .all(|group| group.len() >= 2)
+        );
+    }
 
     #[test]
     fn a_description_is_cut_after_its_first_sentence() {

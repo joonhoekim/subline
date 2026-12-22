@@ -249,15 +249,35 @@ choice-border-outside = Around the tile, in the gap
 choice-cc-tiles = Tiles
 choice-cc-icons = Icons
 choice-system-follow = As the look says
-choice-look-default = Default
-choice-look-dots = Dots
-choice-look-segment = Segment
-choice-look-contrast = High contrast
-choice-look-terminal = Terminal
-choice-look-braun = Braun
-choice-look-paper = Paper
-choice-look-veil = Veil
-choice-look-glass = Glass
+look-group-digital = Digital
+look-group-filled = Filled cards
+look-group-outlined = Bold outlines
+look-group-translucent = Translucent panels
+look-group-user = My looks
+choice-look = { $name ->
+    [dots] Dots
+    [segment] Segment
+    [terminal] Terminal
+    [default] Classic
+    [braun] Braun
+    [contrast] High contrast
+    [paper] Paper
+    [veil] Veil
+    [glass] Glass
+   *[other] { $name }
+}
+look-detail = { $name ->
+    [dots] White dots on black · Default
+    [segment] Amber seven-segment digits
+    [terminal] Green monospace text on black
+    [default] Dark gray with blue accents
+    [braun] Warm gray with orange accents
+    [contrast] Thick white borders on black
+    [paper] Ink on ivory · Light apps
+    [veil] Thin borders, no blur
+    [glass] Blur and refraction · Veil without a GPU
+   *[other] { $name }
+}
 choice-look-user = { $name } (yours)
 choice-system-list = List
 choice-system-cards = Gauge cards
