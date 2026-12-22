@@ -1142,6 +1142,15 @@ impl System {
         .unwrap();
     }
 
+    /// logind goes from the bus, or is back with the locks it had, as when it is restarted.
+    pub fn logind_there(&self, there: bool) {
+        if there {
+            self.logind.request_name("org.freedesktop.login1").unwrap();
+        } else {
+            self.logind.release_name("org.freedesktop.login1").unwrap();
+        }
+    }
+
     /// A session begins, as logind tells it.
     pub fn login(&self, login: Login) {
         let at = session_path(login.id);

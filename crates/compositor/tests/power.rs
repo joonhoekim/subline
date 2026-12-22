@@ -763,3 +763,16 @@ fn a_lock_does_not_outlive_the_bus_it_was_read_from() {
     c.advance(1300.0);
     assert_eq!(power(&c).suspends, 1);
 }
+
+#[test]
+fn an_idle_lock_is_read_again_when_logind_comes_back() {
+    let (c, system) = with_logind("restart");
+    system.inhibit(vec![idle_lock("agent", "At work", "block")]);
+    locks_until(&c, &["agent: At work"]);
+    system.logind_there(false);
+    locks_until(&c, &[]);
+    system.logind_there(true);
+    locks_until(&c, &["agent: At work"]);
+    c.advance(3600.0);
+    assert_eq!(power(&c).suspends, 0);
+}
