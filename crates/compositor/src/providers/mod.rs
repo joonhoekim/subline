@@ -1,18 +1,19 @@
 //! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
 //! only as often as whoever shows it needs while it is shown.
 //!
-//! Seven threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
+//! Eight threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
 //! command), `sampler` (sysfs and /proc through subline-sysinfo), `bluez` (BlueZ's signals),
-//! `logins` (logind signals for remote sessions and their history on request), `media` (MPRIS
-//! signals), `calendar` (a vdir of iCalendar files, the days in sight) and `tray` (the
-//! StatusNotifierItems registered with subline's watcher). The first two wake on a [`Schedule`]
-//! made from the [`Interest`] of the consumers being shown.
+//! `logins` (logind signals for remote sessions and their history on request), `idle_locks` (the
+//! locks logind has on idling), `media` (MPRIS signals), `calendar` (a vdir of iCalendar files,
+//! the days in sight) and `tray` (the StatusNotifierItems registered with subline's watcher).
+//! The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
 pub mod accel;
 mod bluez;
 pub mod calendar;
 pub mod control;
 mod follow;
+pub mod idle_locks;
 pub mod keysound;
 pub mod light;
 pub mod logind;
@@ -106,6 +107,7 @@ impl Consumer {
             Consumer::ControlCenter => (
                 &[
                     Battery, Backlight, Network, Bluetooth, Audio, Power, Media, Vpn, Hotspot,
+                    IdleLocks,
                 ],
                 Duration::from_secs(2),
             ),
@@ -159,12 +161,14 @@ pub enum Domain {
     Hotspot,
     /// The sessions logged in from other machines; they come by logind's signals.
     Logins,
+    /// The programs that hold logind's lock on idling; they come by its signals.
+    IdleLocks,
     /// The keyboard's backlight, which its own key changes too. Reading it may ask the keyboard
     /// itself, so it is never read on the main thread.
     KeyboardBacklight,
 }
 
-const DOMAINS: usize = 18;
+const DOMAINS: usize = 19;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -183,6 +187,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Vpn,
     Domain::Hotspot,
     Domain::Logins,
+    Domain::IdleLocks,
     Domain::KeyboardBacklight,
 ];
 
@@ -427,6 +432,7 @@ pub enum Update {
     /// The hotspot as NetworkManager has it saved; none before it is first made.
     Hotspot(Option<subline_services::nm::HotspotSaved>),
     Logins(Vec<logins::Login>),
+    IdleLocks(idle_locks::IdleLocks),
     /// The past logins, and which asking they answer.
     PastLogins(u64, logins::Past),
 }
@@ -450,6 +456,7 @@ impl Update {
             Update::Hotspot(_) => Domain::Hotspot,
             Update::Tray(_) => Domain::Tray,
             Update::Logins(_) => Domain::Logins,
+            Update::IdleLocks(_) => Domain::IdleLocks,
             Update::Sound(_) => Domain::Sound,
             Update::Busy(..) | Update::Failed(_) | Update::Turn(..) | Update::PastLogins(..) => {
                 return None;
@@ -525,6 +532,7 @@ pub struct Providers {
     pub tray: Arc<Tray>,
     /// The sessions logged in from other machines, the oldest first.
     pub logins: Vec<logins::Login>,
+    pub idle_locks: idle_locks::IdleLocks,
     /// The logins that were, as read last since the SSH menu opened, and how often they were
     /// asked for.
     pub past_logins: Option<logins::Past>,
@@ -817,6 +825,7 @@ impl Providers {
             }
             Update::Sound(s) => put(&mut self.sound, s),
             Update::Logins(l) => put(&mut self.logins, l),
+            Update::IdleLocks(l) => put(&mut self.idle_locks, l),
             Update::PastLogins(asked, past) => {
                 asked == self.past_asked && put(&mut self.past_logins, Some(past))
             }
@@ -913,11 +922,13 @@ impl Subline {
         self.providers.retime();
     }
 
-    /// The D-Bus side: services and their commands, BlueZ's signals and logind's of the logins.
+    /// The D-Bus side: services and their commands, BlueZ's signals and logind's of the logins
+    /// and the idle locks.
     pub fn providers_control_start(&mut self) {
         let tx = updates(&self.loop_handle);
         bluez::start(tx.clone());
         logins::start(tx.clone());
+        idle_locks::start(tx.clone());
         self.providers.control = Some(control::start(tx));
         self.providers.watch(Consumer::Saver, 1);
         self.providers.retime();
@@ -973,6 +984,11 @@ impl Subline {
             }
             Some(Domain::Battery) if changed => {
                 self.saver_battery();
+                self.power_event(subline_power::Event::Tick);
+            }
+            Some(Domain::IdleLocks) if changed => {
+                let locks = &self.providers.idle_locks;
+                tracing::info!(held = locks.held, by = ?locks.names(), "logind's idle lock");
                 self.power_event(subline_power::Event::Tick);
             }
             Some(Domain::Logins) if changed => {

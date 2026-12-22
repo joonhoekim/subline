@@ -748,13 +748,48 @@ fn session_path(id: &str) -> String {
     format!("{LOGIN_PATH}/session/_{id}")
 }
 
-/// logind's manager: the sessions, and their coming and going.
-struct Logind(Arc<Mutex<Vec<Login>>>);
+/// A lock a program holds in logind, as `systemd-inhibit` takes it.
+#[derive(Clone)]
+pub struct Inhibitor {
+    pub what: &'static str,
+    pub who: String,
+    pub why: String,
+    pub mode: &'static str,
+}
+
+/// logind's manager: the sessions, and their coming and going; the locks held.
+struct Logind {
+    logins: Arc<Mutex<Vec<Login>>>,
+    inhibitors: Vec<Inhibitor>,
+}
+
+impl Logind {
+    fn inhibited(&self, mode: &str) -> String {
+        let held = self.inhibitors.iter().filter(|i| i.mode == mode);
+        held.map(|i| i.what).collect::<Vec<_>>().join(":")
+    }
+}
 
 #[interface(name = "org.freedesktop.login1.Manager")]
 impl Logind {
+    #[zbus(property)]
+    fn block_inhibited(&self) -> String {
+        self.inhibited("block")
+    }
+
+    #[zbus(property)]
+    fn block_weak_inhibited(&self) -> String {
+        self.inhibited("block-weak")
+    }
+
+    fn list_inhibitors(&self) -> Vec<(String, String, String, String, u32, u32)> {
+        let list = self.inhibitors.iter().cloned();
+        list.map(|i| (i.what.into(), i.who, i.why, i.mode.into(), 1000, 1))
+            .collect()
+    }
+
     fn list_sessions(&self) -> Vec<(String, u32, String, String, OwnedObjectPath)> {
-        self.0
+        self.logins
             .lock()
             .unwrap()
             .iter()
@@ -1043,7 +1078,13 @@ impl System {
             .unwrap()
             .name("org.freedesktop.login1")
             .unwrap()
-            .serve_at(LOGIN_PATH, Logind(logins.clone()))
+            .serve_at(
+                LOGIN_PATH,
+                Logind {
+                    logins: logins.clone(),
+                    inhibitors: Vec::new(),
+                },
+            )
             .unwrap()
             .build()
             .unwrap();
@@ -1081,6 +1122,24 @@ impl System {
             .interface::<_, Profiles>("/net/hadess/PowerProfiles")
             .unwrap();
         iface.get_mut().active = profile.into();
+    }
+
+    /// The locks held in logind are these now, which it tells as it does: by its properties.
+    pub fn inhibit(&self, inhibitors: Vec<Inhibitor>) {
+        let manager = self
+            .logind
+            .object_server()
+            .interface::<_, Logind>(LOGIN_PATH)
+            .unwrap();
+        manager.get_mut().inhibitors = inhibitors;
+        let now = manager.get();
+        zbus::block_on(async {
+            now.block_inhibited_changed(manager.signal_emitter())
+                .await?;
+            now.block_weak_inhibited_changed(manager.signal_emitter())
+                .await
+        })
+        .unwrap();
     }
 
     /// A session begins, as logind tells it.

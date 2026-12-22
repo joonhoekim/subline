@@ -56,7 +56,7 @@ pub struct Power {
     inhibited: bool,
     /// When the idle steps were last let go: idle notifications count from then too.
     let_go: Instant,
-    /// The portal's suspend inhibit, as last told to the policy.
+    /// Whether something holds only the sleep off, as last told to the policy.
     suspend_inhibited: bool,
     on_ac: Option<bool>,
     /// Said by a test.
@@ -276,10 +276,7 @@ impl Subline {
                 .policy
                 .handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
         }
-        // A sleeping machine cannot ring: idle sleep waits while a timer runs.
-        let suspend = self.portal.inhibits.suspend()
-            || self.settings.flag("power.keep_awake")
-            || self.countdowns.model.running();
+        let suspend = self.settings.flag("power.keep_awake") || self.sleep_held();
         if suspend != self.power.suspend_inhibited {
             self.power.suspend_inhibited = suspend;
             self.power
@@ -509,6 +506,7 @@ impl Subline {
             system: self.power.system.map(str::to_owned),
             session: self.power.session.clone(),
             inhibitors: self.portal.inhibits.names(),
+            idle_locks: self.providers.idle_locks.names(),
             lock_hold: self.settings.flag("lock.hold"),
             keep_awake: self.settings.flag("power.keep_awake"),
         }

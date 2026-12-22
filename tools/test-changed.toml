@@ -263,6 +263,10 @@ paths = [
 tests = ["power", "lock", "hooks", "switches", "protocols"]
 
 [[compositor]]
+paths = ["crates/compositor/src/awake.rs", "crates/compositor/src/providers/idle_locks.rs"]
+tests = ["power", "control"]
+
+[[compositor]]
 paths = ["crates/compositor/src/providers/follow.rs"]
 tests = ["control", "power", "ssh", "status"]
 
