@@ -752,3 +752,14 @@ fn sleep_asked_for_and_the_lid_pass_over_an_idle_lock() {
     c.action(subline_ipc::Action::Suspend);
     assert_eq!(power(&c).suspends, 1);
 }
+
+#[test]
+fn a_lock_does_not_outlive_the_bus_it_was_read_from() {
+    let (c, system) = with_logind("bus");
+    system.inhibit(vec![idle_lock("agent", "At work", "block")]);
+    locks_until(&c, &["agent: At work"]);
+    drop(system);
+    locks_until(&c, &[]);
+    c.advance(1300.0);
+    assert_eq!(power(&c).suspends, 1);
+}

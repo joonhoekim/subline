@@ -23,9 +23,10 @@ pub(super) struct Followed<T> {
     pub read: fn(&Connection) -> T,
 }
 
-impl<T: PartialEq + Clone + Send + 'static> Followed<T> {
+impl<T: Default + PartialEq + Clone + Send + 'static> Followed<T> {
     /// Follows it on a thread of its own: `tell` gets what is read at the start and whenever it
-    /// differs, and says whether anyone still hears it.
+    /// differs, and says whether anyone still hears it. With the bus gone nothing is known of it
+    /// any more: it is told as if the service were not there.
     pub fn start(self, tell: impl Fn(T) -> bool + Send + 'static) {
         let name = self.name;
         let spawned = std::thread::Builder::new()
@@ -78,10 +79,12 @@ impl<T: PartialEq + Clone + Send + 'static> Followed<T> {
             if now != told {
                 told = now;
                 if !tell(told.clone()) {
-                    break;
+                    return Ok(());
                 }
             }
         }
+        tracing::warn!("{}: the bus went away", self.name);
+        tell(T::default());
         Ok(())
     }
 }

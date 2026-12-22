@@ -61,7 +61,7 @@ While any program holds an `idle` inhibitor in logind (`systemd-inhibit --what=i
 - It does not prevent sleep from the power menu, the power key, the lid or logind, nor the sleep of an all but empty battery.
 - A `delay` inhibitor does not count. `block` and `block-weak` are treated alike.
 - Once it is let go, idle sleep is counted again from then.
-- It is read only when logind says the inhibitors changed. Without logind nothing is prevented.
+- It is read only when logind says the inhibitors changed. Without logind, or once the system bus is gone, nothing is prevented.
 
 ### When the lock is turned off
 
