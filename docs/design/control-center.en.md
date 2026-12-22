@@ -53,7 +53,7 @@ When `control_center.layout` is `icons` (the default), they are round icons, fou
 | `lock` | Lock | Locks now | — |
 | `input_pad` | [Input pad](input-pad.en.md) | Turns on and off | — |
 | `lock_hold` | Hold off lock ([Power](power.en.md)) | Turns on and off | — |
-| `keep_awake` | Keep awake ([Power](power.en.md)). Off while an app holds it, "Held by an app" in the `tiles` layout | Turns on and off | Keep awake detail |
+| `keep_awake` | Keep awake ([Power](power.en.md)). "Held by an app" while it is off and an app holds it | Turns on and off | Keep awake detail |
 | `color_picker` | Color picker ([Color picker](capture.en.md)) | Puts the panel away and opens the picker | — |
 | `torch` | Torch | Turns on and off. Turned off on lock or sleep | — |
 | `hotspot` | Wi-Fi hotspot (its name when on) | Off at once; on as in "Hotspot" below | Hotspot detail |
@@ -71,6 +71,7 @@ When `control_center.layout` is `icons` (the default), they are round icons, fou
 - A tile that changes a setting writes to the config file, as the settings app does. Only the screen shader tile lasts for the session.
 - Where a tile and a status mark in the top bar exist together, they are one picture ([Top bar](top-bar.en.md)). A tile with no fitting picture in the icon theme uses a picture the shell has.
 - A tile's height grows with the text size (`appearance.text_scale`). The rows of a detail do the same.
+- The icon layout has no line under the name. The network a radio tile is on or how far it has got, and "Held by an app" of the keep awake tile, take the place of the name. The icon says which tile it is, and the state is read in words, not by color. Where the text of keep awake has no room (large text) it is the shorter "By an app".
 
 ### When they show
 

@@ -1893,3 +1893,64 @@ fn a_click_on_a_status_glyph_opens_where_it_is_changed_and_the_wheel_turns_the_s
         (c.state().notifications && c.state().panel_tab == "calendar").then_some(())
     });
 }
+
+/// The keep awake tile as the icons layout draws it, its name's place included.
+fn keep_awake_drawn(c: &Compositor) -> Vec<[u8; 3]> {
+    c.wait_still();
+    let [x, y, w, h] = c
+        .cc()
+        .hits
+        .into_iter()
+        .find(|h| h.name == "tile:keep_awake")
+        .expect("the keep awake tile in sight")
+        .rect;
+    let shot = c.screenshot();
+    (y..y + h)
+        .flat_map(|y| (x..x + w).map(move |x| (x, y)))
+        .map(|(x, y)| shot.pixel((x as usize, y as usize)))
+        .collect()
+}
+
+#[test]
+fn the_icons_layout_shows_that_an_app_keeps_the_machine_awake() {
+    for (look, text) in [("dots", 1.0), ("paper", 1.0), ("dots", 1.5), ("paper", 1.5)] {
+        for language in ["en", "ko"] {
+            let name = format!("awake-{look}-{text}-{language}");
+            let (c, system) = with_system(&name, "952x1520", &[]);
+            c.configure(&format!(
+                "version = 1\n[appearance]\nlook = \"{look}\"\nlanguage = \"{language}\"\ntext_scale = {text:?}\n"
+            ));
+            open(&c);
+            let off = keep_awake_drawn(&c);
+            c.keep(&format!("{name}-off"));
+            system.inhibit(vec![Inhibitor {
+                what: "idle",
+                who: "agent".into(),
+                why: "Working".into(),
+                mode: "block",
+            }]);
+            wait_for("the tile told", || {
+                let (on, line) = tile(&c, "keep_awake")?;
+                (on == Some(false) && ["Held by an app", "앱이 막는 중"].contains(&line.as_str()))
+                    .then_some(())
+            });
+            let held = keep_awake_drawn(&c);
+            c.keep(&format!("{name}-held"));
+            c.cc_tap("tile:keep_awake");
+            wait_for("on", || {
+                (tile(&c, "keep_awake")?.0 == Some(true)).then_some(())
+            });
+            let on = keep_awake_drawn(&c);
+            c.keep(&format!("{name}-on"));
+            let light = |p: &[u8; 3]| p.iter().map(|c| *c as i32).sum::<i32>() / 3;
+            let apart = |a: &[[u8; 3]], b: &[[u8; 3]]| {
+                a.iter()
+                    .zip(b)
+                    .filter(|(a, b)| (light(a) - light(b)).abs() > 60)
+                    .count()
+            };
+            assert!(apart(&off, &held) > 100, "{name}: as plain off");
+            assert!(apart(&on, &held) > 100, "{name}: as on");
+        }
+    }
+}
