@@ -67,7 +67,7 @@ fn a_tap_brings_up_the_keyboard_and_the_password_unlocks() {
         c.tap(keys::letter(ch));
     }
     assert_eq!(c.state().power.typed, 3, "a dot a character");
-    c.tap(keys::at(2, 13.875));
+    c.tap((0.5, 0.52));
     let s = wait_for("unlocked", || Some(c.state()).filter(|s| !s.locked));
     assert_eq!(s.power.lock, "unlocked");
     c.wait_still();

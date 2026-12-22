@@ -371,7 +371,7 @@ impl Subline {
         R: Bake,
     {
         let hints = self.settings.flag("keyboard.long_press");
-        let dark = self.lock.locked();
+        let skinned = self.modal().is_none();
         let context = renderer.context_id();
         // Laying out every key to find the textures still right is most of a frame's work for the
         // keyboard: what the picture is made from is told first.
@@ -386,7 +386,7 @@ impl Subline {
                 panel.w,
                 panel.h,
                 hints,
-                dark,
+                skinned,
                 panel_fill,
             )
                 .hash(&mut h);
@@ -407,7 +407,7 @@ impl Subline {
             return;
         }
         self.osk.baked.quick = Some(quick);
-        let skin = self.osk.skin.as_ref().filter(|_| !dark);
+        let skin = self.osk.skin.as_ref().filter(|_| skinned);
         let picture = Self::osk_picture(
             &mut self.paint,
             &self.osk.arrangement,
@@ -416,7 +416,6 @@ impl Subline {
             size,
             panel,
             hints,
-            dark,
             skin,
             panel_fill,
         );
@@ -483,8 +482,6 @@ impl Subline {
 
     /// What the keyboard's textures show, in the panel's own coordinates: the panel and the
     /// keys, and over them the labels.
-    /// `dark`: the lock's keyboard, black keys and a white Enter.
-    #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn osk_picture(
         paint: &mut crate::text::Paint,
@@ -494,7 +491,6 @@ impl Subline {
         size: Size<i32, Logical>,
         panel: Size<i32, Logical>,
         hints_on: bool,
-        dark: bool,
         skin: Option<&Skin>,
         panel_fill: bool,
     ) -> Picture {
@@ -509,11 +505,7 @@ impl Subline {
         };
         let geometry = Geometry::of(size, rows(&keys), skin);
         let (row_h, radius) = (geometry.row_h, geometry.radius);
-        let panel_color = if dark {
-            [11, 11, 11, 255]
-        } else {
-            role(Role::OskPanel)
-        };
+        let panel_color = role(Role::OskPanel);
         let origin = Point::default();
         let mut labels = Vec::new();
         let mut bodies = Vec::new();
@@ -523,16 +515,11 @@ impl Subline {
             let color = match (key.action, latch) {
                 (_, Latch::Latched) => role(Role::OskLatched),
                 (_, Latch::Locked) => role(Role::OskLocked),
-                (Action::Enter, _) if dark => DARK_ENTER,
-                (Action::Char(_) | Action::Space, _) if dark => DARK_KEY,
                 (Action::Char(_) | Action::Space, _) => role(Role::OskKey),
-                _ if dark => DARK_SPECIAL,
                 (Action::Enter, _) => role(Role::OskEnter),
                 _ => role(Role::OskSpecial),
             };
             let ink = match key.action {
-                Action::Enter if dark => DARK_PANEL_INK,
-                _ if dark => pal().white,
                 Action::Char(_) | Action::Space => role(Role::OskKeyText),
                 Action::Enter => role(Role::OskEnterText),
                 _ => role(Role::OskSpecialText),
@@ -619,11 +606,7 @@ impl Subline {
                         (true, false) => "한국어".into(),
                         (false, _) => "English".into(),
                     };
-                    let dim = if dark {
-                        pal().faint_cool
-                    } else {
-                        role(Role::OskLanguageDim)
-                    };
+                    let dim = role(Role::OskLanguageDim);
                     labels.push(Mark::Text {
                         text: name,
                         font: FONT_SMALL,
@@ -660,11 +643,7 @@ impl Subline {
                         center: c,
                         alpha: 1.0,
                     });
-                    let faint = if dark {
-                        pal().faint_cool
-                    } else {
-                        role(Role::OskHint)
-                    };
+                    let faint = role(Role::OskHint);
                     if let Some((_, shift, symbol)) = hint {
                         let y = r.loc.y as f64 + row_h * 0.17;
                         if let Some(shift) = shift {
@@ -701,11 +680,7 @@ impl Subline {
         if panel_fill {
             bodies.push(Mark::Solid {
                 rect: Rectangle::from_size(panel),
-                color: if dark {
-                    DARK_PANEL
-                } else {
-                    role(Role::OskPanel).map(|c| c as f32 / 255.0)
-                },
+                color: role(Role::OskPanel).map(|c| c as f32 / 255.0),
                 alpha: 1.0,
             });
         }
@@ -765,7 +740,6 @@ impl Subline {
                 rect.size,
                 panel,
                 hints,
-                false,
                 self.osk.skin.as_ref(),
                 true,
             );

@@ -262,7 +262,7 @@ classDiagram
 - **layer 표면**의 저장은 Smithay의 `layer_map_for_output`이고 subline은 따로 들지 않는다. 상단 바가 보이는 동안 위 변의 표면은 그 높이만큼 내리고, `insets()`는 상단 바 높이에 지도의 남은 영역을 네 변으로 더한다.
 - **프로토콜**: `Protocols::new`가 시작할 때 전역을 모두 만들고 Smithay의 상태를 `Subline.protocols`에 둔다. dmabuf 전역은 가져올 수 있는 백엔드만 만든다. Smithay에 없거나 맞지 않는 것(wlr-screencopy, wlr-foreign-toplevel-management, input-method-v2, ext-idle-notify)은 직접 쓴 디스패치다. 전역의 이름은 `GLOBALS`에 적고 시험이 레지스트리와 맞춰 본다. security-context의 클라이언트에는 특권 전역을 숨긴다(`unrestricted`).
 - **끌어 놓기**: 앱의 끌기는 Smithay의 `DnDGrab`이 하고, subline이 더하는 것은 `Subline.dnd` 하나다. 놓을 곳은 overlay → 셸이 덮으면 없음 → `pointer_under`다. 취소는 `dnd_cancel` 하나로 모인다.
-- **모달**: 그리터와 잠금은 한 모달 상태(`modal()`, 잠금이 먼저)이고 입력·홈·제스처·표면 표가 모두 이것을 본다. 그리터는 잠금 화면과 같은 그리기 조각(`lock::draw`의 `Item`)으로 그린다.
+- **모달**: 그리터와 잠금은 한 모달 상태(`modal()`, 잠금이 먼저)이고 입력·홈·제스처·표면 표가 모두 이것을 본다. 그리터와 자체 잠금은 `lock::auth`의 `Layout`으로 비밀번호 화면을 그리고 터치 위치를 판정한다. `Form`에는 비밀번호 길이만 넘긴다.
 - **잠금**의 단계는 enum 하나(`lock::Phase`: 풀림, 풀려 흐려짐, 잠김)다. 잠김은 자리를 채운 것(`Holder`: 자체, 클라이언트, 기다림, 대신 걸림, 깨짐)과 모든 디스플레이에 보였는지를 든다. 모든 디스플레이가 잠긴 프레임을 보인 뒤에야 "잠김"이고, 그때 클라이언트가 `locked`를, 정책이 `LockShown`을 듣는다. 잠근 클라이언트가 죽으면 자체 잠금이 대신 걸리고, 자체 잠금이 패닉하면 검게 잠긴 채다. 열 곳: `lock/`.
 
 ### 기능마다의 상태

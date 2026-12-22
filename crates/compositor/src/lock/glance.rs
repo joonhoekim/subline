@@ -1,12 +1,11 @@
 //! Style D, glance: today at a look on dark grey: the clock with the date beside it, then tiles
-//! for what is left of today, the battery and the notifications (how many, by app). Pulled up,
-//! the person's initial and the password field.
+//! for what is left of today, the battery and the notifications (how many, by app).
 
 use smithay::utils::{Logical, Rectangle};
 use subline_i18n::tr;
 
 use super::{
-    draw::{self, ACCENT, Align, FG, Item, Items, MUTED, mid_of, px, unit},
+    draw::{self, Align, FG, Item, Items, MUTED, mid_of, px, unit},
     model::Model,
 };
 
@@ -19,28 +18,9 @@ const EVENTS: usize = 3;
 pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
     let u = unit(view);
     let reveal = m.panel.reveal.clamp(0.0, 1.0);
-    let (away, near) = ((1.0 - reveal) as f32, reveal as f32);
+    let away = (1.0 - reveal) as f32;
     let h = view.size.h as f64;
-    let cx = view.loc.x + view.size.w / 2;
     let mut items = Vec::new();
-
-    if near > 0.0 {
-        let drop = px(6.0 * u * (1.0 - reveal));
-        draw::status_row(&mut items, m, view, true, near);
-        let mut y = view.loc.y + px(0.22 * h) + drop;
-        let d = px(15.0 * u);
-        draw::avatar(&mut items, m, cx, y, d, near);
-        y += d + px(2.4 * u);
-        let (w, fh) = (px(62.0 * u), px(9.0 * u));
-        draw::field(
-            &mut items,
-            &m.panel,
-            Rectangle::new((cx - w / 2, y).into(), (w, fh).into()),
-            u,
-            ACCENT,
-            near,
-        );
-    }
 
     if away > 0.0 {
         let lift = px(-8.0 * u * reveal);

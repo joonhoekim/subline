@@ -4,10 +4,17 @@
 use smithay::utils::{Logical, Rectangle};
 use subline_config::{
     file::Chosen,
-    lock_style::{self, FOLDER, Style},
+    lock_style::{self, FOLDER, Panel, Style},
 };
 
-use super::{clock, dots, draw::Items, glance, model::Model, notes, thumb, user};
+use super::{
+    auth::{Form, Layout},
+    clock, dots,
+    draw::Items,
+    glance,
+    model::Model,
+    notes, thumb, user,
+};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Drawn {
@@ -83,14 +90,44 @@ impl Styles {
     }
 
     pub fn layout(&self, m: &Model, view: Rectangle<i32, Logical>) -> Items {
-        match &self.drawn {
+        let mut items = Vec::new();
+        if m.panel.reveal > 0.0 && self.shared_panel() {
+            let layout = Layout::new(view, m.panel.keys_top).unlocking(m.panel.reveal);
+            let form = Form {
+                user: m.user.clone(),
+                session: None,
+                clock: m.clock.clone(),
+                date: m.date_words.clone(),
+                battery: m.battery.map(|b| (b, m.charging)),
+                typed: m.panel.typed,
+                shake: m.panel.shake,
+                feedback: m.panel.feedback.clone(),
+            };
+            items = layout.items(form);
+            if m.panel.reveal >= 1.0 {
+                return items;
+            }
+            for (_, alpha) in &mut items {
+                *alpha *= m.panel.reveal as f32;
+            }
+        }
+        let cover = match &self.drawn {
             Drawn::Clock => clock::layout(m, view),
             Drawn::Notes => notes::layout(m, view),
             Drawn::Thumb => thumb::layout(m, view),
             Drawn::Glance => glance::layout(m, view),
             Drawn::Dots => dots::layout(m, view),
             Drawn::User(_, style) => user::layout(style, m, view),
+        };
+        if items.is_empty() {
+            return cover;
         }
+        items.extend(cover);
+        items
+    }
+
+    pub fn shared_panel(&self) -> bool {
+        !matches!(&self.drawn, Drawn::User(_, style) if style.panel == Panel::Field)
     }
 }
 
@@ -119,6 +156,56 @@ mod tests {
             Drawn::User("thumb-dots".into(), Box::new(user)),
             Drawn::User("minimal".into(), Box::new(minimal)),
         ]
+    }
+
+    #[test]
+    fn all_built_ins_open_the_same_password_screen_above_the_keyboard() {
+        use crate::lock::draw::Item;
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            for (w, h, keys) in [
+                (952, 1520, 1200),
+                (1520, 952, 610),
+                (640, 360, 185),
+                (390, 844, 480),
+            ] {
+                let view = Rectangle::new((100, -40).into(), (w, h).into());
+                let keys_top = Some(view.loc.y + keys);
+                let m = model(
+                    &facts(),
+                    Panel {
+                        reveal: 1.0,
+                        typed: 4,
+                        keys_top,
+                        ..Panel::default()
+                    },
+                );
+                let expected = Styles::default().layout(&m, view);
+                let layout = Layout::new(view, keys_top);
+                let visible = Rectangle::new(view.loc, (w, keys).into());
+                for r in [layout.user, layout.session, layout.password, layout.button] {
+                    assert!(visible.contains_rect(r), "{r:?} in {visible:?}");
+                }
+                let labels = draw::texts(&expected);
+                assert!(
+                    labels.contains(&"Joonhoe Kim".into()) && labels.contains(&"UNLOCK".into())
+                );
+                assert!(
+                    expected.iter().any(
+                        |(item, _)| matches!(item,Item::Bar {rect,..} if *rect == layout.button)
+                    )
+                );
+                assert!(expected.iter().any(|(item,_)| matches!(item,Item::Dots {rect,colors} if layout.password.contains_rect(*rect) && colors.len() == 6 && colors[..4].iter().all(|c| *c == crate::look::pal().lit))));
+                for drawn in all() {
+                    let styles = Styles {
+                        drawn,
+                        ..Styles::default()
+                    };
+                    if styles.shared_panel() {
+                        assert_eq!(styles.layout(&m, view), expected, "{}", styles.name());
+                    }
+                }
+            }
+        });
     }
 
     #[test]

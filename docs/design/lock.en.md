@@ -36,8 +36,8 @@ The rules while an outside lock client has locked (input, screen copy, when the 
 
 ## Unlocking
 
-- Swiping up anywhere or dragging the bottom edge brings up the unlock panel (a small clock, the password, a dot for each character typed), following the finger 1:1. On release, the momentum of the fling decides which way it goes and it goes by a spring, like the shell's other panels ([Common interaction](interaction.en.md)). A press or any key opens the panel too.
-- The on-screen keyboard (OSK) comes up following the same finger unless a physical keyboard is in use. When it did not come up because there is a physical keyboard, pressing the open panel brings it out, and it comes out even when `shell.osk` is off.
+- Swiping up anywhere or dragging the bottom edge brings up the unlock panel, following the finger 1:1. On release, the momentum of the fling decides which way it goes and it goes by a spring, like the shell's other panels ([Common interaction](interaction.en.md)). A press or any key opens the panel too.
+- The on-screen keyboard (OSK) comes up following the same finger unless a physical keyboard is in use. When it did not come up because there is a physical keyboard, pressing the password field brings it out, and it comes out even when `shell.osk` is off.
 - Esc or a swipe down lowers the panel and clears what was typed. When the screen turns off the panel is lowered and cleared too. If `lock.panel_idle` is not 0, a panel left untouched for that long is lowered and cleared too.
 - While an outside client has locked, dragging the bottom edge also brings up the OSK in the same way, and the keys go to the lock surface. This is because a passphrase has to be enterable on a touch-only device too. The other edges and the shortcuts do not work.
 - The power button of the lock screen is the power menu in [Power](power.en.md).
@@ -47,8 +47,8 @@ The rules while an outside lock client has locked (input, screen copy, when the 
 
 - A password is Latin letters, digits and symbols only. While locked the OSK is English, and the 한/영 (Hangul/English) key and the Hangul key of a physical keyboard do nothing. This keeps Hangul composition from changing the password.
 - The typed characters are only in a 256-byte buffer allocated in advance, and it is overwritten on clearing or release. They are not left in the log, and there is no paste or copy.
-- On Enter the buffer is handed to the checking thread and PAM checks the account password. The service is `subline` if `/etc/pam.d/subline` exists, otherwise `login`.
-- If it is wrong the dots shake (one vibration) and are cleared. After `lock.retry` wrong tries in a row, it makes the user wait `lock.retry_wait` seconds.
+- Pressing Enter or Unlock hands the buffer to the checking thread and PAM checks the account password. The service is `subline` if `/etc/pam.d/subline` exists, otherwise `login`.
+- A wrong password shows an error. The dots shake and clear, with one vibration. After `lock.retry` wrong tries in a row, it makes the user wait `lock.retry_wait` seconds.
 - If the check cannot answer (the thread cannot be created, or the thread dies), it is taken as wrong. The waiting side always gets an answer.
 
 ## The lock screen's styles
@@ -69,19 +69,19 @@ What is not in the model cannot be drawn by any style. So what must not be seen 
 
 | Style | What it looks like locked |
 | --- | --- |
-| `a` clock | A big clock and the date over the background image, and the number of notifications. On unlocking the background darkens and the user and the password panel show |
+| `a` clock | A big clock and the date over the background image, and the number of notifications |
 | `b` notifications | Over a darkened background image, a notification card per app and a card for the media that is playing. The media buttons are sent to that player without unlocking. Pressing a card only brings up the panel, as anywhere else |
-| `c` thumb | Black, with the clock and a one-line summary at the bottom left where the thumb reaches. The password panel is right above the OSK |
+| `c` thumb | Black, with the clock and a one-line summary at the bottom left where the thumb reaches |
 | `d` glance board | Three boxes: today's remaining events, the battery, notifications |
 | `e` dots | The clock, the date and the status row in the dot font on black. The same font and drawing as the dot style of the system tab |
 
-- The user shown in A and D is the account's GECOS name (the login name if there is none) and a circle with its first letter. `~/.face` is not used.
+- Built-in styles differ only in the information and layout shown while locked. All open the same password screen used for login. The account's GECOS name is shown, falling back to the login name.
 - The shell's text size setting does not reach the lock screen styles: a style sizes and lays out text by the display size.
 - An unknown name or a broken user style leaves one warning and shows as E. If any style panics while drawing, it is `broken`.
 
 ### Blur of the background
 
-With `lock.blur` (off by default) on, the styles that darken the background image (A when unlocking, B, `dim` of a user style) blur the image as well. The blur is not made separately; it uses the glass look's method (a glass slot that only blurs, with no tint and no rim light, [Looks](looks.en.md)). Without a GPU it only darkens.
+With `lock.blur` (off by default) on, the styles that darken the background image (A while the panel rises, B, `dim` of a user style) blur the image as well. The blur is not made separately; it uses the glass look's method (a glass slot that only blurs, with no tint and no rim light, [Looks](looks.en.md)). Without a GPU it only darkens.
 
 ### User styles
 
@@ -91,6 +91,7 @@ If `lock.style` is not one of the five built-in ones, `$XDG_CONFIG_HOME/subline/
 - The file is data only: it states only where the model's elements (clock, date, battery, day, next event, notifications, text) are placed and with what size, color and font, and the background and the look of the unlock panel. There is no code, no command and no other file (image path).
 - The content of notifications cannot be shown by any key (it is not in the model).
 - If it is over 64 KiB, is not TOML, has an unknown key or value, has no element or has more than 64, it is taken as broken and shows as E. When fixed, it is drawn with it again at once.
+- `panel = "dots"` uses the same unlock panel as the built-in styles. With `field`, the password field uses the style’s background and accent color. Press Enter on the keyboard to submit.
 - Example files are in `tools/lock-styles/`.
 
 ## Login screen
@@ -99,7 +100,7 @@ greetd handles authentication and starting the session, and subline draws the lo
 
 The reason for using greetd and not writing a login manager is privilege separation. The login screen has to run as a different user from the session user, and that work remains just the same when a login manager is written from scratch.
 
-- **Style**: it follows the grammar of lock screen E. With no cards or boxes, under a big clock and a dot date come rows of a label and a value (user, session, battery), `PASSWORD` and dots that light up per character, and at the very bottom the login button, in one column. On a portrait display it is a wide column aligned left, and on landscape a narrow column in the middle. When the keyboard covers it, the clock shrinks first.
+- Login and unlock share a single column with the clock, date, battery level, user name, password field and submit button. Only login lets the user switch accounts and choose a session. On the display with the OSK, the controls take priority and the clock shrinks to fit the remaining height.
 - **Look**: it is drawn in the look and accent color that the selected user was using in the session ([Looks](looks.en.md)).
 - **Displays**: the same screen is on every display and it can be pressed with the mouse too. The built-in panel rotates automatically by the accelerometer.
 - **On-screen keyboard**: without a physical keyboard (including a folded convertible) it is up from the start, and with one it stays down and comes up when the password row is pressed. It goes down when the user starts typing the password on a physical keyboard. There are no shell gestures (edges, three fingers).

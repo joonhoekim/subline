@@ -6,12 +6,11 @@ use std::time::{Duration, Instant};
 
 use subline_gesture::VelocityTracker;
 
+use super::auth::SHAKE;
 use crate::motion::{Reveal, SETTLED};
 
 /// Longer than any password a person types; more is not kept.
 const MAX_BYTES: usize = 256;
-/// How long a wrong password shakes the dots, at full pace.
-pub const SHAKE: Duration = Duration::from_millis(450);
 
 /// The password as typed. Its bytes are overwritten when cleared, when a character is taken back,
 /// and when it is dropped; it never grows past what it reserved, so no copy is left behind.
@@ -312,12 +311,7 @@ impl Unlock {
         let Stage::Wrong { at, .. } = self.stage else {
             return 0.0;
         };
-        let t = crate::motion::timed(now.saturating_duration_since(at).as_secs_f64())
-            / SHAKE.as_secs_f64();
-        if t >= 1.0 {
-            return 0.0;
-        }
-        (t * std::f64::consts::TAU * 3.0).sin() * (1.0 - t)
+        super::auth::shake(at, now)
     }
 
     /// Seconds left to wait, rounded up.

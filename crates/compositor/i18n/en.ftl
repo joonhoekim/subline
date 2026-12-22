@@ -292,8 +292,7 @@ ongoing-minutes = { $minutes }m
 greeter-user = User
 greeter-session-label = Session
 greeter-log-in = Log In
-greeter-checking = Checking…
-greeter-wrong-password = Wrong password
+lock-wrong-password = Wrong password
 greeter-no-greetd = Couldn't connect to greetd
 greeter-error = greetd error: { $error }
 
@@ -309,6 +308,7 @@ lock-battery = Battery
 lock-today = Today
 lock-notifications = Notifications
 lock-swipe-up = Swipe up
+lock-unlock = Unlock
 lock-password = Password
 lock-wait = Wait { $seconds } s
 lock-checking = Checking

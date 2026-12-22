@@ -128,8 +128,7 @@ pub struct Panel {
     pub typed: usize,
     /// Sideways, as a share of a dot: the shake of a wrong password.
     pub shake: f64,
-    /// Under the password: why it waits, or that it is checking.
-    pub note: Option<String>,
+    pub feedback: super::auth::Feedback,
     /// The top of the on-screen keyboard when it is up with the panel (logical y).
     pub keys_top: Option<i32>,
 }
@@ -174,15 +173,6 @@ impl Model {
             .map(|a| format!("{} {}", a.title, a.read + a.new))
             .collect::<Vec<_>>()
             .join(" · ")
-    }
-
-    /// The first letter of the person's name.
-    pub fn initial(&self) -> String {
-        self.user
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().collect())
-            .unwrap_or_default()
     }
 }
 
@@ -287,15 +277,6 @@ pub fn model(facts: &Facts, panel: Panel) -> Model {
     }
 }
 
-/// What waits, or checks, under the password.
-pub fn panel_note(checking: bool, waiting: Option<u64>) -> Option<String> {
-    match (waiting, checking) {
-        (Some(s), _) => Some(tr!("lock-wait", seconds = s)),
-        (None, true) => Some(tr!("lock-checking")),
-        _ => None,
-    }
-}
-
 /// "2:14".
 pub fn minutes_seconds(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -395,7 +376,7 @@ pub mod tests {
         assert_eq!((m.apps[1].read, m.apps[1].new), (1, 0));
         assert_eq!(m.notes, 3);
         assert_eq!(m.apps_line(), "Discord 2 · Files 1");
-        assert_eq!(m.initial(), "J");
+        assert_eq!(m.user, "Joonhoe Kim");
         let late = model(
             &Facts {
                 hour: 23,

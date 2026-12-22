@@ -292,8 +292,7 @@ ongoing-minutes = { $minutes }분
 greeter-user = 사용자
 greeter-session-label = 세션
 greeter-log-in = 로그인
-greeter-checking = 확인 중…
-greeter-wrong-password = 비밀번호가 맞지 않습니다
+lock-wrong-password = 비밀번호가 맞지 않습니다
 greeter-no-greetd = greetd에 연결하지 못했습니다
 greeter-error = greetd 오류: { $error }
 
@@ -309,6 +308,7 @@ lock-battery = 배터리
 lock-today = 오늘
 lock-notifications = 알림
 lock-swipe-up = 위로 밀기
+lock-unlock = 잠금 해제
 lock-password = 비밀번호
 lock-wait = { $seconds }초 기다리기
 lock-checking = 확인 중

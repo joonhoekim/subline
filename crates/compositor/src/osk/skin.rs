@@ -115,9 +115,9 @@ impl Subline {
         }
     }
 
-    /// The skin the keyboard is drawn in now: none behind the lock, which keeps its black keys.
+    /// The skin the keyboard is drawn in now: none on the lock or login screen.
     pub(super) fn osk_skin(&self) -> Option<&Skin> {
-        self.osk.skin.as_ref().filter(|_| !self.lock.locked())
+        self.osk.skin.as_ref().filter(|_| self.modal().is_none())
     }
 
     pub(super) fn osk_color(&self, role: Role) -> [u8; 4] {

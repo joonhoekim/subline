@@ -15,12 +15,15 @@ use smithay::{
 };
 use subline_calendar::{NaiveDate, NaiveTime};
 use subline_gesture::TouchEvent;
+use subline_i18n::tr;
 use subline_osk_layout::code;
 use subline_sysinfo::Charge;
 
 use super::{
-    Holder, Phase, draw,
-    model::{Event, Facts, Panel, Playing, model, panel_note},
+    Holder, Phase,
+    auth::{Feedback, Layout},
+    draw,
+    model::{Event, Facts, Panel, Playing, model},
     notes,
     unlock::{Pulled, Stage},
 };
@@ -75,13 +78,26 @@ impl Subline {
     /// What the lock screen shows, gathered now. Notification titles only for the style that
     /// shows them, and only when `lock.notification_summary` asks for them; what plays only for it.
     /// What events and the song are called only while `lock.titles` is on.
-    fn lock_facts(&self) -> Facts {
+    fn lock_facts(&self, panel: &Panel) -> Facts {
         let now = crate::time::now();
         let notes_style = self.lock.style.notes();
         let battery = self
             .providers
             .battery
             .map(|b| (b.percent, b.charge != Charge::Discharging));
+        let facts = Facts {
+            hour: now.hour,
+            minute: now.minute,
+            weekday: now.weekday,
+            day: now.day,
+            month: now.month,
+            battery,
+            user: person(),
+            ..Facts::default()
+        };
+        if panel.reveal >= 1.0 {
+            return facts;
+        }
         let mut events = Vec::new();
         if let Some(day) = NaiveDate::from_ymd_opt(now.year, now.month, now.day) {
             let minutes = |t: NaiveTime| {
@@ -119,22 +135,16 @@ impl Subline {
             .map(|p| Playing {
                 title: p.title.clone(),
                 artist: p.artist.clone(),
-                position: (p.position(Instant::now()).max(0) / 1_000_000) as u64,
+                position: (p.position(self.frame).max(0) / 1_000_000) as u64,
                 length: p.length.filter(|l| *l > 0).map(|l| (l / 1_000_000) as u64),
                 playing: p.playing(),
             });
         let facts = Facts {
-            hour: now.hour,
-            minute: now.minute,
-            weekday: now.weekday,
-            day: now.day,
-            month: now.month,
-            battery,
             wifi: crate::status::wifi(&self.providers.network),
             events,
-            notes: self.notes.per_app(self.lock.since, Instant::now(), titles),
+            notes: self.notes.per_app(self.lock.since, self.frame, titles),
             media,
-            user: person(),
+            ..facts
         };
         if self.settings.flag("lock.titles") {
             facts
@@ -150,10 +160,15 @@ impl Subline {
             reveal: unlock.reveal(frame),
             typed: unlock.typed(),
             shake: unlock.shake(frame),
-            note: panel_note(
-                matches!(unlock.stage, Stage::Checking { .. }),
-                unlock.waiting(frame),
-            ),
+            feedback: if let Some(seconds) = unlock.waiting(frame) {
+                Feedback::Busy(tr!("lock-wait", seconds = seconds))
+            } else {
+                match unlock.stage {
+                    Stage::Checking { .. } => Feedback::Busy(tr!("lock-checking")),
+                    Stage::Wrong { .. } => Feedback::Error(tr!("lock-wrong-password")),
+                    Stage::Locked | Stage::Typing | Stage::Waiting { .. } => Feedback::Ready,
+                }
+            },
             keys_top: self.osk_top().filter(|_| self.lock_keys_follow()),
         }
     }
@@ -165,16 +180,19 @@ impl Subline {
         view: Rectangle<i32, Logical>,
         renderer: &mut R,
         scale: f64,
-        panel: Panel,
+        mut panel: Panel,
         alpha: f32,
     ) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
     {
-        let m = model(&self.lock_facts(), panel);
+        if self.displays.index(output) != self.osk_shown() {
+            panel.keys_top = None;
+        }
+        let m = model(&self.lock_facts(&panel), panel);
         // The next minute's clock, a count down's next step or a player's next second: one timer
         // at a time.
-        let now = Instant::now();
+        let now = self.frame;
         let next = match (
             self.lock.unlock.waiting(self.frame),
             m.media.as_ref().is_some_and(|p| p.playing),
@@ -332,9 +350,22 @@ impl Subline {
                         self.lock_open();
                     }
                 } else if pulled == Pulled::Tapped {
-                    // The panel tapped calls the keyboard, as the greeter's password does.
-                    self.lock.keys_called = true;
-                    self.osk_wake();
+                    let keys = self
+                        .osk_top()
+                        .filter(|_| here.osk && self.lock_keys_follow());
+                    let layout = Layout::new(here.viewport, keys)
+                        .unlocking(self.lock.unlock.reveal(self.frame));
+                    if self.lock.style.shared_panel()
+                        && self
+                            .lock
+                            .down_at
+                            .is_some_and(|at| layout.button.to_f64().contains(at))
+                    {
+                        self.lock_submit();
+                    } else {
+                        self.lock.keys_called = true;
+                        self.osk_wake();
+                    }
                 } else {
                     self.lock_pulled(pulled);
                 }
@@ -357,7 +388,8 @@ impl Subline {
         if !self.lock.style.notes() {
             return false;
         }
-        let m = model(&self.lock_facts(), self.lock_panel());
+        let panel = self.lock_panel();
+        let m = model(&self.lock_facts(&panel), panel);
         let hit = notes::media_hits(&m, view)
             .into_iter()
             .find(|(r, _)| r.to_f64().contains(at))

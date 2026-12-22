@@ -1455,7 +1455,7 @@
       "focus-display-up": "as left and right, which the grids chapter names; its words tell up and down",
       "focus-right": "the other way of focus-left",
       "keep-awake": "a control center tile, seen at a glance",
-      "lock": "seen at a glance; login and lock have no tour",
+      "lock": "the password screen shows its own Unlock button and has no tour",
       "lock-hold": "a control center tile, seen at a glance",
       "move-tile-left": "a step further than moving focus; the overview's drag and the shortcuts page have it",
       "move-tile-right": "as move-tile-left",

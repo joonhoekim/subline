@@ -1,12 +1,15 @@
 //! What every lock style draws with: dot-matrix and shell text, rows of dots, rounded shapes,
-//! pictures drawn from SVG, status glyphs, app icons from the icon theme, and the pieces A–D
-//! share (the status row, the hint, the person's initial, the password field).
+//! pictures drawn from SVG, status glyphs, app icons from the icon theme, and the pieces
+//! shared by the styles.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
-use super::model::{Model, Panel};
+use super::{
+    auth::Feedback,
+    model::{Model, Panel},
+};
 use crate::{parts::figures as figure, render::ShellElement, status::Glyph, text::Label};
 
 pub const FG: [u8; 4] = [235, 235, 235, 255];
@@ -17,6 +20,8 @@ pub const FIELD: [u8; 4] = [44, 47, 53, 255];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
+    StartWithin(i32),
+    EndWithin(i32),
     Left,
     Right,
     Centre,
@@ -268,31 +273,6 @@ pub fn hint(
     ));
 }
 
-/// The person's initial in a circle `d` across, its top at `top`, centred on `x`.
-pub fn avatar(items: &mut Items, m: &Model, x: i32, top: i32, d: i32, alpha: f32) {
-    let rect = Rectangle::new((x - d / 2, top).into(), (d, d).into());
-    items.push((
-        Item::Text {
-            text: m.initial(),
-            size: (d as f64 * 0.4) as f32,
-            color: [255, 255, 255, 255],
-            x,
-            mid: top + d / 2,
-            align: Align::Centre,
-        },
-        alpha,
-    ));
-    let body = r##"<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b7fb5"/><stop offset="1" stop-color="#2e4466"/></linearGradient></defs><circle cx="50%" cy="50%" r="50%" fill="url(#g)"/>"##;
-    items.push((
-        Item::Picture {
-            rect,
-            svg: svg(rect.size, body),
-            detail: 1.0,
-        },
-        alpha,
-    ));
-}
-
 /// The rounded password field: a dot for each character typed and the caret, shaken sideways
 /// by a wrong one; under it, why it waits.
 pub fn field(
@@ -354,7 +334,7 @@ pub fn field(
         },
         alpha,
     ));
-    if let Some(note) = &panel.note {
+    if let Feedback::Busy(note) | Feedback::Error(note) = &panel.feedback {
         let size = 2.4 * u;
         items.push((
             Item::Text {
@@ -372,8 +352,8 @@ pub fn field(
 
 fn aligned(x: i32, w: i32, align: Align) -> i32 {
     match align {
-        Align::Left => x,
-        Align::Right => x - w,
+        Align::Left | Align::StartWithin(_) => x,
+        Align::Right | Align::EndWithin(_) => x - w,
         Align::Centre => x - w / 2,
     }
 }
@@ -465,7 +445,14 @@ where
                 mid,
                 align,
             } => {
-                let label = paint.label(&text, lock_size(size, paint.text_scale()), color, scale);
+                let size = lock_size(size, paint.text_scale());
+                let text = match align {
+                    Align::StartWithin(width) | Align::EndWithin(width) => {
+                        paint.fit(&text, size, width)
+                    }
+                    Align::Left | Align::Right | Align::Centre => text,
+                };
+                let label = paint.label(&text, size, color, scale);
                 let x = aligned(x, label.size.w, align);
                 out.extend(label.shell(
                     renderer,

@@ -1,11 +1,10 @@
 //! A style of one's own: the items its file lists, each where its anchor and offsets put it,
-//! drawn from the same model as the built-in styles, and one of their unlock panels.
+//! drawn from the same model as the built-in styles, with an optional field in the same style.
 
 use smithay::utils::{Logical, Rectangle};
 use subline_config::lock_style::{Background, Font, Kind, Panel, Style};
 
 use super::{
-    dots,
     draw::{self, Align, Item, Items, px, unit},
     model::{Hour, Model},
 };
@@ -27,33 +26,22 @@ pub fn layout(style: &Style, m: &Model, view: Rectangle<i32, Logical>) -> Items 
     let (away, near) = ((1.0 - reveal) as f32, reveal as f32);
     let mut items = Vec::new();
 
-    if near > 0.0 {
-        match style.panel {
-            Panel::Dots => dots::panel(
-                &mut items,
-                m,
-                view,
-                view.loc.x + px(7.0 * u),
-                view.size.w - px(14.0 * u),
+    if near > 0.0 && style.panel == Panel::Field {
+        let drop = px(6.0 * u * (1.0 - reveal));
+        draw::status_row(&mut items, m, view, true, near);
+        let (w, fh) = (px(62.0 * u), px(9.0 * u));
+        let y = view.loc.y + px(0.24 * view.size.h as f64) + drop;
+        draw::field(
+            &mut items,
+            &m.panel,
+            Rectangle::new(
+                (view.loc.x + (view.size.w - w) / 2, y).into(),
+                (w, fh).into(),
             ),
-            Panel::Field => {
-                let drop = px(6.0 * u * (1.0 - reveal));
-                draw::status_row(&mut items, m, view, true, near);
-                let (w, fh) = (px(62.0 * u), px(9.0 * u));
-                let y = view.loc.y + px(0.24 * view.size.h as f64) + drop;
-                draw::field(
-                    &mut items,
-                    &m.panel,
-                    Rectangle::new(
-                        (view.loc.x + (view.size.w - w) / 2, y).into(),
-                        (w, fh).into(),
-                    ),
-                    u,
-                    style.accent,
-                    near,
-                );
-            }
-        }
+            u,
+            style.accent,
+            near,
+        );
     }
 
     if away > 0.0 {

@@ -1,7 +1,6 @@
 //! Style E, dots: black, the clock and numbers in the system tab's dot font, the battery as lit
 //! dots in a row of 24, today as 24 hours lit where there are events and red at the hour now,
-//! each app's notifications as dots (red for those that came while locked). Pulled up, a small
-//! clock, PASSWORD and a dot for each character typed.
+//! each app's notifications as dots (red for those that came while locked).
 
 use smithay::utils::{Logical, Rectangle, Size};
 use subline_i18n::tr;
@@ -217,76 +216,7 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
         ));
     }
 
-    panel(&mut items, m, view, x0, inner);
     items
-}
-
-/// Pulled up: a small clock, PASSWORD and a dot for each character, from `x0` across `inner`.
-pub fn panel(items: &mut Items, m: &Model, view: Rectangle<i32, Logical>, x0: i32, inner: i32) {
-    let u = view.size.w.min(view.size.h) as f64 / 100.0;
-    let px = |v: f64| v.round() as i32;
-    let reveal = m.panel.reveal.clamp(0.0, 1.0);
-    let near = reveal as f32;
-    if near > 0.0 {
-        let drop = px(6.0 * u * (1.0 - reveal));
-        let mut y = view.loc.y + px(0.14 * view.size.h as f64) + drop;
-        let clock = 1.3 * u;
-        items.push((
-            Item::Numeral {
-                text: m.clock.clone(),
-                pitch: clock,
-                color: LIT,
-                x: x0,
-                top: y,
-                align: Align::Left,
-            },
-            near,
-        ));
-        y += numeral_size(&m.clock, clock).h + px(3.0 * u);
-        let label_h = px(3.0 * u);
-        items.push((
-            Item::Text {
-                text: tr!("lock-password").to_uppercase(),
-                size: (2.2 * u) as f32,
-                color: LABEL,
-                x: x0,
-                mid: y + label_h / 2,
-                align: Align::Left,
-            },
-            near,
-        ));
-        y += label_h + px(3.0 * u);
-        let (dot, gap) = (px(3.2 * u), px(2.6 * u));
-        let fits = ((inner + gap) / (dot + gap)).max(1) as usize;
-        let shown = m.panel.typed.max(6).min(fits);
-        let lit = m.panel.typed.min(shown);
-        let shake = px(m.panel.shake * 1.5 * dot as f64);
-        let w = shown as i32 * (dot + gap);
-        let colors = (0..shown)
-            .map(|i| if i < lit { LIT } else { UNLIT })
-            .collect();
-        items.push((
-            Item::Dots {
-                rect: Rectangle::new((x0 + shake, y).into(), (w, dot).into()),
-                colors,
-            },
-            near,
-        ));
-        y += dot + px(3.0 * u);
-        if let Some(note) = &m.panel.note {
-            items.push((
-                Item::Text {
-                    text: note.to_uppercase(),
-                    size: (2.2 * u) as f32,
-                    color: SOFT,
-                    x: x0,
-                    mid: y + label_h / 2,
-                    align: Align::Left,
-                },
-                near,
-            ));
-        }
-    }
 }
 
 #[cfg(test)]
@@ -365,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn pulled_up_it_shows_a_dot_for_each_character_and_low_battery_is_red() {
+    fn low_battery_is_red() {
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             let view = Rectangle::new((0, 0).into(), (952, 1520).into());
             let low = Facts {
@@ -373,20 +303,6 @@ mod tests {
                 notes: vec![],
                 ..facts()
             };
-            let m = model(
-                &low,
-                Panel {
-                    reveal: 1.0,
-                    typed: 4,
-                    ..Panel::default()
-                },
-            );
-            let items = layout(&m, view);
-            assert_eq!(
-                rows(&items),
-                [vec![LIT, LIT, LIT, LIT, UNLIT, UNLIT]],
-                "only the panel when fully up"
-            );
             let half = layout(
                 &model(
                     &low,
@@ -402,10 +318,6 @@ mod tests {
             assert!(
                 dots[0].iter().take(2).all(|c| *c == RED),
                 "low and discharging"
-            );
-            assert_eq!(
-                dots.last().unwrap().iter().filter(|c| **c == LIT).count(),
-                9
             );
         });
     }

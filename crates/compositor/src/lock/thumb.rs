@@ -1,12 +1,11 @@
 //! Style C, thumb: nearly black, the clock, the date and one line (how many notifications, the
-//! battery, what is next today) low on the left where a thumb holding the tablet reaches. Pulled
-//! up, the password field comes up with the keyboard, right above it.
+//! battery, what is next today) low on the left where a thumb holding the tablet reaches.
 
 use smithay::utils::{Logical, Rectangle};
 use subline_i18n::tr;
 
 use super::{
-    draw::{self, ACCENT, Align, Item, Items, MUTED, mid_of, px, unit},
+    draw::{ACCENT, Align, Item, Items, mid_of, px, unit},
     model::Model,
 };
 
@@ -29,45 +28,10 @@ fn line(m: &Model) -> String {
 pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
     let u = unit(view);
     let reveal = m.panel.reveal.clamp(0.0, 1.0);
-    let (away, near) = ((1.0 - reveal) as f32, reveal as f32);
+    let away = (1.0 - reveal) as f32;
     let x0 = view.loc.x + px(7.0 * u);
-    let inner = view.size.w - px(14.0 * u);
     let bottom = view.loc.y + view.size.h;
     let mut items = Vec::new();
-
-    if near > 0.0 {
-        let fh = px(9.0 * u);
-        let small = 2.4 * u;
-        let label = px(small * 1.25) + px(2.4 * u);
-        let rest = m
-            .panel
-            .keys_top
-            .filter(|t| *t < bottom)
-            .unwrap_or(bottom - px(0.4 * view.size.h as f64))
-            - px(3.0 * u);
-        // Up from under the screen's edge with the keyboard.
-        let field_bottom = rest + px((bottom + label + fh - rest) as f64 * (1.0 - reveal));
-        let top = field_bottom - fh;
-        items.push((
-            Item::Text {
-                text: tr!("lock-password"),
-                size: small as f32,
-                color: MUTED,
-                x: x0,
-                mid: mid_of(top - label, small),
-                align: Align::Left,
-            },
-            near,
-        ));
-        draw::field(
-            &mut items,
-            &m.panel,
-            Rectangle::new((x0, top).into(), (inner, fh).into()),
-            u,
-            ACCENT,
-            near,
-        );
-    }
 
     if away > 0.0 {
         let sink = px(8.0 * u * reveal);
@@ -133,10 +97,11 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lock::draw;
     use crate::lock::model::{Panel, model, tests::facts};
 
     #[test]
-    fn low_on_the_left_and_the_field_over_the_keyboard() {
+    fn low_on_the_left() {
         subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
             let view = Rectangle::new((0, 0).into(), (952, 1520).into());
             let items = layout(&model(&facts(), Panel::default()), view);
@@ -158,31 +123,6 @@ mod tests {
                     assert!(*mid > 1000 && *x < 200, "low on the left: {item:?}");
                 }
             }
-            let up = layout(
-                &model(
-                    &facts(),
-                    Panel {
-                        reveal: 1.0,
-                        keys_top: Some(1000),
-                        ..Panel::default()
-                    },
-                ),
-                view,
-            );
-            let field = up
-                .iter()
-                .find_map(|(i, _)| {
-                    if let Item::Bar { rect, .. } = i {
-                        Some(*rect)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap();
-            assert!(
-                field.loc.y + field.size.h <= 1000 && field.loc.y + field.size.h > 950,
-                "right above the keyboard: {field:?}"
-            );
         });
     }
 }

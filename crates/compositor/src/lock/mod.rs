@@ -5,6 +5,7 @@
 //! The black is there from the first locked frame; what fills it fades in over it, and fades
 //! away over the session once unlocked.
 
+pub(crate) mod auth;
 mod client;
 mod clock;
 mod dots;
@@ -29,7 +30,7 @@ use smithay::{
 };
 
 pub use client::Client;
-pub use model::{AppNotes, short_date};
+pub use model::AppNotes;
 pub use pam::Authenticator;
 pub use unlock::{Secret, Unlock, wipe};
 

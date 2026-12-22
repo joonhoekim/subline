@@ -49,16 +49,16 @@ User looks follow in a separate “My looks” group. Each shows its file name s
 
 Text on a pill filled with the accent color or the lit color is not set per look but chosen by one rule. If the look's text color (`text`) is at least 3:1 (WCAG's large text) against that fill it is the text color; otherwise it is whichever of the text color and the ground color (`ground`) differs more from that fill. The same rule chooses when the user changes the accent color.
 
-- The login screen's button (on the lit color) and the selected row of the user and session lists (on the accent color) use this.
+- The login and unlock buttons (on the lit color) and the selected row of the user and session lists (on the accent color) use this.
 - Elsewhere in the shell (white text on the accent color, such as the notification count) it is still the text color as it is. It moves to this rule when touched.
 
 ## Screens that follow
 
 | Follows | Screens |
 | --- | --- |
-| Colors and parts | Control center, home, dock, notifications (banner and panel), OSD, top bar, the overview's cell list, login screen |
+| Colors and parts | Control center, home, dock, notifications (banner and panel), OSD, top bar, the overview's cell list, login and unlock screens |
 | Colors only | On-screen keyboard, window switcher, chooser, the calendar, media and tray tabs, the control center's detail |
-| Does not follow | The rest of the overview (tiles, grid buttons), the settings app (GTK), the lock screen's black keyboard |
+| Does not follow | The rest of the overview (tiles, grid buttons), the settings app (GTK) |
 
 - The dot style (dot row, dot numbers, border cards) is not extended to the "colors only" places and the overview's grid buttons.
 - Of what was in the mockups, the home's row of dots for the 24 hours of today and the banner's new-notification dot change the layout, so they are not done.

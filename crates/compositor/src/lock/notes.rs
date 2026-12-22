@@ -1,13 +1,13 @@
 //! Style B, notifications: the background picture darkened, the clock and date at the top left,
 //! a card for each app with notifications (its icon, its name, how many or the last one's title
 //! when `lock.notification_summary` asks for it, how long ago), and what plays with its controls,
-//! which work without unlocking. Pulled up, the password field.
+//! which work without unlocking.
 
 use smithay::utils::{Logical, Rectangle};
 use subline_i18n::tr;
 
 use super::{
-    draw::{self, ACCENT, Align, FAINT, FG, Item, Items, MUTED, mid_of, px, svg, unit},
+    draw::{self, Align, FAINT, FG, Item, Items, MUTED, mid_of, px, svg, unit},
     model::{Model, minutes_seconds},
 };
 use crate::providers::MediaCommand;
@@ -87,28 +87,10 @@ fn control(command: &MediaCommand, playing: bool, rect: Rectangle<i32, Logical>)
 pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
     let u = unit(view);
     let reveal = m.panel.reveal.clamp(0.0, 1.0);
-    let (away, near) = ((1.0 - reveal) as f32, reveal as f32);
+    let away = (1.0 - reveal) as f32;
     let h = view.size.h as f64;
     let x0 = view.loc.x + px(7.0 * u);
     let mut items = Vec::new();
-
-    if near > 0.0 {
-        let drop = px(6.0 * u * (1.0 - reveal));
-        draw::status_row(&mut items, m, view, true, near);
-        let (w, fh) = (px(62.0 * u), px(9.0 * u));
-        let y = view.loc.y + px(0.14 * h) + drop;
-        draw::field(
-            &mut items,
-            &m.panel,
-            Rectangle::new(
-                (view.loc.x + (view.size.w - w) / 2, y).into(),
-                (w, fh).into(),
-            ),
-            u,
-            ACCENT,
-            near,
-        );
-    }
 
     if away > 0.0 {
         let lift = px(-8.0 * u * reveal);

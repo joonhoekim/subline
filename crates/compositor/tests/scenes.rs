@@ -307,6 +307,12 @@ fn lock() {
             &format!("14-lock-{}", style.unwrap_or("default")),
             None,
         );
+        if style.is_none() {
+            c.configure("version = 1\n[appearance]\nlook = \"dots\"\n");
+            c.tap((0.5, 0.45));
+            wait_for("the password keyboard", || c.state().osk.then_some(()));
+            shoot(&c, &dir, "14-unlock", None);
+        }
     }
 }
 
@@ -317,7 +323,13 @@ fn greeter() {
     let me = String::from_utf8(Command::new("id").arg("-un").output().unwrap().stdout).unwrap();
     let me = me.trim();
     // As the session left it, and in the looks whose accent the look's text does not read on.
-    for look in [None, Some("segment"), Some("braun")] {
+    for look in [
+        None,
+        Some("dots"),
+        Some("segment"),
+        Some("braun"),
+        Some("paper"),
+    ] {
         let home =
             std::env::temp_dir().join(format!("subline-scenes-greeter-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
@@ -357,8 +369,7 @@ fn greeter() {
         let name = look.map_or("15-greeter".to_owned(), |look| format!("15-greeter-{look}"));
         shoot(&c, &dir, &name, None);
         if look.is_some() {
-            // The session row is where a tap changes the picture: the rows above the password,
-            // whose place the battery's row and the clock's size move.
+            // A tap on the session row opens the picker.
             let rest = c.screenshot();
             let (w, h) = (rest.width as f64, rest.height as f64);
             (28..48)

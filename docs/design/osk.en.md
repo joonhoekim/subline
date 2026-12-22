@@ -205,7 +205,7 @@ Skins, shaders and sounds are all files that can be shared. The default is the c
 - `keyboard.skin` (empty follows the look) is separate per look ([Looks](looks.en.md)): so that a skin chosen in a dark look does not follow into a light look and make the characters invisible.
 - The file is `~/.config/subline/osk-skin/<name>.toml` and has the same form as the keyboard part of a look file: a few keyboard color roles (the rest come from that look, so a skin that writes only a few colors draws in any look) and the key drawing (fill, border, flat, corners, space between keys, text size, the language name on the space bar).
 - A skin changes only the drawing. The hit areas of the keys stay the same.
-- The black keyboard of the lock screen and the login screen do not follow the skin.
+- The keyboard on the lock and login screens uses the look's colors. Keyboard skins are disabled on both screens.
 - Reading is strict like shape files (one wrong thing gives the look's keyboard and one warning line), and it is read again at once when fixed. New skins can be created and edited in the settings app.
 - The keyboard's text is in the shell font. A font for the keyboard alone, and key shapes that follow the look's parts, are not decided ([Open questions](open-questions.en.md)).
 - Examples: `tools/osk-skins/` (`mint` colors, `outline` border keys).
