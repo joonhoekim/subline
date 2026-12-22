@@ -29,6 +29,7 @@
         default = pkgs.mkShell {
           inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.subline ];
           packages = with pkgs; [
+            adwaita-icon-theme
             cargo-nextest
             clippy
             rust-analyzer
