@@ -18,7 +18,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{IsAlive, Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle},
 };
 use subline_config::bind::{Bound, Opens};
 use subline_gesture::EdgeZone;
@@ -120,7 +120,7 @@ pub struct Slot {
     maximized: bool,
     /// 0 its own size, 1 maximized.
     full: Slide,
-    /// Away: told it is suspended, and out of the space.
+    /// Away: out of the space, and told it is suspended.
     paused: bool,
     /// What the window was last asked for.
     size: Option<(i32, i32)>,
@@ -602,7 +602,7 @@ impl Subline {
         Some((rest.size.w.max(1), (rest.size.h - bounds.bar as i32).max(1)))
     }
 
-    /// The size the window of drawer `i` is asked for, its states, and whether it is suspended.
+    /// The size the window of drawer `i` is asked for, and its states.
     fn drawer_configure(&mut self, i: usize) {
         let Some(window) = self.drawers.slots[i].window.clone() else {
             return;
@@ -615,10 +615,8 @@ impl Subline {
                 .iter()
                 .any(|d| d.desk.tiles.stows(&window));
         let size = self.drawer_size(i).filter(|_| !leaving);
-        let (keys, paused) = (
-            self.drawers.keys.as_ref() == Some(&window),
-            self.drawers.slots[i].paused,
-        );
+        let keys = self.drawers.keys.as_ref() == Some(&window);
+        let suspended = self.suspended(&window);
         let toplevel = window.toplevel().unwrap();
         toplevel.with_pending_state(|state| {
             if let Some(size) = size {
@@ -633,16 +631,12 @@ impl Subline {
                 state.states.set(s);
             }
             state.states.unset(xdg_toplevel::State::Fullscreen);
-            for (s, on) in [
-                (xdg_toplevel::State::Activated, keys),
-                (xdg_toplevel::State::Suspended, paused),
-            ] {
-                if on {
-                    state.states.set(s);
-                } else {
-                    state.states.unset(s);
-                }
+            if keys {
+                state.states.set(xdg_toplevel::State::Activated);
+            } else {
+                state.states.unset(xdg_toplevel::State::Activated);
             }
+            crate::suspended::set_suspended(&window, state, suspended);
         });
         if toplevel.is_initial_configure_sent() {
             toplevel.send_pending_configure();
@@ -826,6 +820,13 @@ impl Subline {
         }
     }
 
+    /// `window`'s drawer is away.
+    pub fn drawer_paused(&self, window: &Window) -> bool {
+        self.drawers
+            .slot_of(window)
+            .is_some_and(|i| self.drawers.slots[i].paused)
+    }
+
     /// `window` is in a drawer that is not on screen.
     pub fn drawer_hides(&self, window: &Window) -> bool {
         self.drawers
@@ -905,8 +906,6 @@ impl Subline {
 
     /// `window`, no drawer's any more, is a tile of the grid at hand and draws again.
     fn drawer_to_tile(&mut self, window: &Window) {
-        let toplevel = window.toplevel().unwrap();
-        toplevel.with_pending_state(|state| state.states.unset(xdg_toplevel::State::Suspended));
         let grid = self.grid_at_hand();
         self.tiles_change(grid, |s| s.layout_mut().add_window(window.clone()));
         self.home_gives_way();
@@ -1017,14 +1016,7 @@ impl Subline {
         };
         self.drawers.slots[i].window = None;
         self.drawers.slots[i].size = None;
-        if std::mem::take(&mut self.drawers.slots[i].paused) && window.alive() {
-            let toplevel = window.toplevel().unwrap();
-            let changed = toplevel
-                .with_pending_state(|state| state.states.unset(xdg_toplevel::State::Suspended));
-            if changed && toplevel.is_initial_configure_sent() {
-                toplevel.send_pending_configure();
-            }
-        }
+        self.drawers.slots[i].paused = false;
         if self.drawers.keys.as_ref() == Some(window) {
             self.drawers.keys = None;
         }

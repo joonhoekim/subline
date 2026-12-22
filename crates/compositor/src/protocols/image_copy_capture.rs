@@ -5,6 +5,7 @@
 //! copy when the session asks for it (paint_cursors) and is not offered alone.
 
 use smithay::{
+    desktop::Window,
     output::{Output, WeakOutput},
     utils::IsAlive,
     wayland::{
@@ -50,6 +51,16 @@ impl ImageCopyCapture {
             ),
             sessions: Vec::new(),
         }
+    }
+
+    /// The windows copied through a session.
+    pub fn windows(&self) -> impl Iterator<Item = Window> {
+        self.sessions
+            .iter()
+            .filter_map(|s| match Subline::capture_source(&s.source())? {
+                Source::Window(window) => Some(window),
+                Source::Output(_) => None,
+            })
     }
 }
 

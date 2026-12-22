@@ -34,6 +34,20 @@ A display starts drawing a frame not right after the flip but at the time that i
 - For a frame that had nothing to put out, and for a frame whose commit came too late to make the next vblank, it is sent by a timer at the place of that vblank. The client draws the next one without waiting for that frame to be shown.
 - The windows of a display that has not heard a callback for more than one period hear it as soon as a redraw is requested. This keeps an app that takes more than one period to draw a frame from drawing once every two periods because it waits for the flip.
 
+### Windows that cannot be seen
+
+A window that cannot be seen is told `suspended` of `xdg_toplevel`. With it an app stops drawing and knows that the user is not looking (a terminal marking new output, for example).
+
+- The windows told: those on a grid that no display shows, those in a closed drawer, a stashed picture-in-picture (`pip.stash_pause`), and tiles that a fullscreen window of the same cell covers whole. Once the lock has been shown on every display, and while the screens are off, it is every window.
+- The other cells of a grid that is shown are not told. The slightest push of a finger brings them into sight.
+- A fullscreen window counts as covering only when it draws the whole view opaque (an opaque region, or a buffer without alpha). A window behind a translucent terminal is seen. The dialogs of a covered tile are not told.
+- When the grid changes, the grid left is drawn while it fades, so it is told once it has gone. For the grid arrived at, the state is taken back at the change.
+- **When it is taken back**: before the first frame in which the window is seen again is drawn. That frame has the picture the window drew last, and the app draws anew at once.
+- A window that is being shared (a window session of `ext-image-copy-capture`) is not told. If it is on no display, it receives callbacks at the frames of the main display. Without callbacks the shared picture would stand still. Taking one picture with `subline msg shot` does not wake the window and gives its last picture.
+- A window that has drawn nothing yet is not told, because some apps would then not draw their first picture.
+- A configure is sent only when something changed. None is sent for each step of a gesture, and none to a client below `xdg_wm_base` 6.
+- **Relation to callbacks**: the two are separate. A window whose grid is not shown, one in a closed drawer and a stashed picture-in-picture receive no callbacks either. A tile behind a fullscreen window is placed on the display and goes on receiving them, and so do windows behind the lock. With the screens off there are no frames, so no window receives any. From callbacks that stopped alone an app cannot tell being hidden from a slow compositor, which is why the state is told.
+
 ### Sending callbacks late
 
 With `display.late_frame_callbacks` (off by default, and only when `display.late_latch` is on) on, callbacks are sent not at the flip but at "the next vblank − the time the compositor draws ahead − the time given to the windows".

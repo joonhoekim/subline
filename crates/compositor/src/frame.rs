@@ -34,7 +34,7 @@ use crate::{
     state::{State, Subline},
 };
 
-/// Windows no display shows still hear about once a second, as niri does.
+/// A window whose display draws no frames still hears about once a second, at the others' frames.
 const THROTTLE: Duration = Duration::from_millis(995);
 
 /// A display that showed nothing for this long has vblanks no longer told from its last.
@@ -226,6 +226,7 @@ impl State {
         if !captures.is_empty() {
             backend.capture(sub, output, captures);
         }
+        sub.suspended_follow();
         sub.frame_aim(output);
         let rendered = backend.render(sub, output);
         sub.frame_rendered(output, rendered, began.elapsed());
@@ -920,7 +921,7 @@ impl Subline {
     }
 
     /// Frame callbacks for the windows (with their popups) laid out around `output`'s view, and
-    /// for those no display shows once they are overdue; for its layer surfaces and lock surface.
+    /// for those of the other displays once they are overdue; for its layer surfaces and lock surface.
     fn send_frames(&self, output: &Output) {
         let time = self.start_time.elapsed();
         let view = self.space.output_geometry(output);
@@ -931,6 +932,9 @@ impl Subline {
             window.send_frame(output, time, Some(THROTTLE), |_, _| {
                 here.then(|| output.clone())
             });
+        }
+        for window in self.captured_frames(output) {
+            window.send_frame(output, time, Some(THROTTLE), |_, _| Some(output.clone()));
         }
         self.input_popup_frames(output, time, THROTTLE);
         self.layers_send_frames(output, time, THROTTLE);

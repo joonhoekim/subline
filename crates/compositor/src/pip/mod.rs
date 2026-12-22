@@ -49,7 +49,7 @@ pub struct Entry {
     /// Where it rests when it is not snapped to its corner, as `Bounds::rest` takes it.
     free: Option<(f64, f64)>,
     pub stashed: Option<Side>,
-    /// Told it is suspended and sent no frame callbacks while put away.
+    /// Sent no frame callbacks while put away, and told it is suspended.
     paused: bool,
     /// What the app was last asked for; none until its first buffer says its shape.
     pub size: Option<(i32, i32)>,
@@ -410,35 +410,15 @@ impl Subline {
         }
     }
 
-    /// Tells the app its window is suspended (it may stop drawing), or not any more.
-    fn pip_suspend(&self, window: &Window, suspended: bool) {
-        let toplevel = window.toplevel().unwrap();
-        let changed = toplevel.with_pending_state(|state| {
-            if suspended {
-                state.states.set(xdg_toplevel::State::Suspended)
-            } else {
-                state.states.unset(xdg_toplevel::State::Suspended)
-            }
-        });
-        if changed && toplevel.is_initial_configure_sent() {
-            toplevel.send_pending_configure();
-        }
-    }
-
     /// Each window put away draws no more, if the settings say so; one brought out draws again.
     pub fn pip_pause_follow(&mut self) {
         let pause = self.settings.flag("pip.stash_pause");
-        let mut changed = Vec::new();
         for e in &mut self.pip.entries {
             let want = pause && e.stashed.is_some();
             if e.paused != want {
                 e.paused = want;
-                changed.push((e.window.clone(), want));
+                tracing::debug!(paused = want, "picture in picture drawing");
             }
-        }
-        for (window, paused) in changed {
-            tracing::debug!(paused, "picture in picture drawing");
-            self.pip_suspend(&window, paused);
         }
     }
 

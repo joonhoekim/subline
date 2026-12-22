@@ -1042,14 +1042,24 @@ impl crate::panel::Panel {
                         });
                     }
                     // A radio says where it is (the network it is on, on its way) where the name
-                    // would be: the icon tells which it is.
-                    let told = row.radio.is_some()
+                    // would be, and keep awake that an app holds it: the icon tells which it is.
+                    let told = (row.radio.is_some() || tile == Tile::KeepAwake)
                         && on.is_some()
                         && !line.is_empty()
                         && line != tr!("control-on")
                         && line != tr!("control-off");
-                    let name = if told { line } else { name };
-                    let name = paint.fit(&name, FONT_SMALL, rect.size.w + SPACE_S);
+                    let room = rect.size.w + SPACE_S;
+                    let name = match told {
+                        // Cut, it would not say what holds the machine awake.
+                        true if tile == Tile::KeepAwake
+                            && paint.width(&line, FONT_SMALL) > room =>
+                        {
+                            tr!("control-keep-awake-held-short")
+                        }
+                        true => line,
+                        false => name,
+                    };
+                    let name = paint.fit(&name, FONT_SMALL, room);
                     let w = paint.width(&name, FONT_SMALL);
                     let name_y = circle.loc.y + ICON_D + 6 + line_h(FONT_SMALL, ts) / 2;
                     canvas.texts.push(Text {

@@ -14,6 +14,7 @@ control-power-saver = Power Saver
 control-lock-hold = Hold Off Lock
 control-keep-awake = Keep Awake
 control-keep-awake-held = Held by an app
+control-keep-awake-held-short = By an app
 control-keep-awake-none = No app keeps the machine awake now
 control-keep-awake-screen = Keeping the screen on
 control-keep-awake-sleep = Holding only sleep off

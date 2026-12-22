@@ -11,7 +11,7 @@ These are the Wayland globals subline offers, and what apps and desktop tools ca
 | `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1` | Every app | |
 | `wl_data_device_manager` | Every app | Clipboard and [drag and drop](dnd.en.md) |
 | `zwp_primary_selection_device_manager_v1` | Terminals, editors, browsers | Selected text is pasted with the middle button. As with the clipboard, only the app that has the keyboard hears the current one |
-| `xdg_wm_base` | Every app | A window is placed in the grid, and a window with a parent is placed as a dialog over its parent. Fullscreen requests are accepted ([Fullscreen](fullscreen.en.md)), maximize and minimize requests are not |
+| `xdg_wm_base` | Every app | A window is placed in the grid, and a window with a parent is placed as a dialog over its parent. Fullscreen requests are accepted ([Fullscreen](fullscreen.en.md)), maximize and minimize requests are not. A window that cannot be seen is told `suspended` (from version 6, [Frames](frames.en.md)) |
 | `xdg_wm_dialog_v1` | GTK4 | The modal hint is only accepted. A dialog is placed over its parent anyway |
 | `zxdg_decoration_manager_v1` | GTK, Qt, Chromium, Firefox | Whatever is requested, the answer is server-side decoration. The app does not draw a title bar and subline does not draw decorations either, so a window appears in its tile without a border. Dialogs are the same |
 | `zxdg_exporter_v2`, `zxdg_importer_v2` | Portal dialogs | A dialog takes a window of another process as its parent and is placed over it |

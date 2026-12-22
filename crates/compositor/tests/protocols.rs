@@ -96,6 +96,8 @@ struct State {
     idle: Vec<&'static str>,
     decoration: Option<Mode>,
     configured: Option<(u32, (i32, i32))>,
+    /// Configures heard, whatever they said.
+    configures: u32,
     entered: bool,
     locked: bool,
     relative: (f64, f64),
@@ -301,6 +303,32 @@ fn a_sandboxed_client_sees_no_privileged_globals() {
         "wp_security_context_manager_v1",
     ] {
         assert!(!seen.iter().any(|g| g == p), "{p} is hidden from a sandbox");
+    }
+}
+
+/// `suspended` came with version 6 of xdg_wm_base: this window is bound at 1.
+#[test]
+fn a_window_of_an_older_version_hears_nothing_of_the_dark() {
+    let compositor = Compositor::start("1280x800");
+    let mut client = Client::connect(&compositor);
+    let (surface, _toplevel) = client.window("test.old");
+    surface.commit();
+    client.until("configure", |s| s.configured.is_some());
+    let size = client.state.configured.unwrap().1;
+    let _buffer = client.draw(&surface, size);
+    let new = compositor.open_still("test.new", 0xff3366cc);
+    client.roundtrip();
+    let size = client.state.configured.unwrap().1;
+    let _buffer = client.draw(&surface, size);
+    client.roundtrip();
+    let told = client.state.configures;
+    for on in [false, true] {
+        compositor.send(Request::ScreenPower(on));
+        wait_for("the newer window told", || {
+            (new.suspended.load(Ordering::Relaxed) != on).then_some(())
+        });
+        client.roundtrip();
+        assert_eq!(client.state.configures, told, "screen on: {on}");
     }
 }
 
@@ -996,6 +1024,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for State {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg.ack_configure(serial);
+            state.configures += 1;
             let size = state.configured.map_or((640, 480), |c| c.1);
             state.configured = Some((serial, size));
         }

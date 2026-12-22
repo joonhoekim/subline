@@ -159,6 +159,16 @@ impl WindowFades {
         self.appearing.push((window.clone(), None));
     }
 
+    /// Whether `window` shows as it is laid out: come in, and at its size.
+    pub fn rests(&self, window: &Window) -> bool {
+        !self.morphs(window)
+            && !self.appearing.iter().any(|(w, _)| w == window)
+            && !self
+                .resizing
+                .iter()
+                .any(|r| &r.window == window && r.morph.is_some())
+    }
+
     /// Whether `window` waits for its first frame to fade in.
     pub fn waits(&self, window: &Window) -> bool {
         self.appearing

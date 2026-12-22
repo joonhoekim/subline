@@ -11,7 +11,7 @@ subline이 내놓는 Wayland 전역과, 앱과 데스크톱 도구가 그것으�
 | `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1` | 모든 앱 | |
 | `wl_data_device_manager` | 모든 앱 | 클립보드와 [끌어 놓기](dnd.md) |
 | `zwp_primary_selection_device_manager_v1` | 터미널, 편집기, 브라우저 | 고른 글을 가운데 버튼으로 붙인다. 클립보드처럼 키보드를 가진 앱만 지금 것을 듣는다 |
-| `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로 놓인다. 전체 화면 요청은 받고([전체 화면](fullscreen.md)), 최대화·최소화 요청은 받지 않는다 |
+| `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로 놓인다. 전체 화면 요청은 받고([전체 화면](fullscreen.md)), 최대화·최소화 요청은 받지 않는다. 보이지 않는 창에는 `suspended`를 알린다(버전 6부터, [프레임](frames.md)) |
 | `xdg_wm_dialog_v1` | GTK4 | 모달 표시는 받기만 한다. 대화상자는 원래 부모 위에 놓인다 |
 | `zxdg_decoration_manager_v1` | GTK, Qt, Chromium, Firefox | 무엇을 청하든 서버 쪽 장식이라고 답한다. 앱은 제목줄을 그리지 않고 subline도 장식을 그리지 않으므로, 창은 타일 안에서 테두리 없이 보인다. 대화상자도 같다 |
 | `zxdg_exporter_v2`, `zxdg_importer_v2` | 포털의 대화상자 | 다른 프로세스의 창을 부모로 삼아 그 위의 대화상자가 된다 |

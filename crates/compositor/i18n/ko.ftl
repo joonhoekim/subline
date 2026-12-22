@@ -14,6 +14,7 @@ control-power-saver = 절전
 control-lock-hold = 잠금 미루기
 control-keep-awake = 깨어 있기
 control-keep-awake-held = 앱이 막는 중
+control-keep-awake-held-short = 앱이 막음
 control-keep-awake-none = 지금 잠들지 않게 막는 앱이 없어요
 control-keep-awake-screen = 화면을 켜 두는 앱
 control-keep-awake-sleep = 잠만 막는 앱
