@@ -17,6 +17,8 @@ The panel pulled down from the top center. It holds notifications and attention 
 - Korean breaks lines at word boundaries.
 - The icon's place uses whichever exists first of: the picture the notification sent as pixels (`image-data`), a picture path (`image-path`), the app icon (the specification's priority). It is fitted to the icon size, keeping its aspect ratio. A large picture such as a photo is also shown only at icon size.
 - A tap goes to the notification's default action. If there is none, it goes to that app's window. With `notifications.find_by_pid` on, the window of the process that sent the notification is looked for first.
+- When the default action or a button is pressed, the app is told an activation token and then the action. With that token the app can bring its window forward within 10 seconds. It does not matter how long ago the notification came, or whether the session was locked in between.
+- If the program that sent it has ended by the time it is pressed (it is no longer on the bus), there is no app to hear it, so the shell goes to that app's window, and with no window it opens the app that the notification's desktop entry names.
 
 ## Banners
 

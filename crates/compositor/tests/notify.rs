@@ -6,7 +6,11 @@ use std::{
     process::Child,
 };
 
-use common::{Bus, Compositor, client::TestWindow, wait_for};
+use common::{
+    Bus, Compositor,
+    client::{Ask, TestWindow},
+    wait_for,
+};
 use subline_ipc::{Action, Request};
 
 fn start(bus: &Bus) -> Compositor {
@@ -874,4 +878,143 @@ fn a_stack_tag_is_ordinary_and_progress_notes_are_kept_to_sixteen() {
             .iter()
             .any(|n| n.id == tagged)
     );
+}
+
+const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A click on a note as its app hears it: the token, then the action, both for `id`.
+fn clicked(bus: &zbus::blocking::Connection, id: u32) -> std::sync::mpsc::Receiver<String> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.Notifications")
+        .unwrap()
+        .build();
+    let signals = zbus::blocking::MessageIterator::for_match_rule(rule, bus, Some(64)).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut token = None;
+        for signal in signals.map_while(Result::ok) {
+            let member = signal.header().member().unwrap().to_string();
+            let Ok((of, what)) = signal.body().deserialize::<(u32, String)>() else {
+                continue;
+            };
+            match member.as_str() {
+                "ActivationToken" if of == id => token = Some(what),
+                "ActionInvoked" if of == id => {
+                    let _ = tx.send(token.take().expect("the token comes first"));
+                    return;
+                }
+                _ => {}
+            }
+        }
+    });
+    rx
+}
+
+/// A note of `app`'s with a default action, sent over `conn`.
+fn note_of(conn: &zbus::blocking::Connection, app: &str) -> u32 {
+    let hints =
+        std::collections::HashMap::from([("desktop-entry", zbus::zvariant::Value::from(app))]);
+    let actions: &[&str] = &["default", ""];
+    conn.call_method(
+        Some("org.freedesktop.Notifications"),
+        "/org/freedesktop/Notifications",
+        Some("org.freedesktop.Notifications"),
+        "Notify",
+        &(app, 0u32, "", "Done", "", actions, hints, -1i32),
+    )
+    .unwrap()
+    .body()
+    .deserialize()
+    .unwrap()
+}
+
+fn connected(bus: &Bus) -> zbus::blocking::Connection {
+    zbus::blocking::connection::Builder::address(bus.address.as_str())
+        .unwrap()
+        .build()
+        .unwrap()
+}
+
+fn focused(compositor: &Compositor, app: &str) {
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+}
+
+/// Taps the newest card in the notification list.
+fn tap_first_card(compositor: &Compositor) {
+    compositor.wait_still();
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.4, 0.11), (30_000, 0.4, 0.11)]);
+}
+
+#[test]
+fn a_note_acted_on_brings_its_apps_window_forward_by_the_token() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let app = TestWindow::open(&compositor.wayland, "test.app", 0xff404040);
+    focused(&compositor, "test.app");
+    let _other = TestWindow::open(&compositor.wayland, "test.other", 0xff808080);
+    focused(&compositor, "test.other");
+    let conn = connected(&bus);
+
+    // On its banner.
+    let id = note_of(&conn, "test.app");
+    let told = clicked(&conn, id);
+    wait_for("banner", || {
+        (compositor.state().banner == Some(id)).then_some(())
+    });
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.3, 0.05), (30_000, 0.3, 0.05)]);
+    app.ask_now(Ask::Activate(told.recv_timeout(WAIT).unwrap()));
+    focused(&compositor, "test.app");
+
+    // In the list, after the session was locked and unlocked.
+    let _third = TestWindow::open(&compositor.wayland, "test.third", 0xff202020);
+    focused(&compositor, "test.third");
+    let id = note_of(&conn, "test.app");
+    let told = clicked(&conn, id);
+    compositor.action(Action::Lock);
+    wait_for("locked", || {
+        (compositor.state().power.lock == "locked").then_some(())
+    });
+    compositor.send(Request::Power(subline_ipc::PowerHook::Unlock));
+    wait_for("unlocked", || (!compositor.state().locked).then_some(()));
+    tap_first_card(&compositor);
+    app.ask_now(Ask::Activate(told.recv_timeout(WAIT).unwrap()));
+    focused(&compositor, "test.app");
+}
+
+#[test]
+fn a_note_whose_sender_ended_brings_the_app_forward_or_opens_it() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let app = TestWindow::open(&compositor.wayland, "test.app", 0xff404040);
+    focused(&compositor, "test.app");
+    let _other = TestWindow::open(&compositor.wayland, "test.other", 0xff808080);
+    focused(&compositor, "test.other");
+    let conn = connected(&bus);
+    note_of(&conn, "test.app");
+    drop(conn);
+    tap_first_card(&compositor);
+    focused(&compositor, "test.app");
+
+    drop(app);
+    focused(&compositor, "test.other");
+    let apps = compositor.data_home().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let opened = compositor.dir().join("opened");
+    std::fs::write(
+        apps.join("test.app.desktop"),
+        format!(
+            "[Desktop Entry]\nType=Application\nName=App\nExec=touch {}\n",
+            opened.display()
+        ),
+    )
+    .unwrap();
+    let conn = connected(&bus);
+    note_of(&conn, "test.app");
+    drop(conn);
+    tap_first_card(&compositor);
+    wait_for("the app opened", || opened.exists().then_some(()));
 }

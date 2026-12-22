@@ -9,6 +9,7 @@ use std::{
 };
 
 use smithay_client_toolkit::{
+    activation::{ActivationHandler, ActivationState, RequestData},
     compositor::{CompositorHandler, CompositorState},
     delegate_registry,
     output::{OutputHandler, OutputState},
@@ -114,6 +115,8 @@ pub enum Ask {
     Sync(Arc<AtomicBool>),
     /// A new title, as a page's changes.
     Title(String),
+    /// It asks to come forward with this xdg-activation token.
+    Activate(String),
     /// A second window of no app_id and no parent, with this title: a browser's video window.
     Second(String),
     /// That second window (or the dialog) goes.
@@ -552,6 +555,9 @@ fn run(
             Some(Ask::Sync(done)) => {
                 Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed))
             }
+            Some(Ask::Activate(token)) => ActivationState::bind(&globals, &qh)
+                .expect("xdg_activation_v1")
+                .activate::<State>(state.window.wl_surface(), token),
             Some(Ask::Title(title)) => state.window.set_title(title),
             Some(Ask::Enable) => {
                 if let Some(input) = &state.text_input {
@@ -1283,6 +1289,12 @@ impl wayland_client::Dispatch<WpViewport, ()> for State {
         _: &QueueHandle<Self>,
     ) {
     }
+}
+
+impl ActivationHandler for State {
+    type RequestUdata = ();
+
+    fn new_token(&mut self, _: String, _: &RequestData<()>) {}
 }
 
 delegate_registry!(State);

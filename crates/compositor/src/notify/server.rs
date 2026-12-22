@@ -19,6 +19,8 @@ pub(super) const IFACE: &str = "org.freedesktop.Notifications";
 pub enum Message {
     Notify(Box<Note>),
     Close(u32),
+    /// A note was acted on whose sender had left the bus.
+    SenderGone(Sent),
     /// The name taken (or not), from the thread that asked the bus for it.
     Served(zbus::Result<zbus::blocking::Connection>),
 }
@@ -103,6 +105,7 @@ impl Server {
             icon: icon.map(|s| s.strip_prefix("file://").map(str::to_owned).unwrap_or(s)),
             desktop: text("desktop-entry"),
             pid,
+            sender: header.sender().map(|s| s.to_string()),
             summary: plain(&summary),
             body: plain(&body),
             actions: actions
@@ -179,6 +182,7 @@ impl Subline {
             return;
         }
         self.notes.bus.starting = true;
+        self.notes.bus.tx = Some(tx.clone());
         let spawned = std::thread::Builder::new()
             .name("notifications".into())
             .spawn(move || {
@@ -269,6 +273,7 @@ impl Subline {
                     self.wake_at(at);
                 }
             }
+            Message::SenderGone(sent) => self.notes_sender_gone(&sent),
             Message::Close(id) => self.notes_remove(id, 3),
             Message::Served(conn) => self.notes_served(conn),
         }
