@@ -720,6 +720,7 @@ impl Subline {
             (Some(key), Some(answer)) => answer(self, &key),
             (None, Some(_)) => {}
             (Some(key), None) => {
+                self.notes_look_for_sender(id);
                 // Sent first so the app can bring its window forward when it acts.
                 let token = self
                     .protocols
@@ -749,7 +750,6 @@ impl Subline {
                 {
                     tracing::warn!(%err, "ActionInvoked");
                 }
-                self.notes_look_for_sender(id);
             }
             (None, None) => {
                 let sent = Sent::of(note);
@@ -771,11 +771,16 @@ impl Subline {
 
     /// The window of what sent a note comes forward; whether there is one.
     fn notes_go_to_sender(&mut self, sent: &Sent) -> bool {
-        let names: Vec<String> = [sent.desktop.as_deref(), Some(sent.app.as_str())]
-            .into_iter()
-            .flatten()
-            .map(str::to_lowercase)
-            .collect();
+        let desktop = sent.desktop.as_deref();
+        let names: Vec<String> = [
+            desktop,
+            desktop.and_then(|d| d.strip_suffix(".desktop")),
+            Some(sent.app.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::to_lowercase)
+        .collect();
         let named = |w: &&Window| {
             crate::state::window_app_id(w)
                 .map(|a| a.to_lowercase())
@@ -789,37 +794,54 @@ impl Subline {
             .pid
             .filter(|_| self.settings.flag("notifications.find_by_pid"));
         let by_pid = |w: &&Window| pid.is_some() && self.window_pid(w) == pid;
-        let window = self
+        let all: Vec<Window> = self
             .all_windows()
-            .find(by_pid)
-            .or_else(|| self.all_windows().find(named))
-            .cloned();
-        if let Some(window) = &window {
+            .chain(self.drawers.windows())
+            .cloned()
+            .collect();
+        let all = crate::switcher::by_recent(self.switcher.recent(), &all);
+        let window = all.iter().find(by_pid).or_else(|| all.iter().find(named));
+        if let Some(window) = window {
             self.go_to_window(window);
         }
         window.is_some()
     }
 
-    /// Asks the bus, on a thread of its own, whether what sent note `id` is still there to hear
-    /// that it was acted on; `Message::SenderGone` says when it is not.
+    /// Asks the bus whether what sent note `id` is there to hear that it was acted on, before it
+    /// is told: it may end as soon as it hears. The answer is waited for on a thread of its own,
+    /// and `Message::SenderGone` says when it is not there.
     fn notes_look_for_sender(&self, id: u32) {
         let (Some(note), Some(conn), Some(tx)) = (
             self.notes.find(id),
-            self.notes.bus.conn.clone(),
+            &self.notes.bus.conn,
             self.notes.bus.tx.clone(),
         ) else {
             return;
         };
-        let Some(Ok(sender)) = note.sender.as_deref().map(zbus::names::BusName::try_from) else {
+        let Some(sender) = &note.sender else {
             return;
         };
-        let (sender, sent) = (sender.to_owned(), Sent::of(note));
+        let ask = zbus::Message::method_call("/org/freedesktop/DBus", "NameHasOwner")
+            .and_then(|m| m.destination("org.freedesktop.DBus"))
+            .and_then(|m| m.interface("org.freedesktop.DBus"))
+            .and_then(|m| m.build(&(sender,)));
+        let answers = zbus::blocking::MessageIterator::from(conn);
+        let ask = match ask.and_then(|ask| conn.send(&ask).map(|()| ask)) {
+            Ok(ask) => ask.primary_header().serial_num(),
+            Err(err) => {
+                tracing::warn!(%err, "NameHasOwner");
+                return;
+            }
+        };
+        let sent = Sent::of(note);
         let spawned = std::thread::Builder::new()
             .name("note-sender".into())
             .spawn(move || {
-                let there = zbus::blocking::fdo::DBusProxy::new(&conn)
-                    .and_then(|bus| Ok(bus.name_has_owner(sender)?));
-                if matches!(there, Ok(false)) {
+                let answer = answers
+                    .map_while(Result::ok)
+                    .find(|m| m.header().reply_serial() == Some(ask));
+                let there = answer.map(|m| m.body().deserialize::<bool>());
+                if matches!(there, Some(Ok(false))) {
                     let _ = tx.send(Message::SenderGone(sent));
                 }
             });
@@ -834,7 +856,7 @@ impl Subline {
         if self.lock.locked() || self.notes_go_to_sender(sent) {
             return;
         }
-        if let Some(app) = sent.desktop.as_deref().and_then(|d| self.home.find(d)) {
+        if let Some(app) = sent.desktop.as_deref().and_then(|d| self.home.of_entry(d)) {
             self.app_launch(app, None);
         }
     }

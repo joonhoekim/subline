@@ -1018,3 +1018,115 @@ fn a_note_whose_sender_ended_brings_the_app_forward_or_opens_it() {
     tap_first_card(&compositor);
     wait_for("the app opened", || opened.exists().then_some(()));
 }
+
+/// An installed app that leaves a mark when it is opened; where the mark is.
+fn installed(compositor: &Compositor, id: &str) -> std::path::PathBuf {
+    let apps = compositor.data_home().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let opened = compositor.dir().join(format!("opened-{id}"));
+    std::fs::write(
+        apps.join(format!("{id}.desktop")),
+        format!(
+            "[Desktop Entry]\nType=Application\nName={id}\nExec=touch {}\n",
+            opened.display()
+        ),
+    )
+    .unwrap();
+    opened
+}
+
+#[test]
+fn a_sender_that_leaves_once_it_heard_the_click_was_there_to_hear_it() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let opened = installed(&compositor, "test.app");
+    let after = installed(&compositor, "test.after");
+    for _ in 0..8 {
+        // As `notify-send --action` does: it says what was clicked and ends.
+        let conn = connected(&bus);
+        let id = note_of(&conn, "test.app");
+        let told = clicked(&conn, id);
+        let left = std::thread::spawn(move || {
+            told.recv_timeout(WAIT).unwrap();
+            conn.close().unwrap();
+        });
+        tap_first_card(&compositor);
+        left.join().unwrap();
+        wait_for("the list closes", || {
+            (compositor.state().panel_rect.is_none()).then_some(())
+        });
+    }
+    let conn = connected(&bus);
+    note_of(&conn, "test.after");
+    drop(conn);
+    tap_first_card(&compositor);
+    wait_for("one whose sender had ended", || {
+        after.exists().then_some(())
+    });
+    assert!(!opened.exists(), "opened beside what heard the click");
+}
+
+#[test]
+fn a_note_opens_only_the_app_its_desktop_entry_names() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let named = installed(&compositor, "test.app");
+    // The last parts of these are what the entries sent end in.
+    let desktop = installed(&compositor, "org.other.desktop");
+    let same_end = installed(&compositor, "org.other.thing");
+    for entry in ["test.thing", "/tmp/test.thing", "test.app.desktop"] {
+        let conn = connected(&bus);
+        note_of(&conn, entry);
+        drop(conn);
+        tap_first_card(&compositor);
+        compositor.wait_still();
+    }
+    wait_for("the app named", || named.exists().then_some(()));
+    assert!(!desktop.exists() && !same_end.exists());
+}
+
+#[test]
+fn a_note_whose_sender_ended_goes_to_the_window_used_last_also_in_a_drawer() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let opened = installed(&compositor, "test.app");
+    let ended = || {
+        let conn = connected(&bus);
+        note_of(&conn, "test.app");
+    };
+    let titled = |title: &str| {
+        wait_for(title, || {
+            let state = compositor.state();
+            let mut windows = state.cells.iter().flat_map(|c| &c.tiles).map(|t| &t.window);
+            windows
+                .any(|w| Some(w.id) == state.focused_window && w.title.as_deref() == Some(title))
+                .then_some(())
+        });
+    };
+    let first = compositor.open("test.app", 0xff404040);
+    first.ask_now(Ask::Title("first".into()));
+    titled("first");
+    let second = TestWindow::open(&compositor.wayland, "test.app", 0xff606060);
+    second.ask_now(Ask::Title("second".into()));
+    titled("second");
+    let _other = compositor.open("test.other", 0xff808080);
+    ended();
+    tap_first_card(&compositor);
+    titled("second");
+
+    drop(first);
+    compositor.wait_still();
+    compositor.action(Action::SendToDrawer);
+    let away = |open: bool| {
+        wait_for("the drawer", || {
+            let drawers = compositor.state().drawers;
+            (drawers.iter().any(|d| d.window.is_some() && d.open == open)).then_some(())
+        });
+    };
+    away(false);
+    focused(&compositor, "test.other");
+    ended();
+    tap_first_card(&compositor);
+    away(true);
+    assert!(!opened.exists(), "a second one is not opened");
+}
