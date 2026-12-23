@@ -24,17 +24,19 @@ graph LR
   motion["subline-motion"]
   desktop["subline-desktop"]
   look["subline-look"]
+  cursor["subline-cursor"]
   calendar["subline-calendar"]
   countdown["subline-countdown"]
   power["subline-power"]
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & look & calendar & countdown & power & color & services & tutorial
-  settings --> config & ipc & sysinfo & i18n & desktop & look & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
+  cursor --> config & desktop
   layoutc --> grid & geom
   grid --> geom
   motion --> gesture
@@ -59,6 +61,7 @@ graph LR
 | `subline-motion` | 움직임(`Motion`, `Slide`, `Scroller`, `Reveal`, `Camera`), 시간 곡선, 움직임 줄이기 |
 | `subline-desktop` | `.desktop`과 XDG 디렉터리, 터미널 고르기, 그림 읽기, 시계 글, `theme`, xkb 배열 목록 |
 | `subline-look` | 모양 묶음: 팔레트, 부품, 지금 묶음, 내장 묶음 |
+| `subline-cursor` | 커서 테마: 파일 형식, 내장 테마, 깔린 Xcursor 테마 읽기, 어느 때 어느 프레임인지(`Play`), 다른 형식으로 내보내기 |
 | `subline-calendar` | vdir·iCalendar 읽기와 반복 펼치기 |
 | `subline-countdown` | 타이머와 스톱워치 |
 | `subline-power` | 화면·잠금·잠의 상태 기계 `Policy`, 자동 밝기의 곡선 |

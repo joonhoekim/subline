@@ -24,17 +24,19 @@ graph LR
   motion["subline-motion"]
   desktop["subline-desktop"]
   look["subline-look"]
+  cursor["subline-cursor"]
   calendar["subline-calendar"]
   countdown["subline-countdown"]
   power["subline-power"]
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & look & calendar & countdown & power & color & services & tutorial
-  settings --> config & ipc & sysinfo & i18n & desktop & look & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
+  cursor --> config & desktop
   layoutc --> grid & geom
   grid --> geom
   motion --> gesture
@@ -59,6 +61,7 @@ graph LR
 | `subline-motion` | Motion (`Motion`, `Slide`, `Scroller`, `Reveal`, `Camera`), timing curves, reduce motion |
 | `subline-desktop` | `.desktop` files and XDG directories, choosing a terminal, reading images, the clock's text, `theme`, the list of xkb layouts |
 | `subline-look` | Looks: palettes, parts, the current look, built-in looks |
+| `subline-cursor` | Cursor themes: the file format, built-in themes, reading installed Xcursor themes, which frame is shown when (`Play`), exporting to other forms |
 | `subline-calendar` | Reading vdir and iCalendar and expanding recurrences |
 | `subline-countdown` | Timers and the stopwatch |
 | `subline-power` | The state machine `Policy` for the screen, the lock and sleep, the curve of automatic brightness |

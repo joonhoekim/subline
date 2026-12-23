@@ -8,7 +8,7 @@ This document states what to check a change with, and how to use those tools. Th
 
 | Layer | With what | Where | What it checks |
 | --- | --- | --- | --- |
-| Unit | `cargo test -p subline-<crate>`, the `#[cfg(test)]` of the compositor's modules | Anywhere | The calculations of the crates that do not depend on Smithay (calendar, check, color, config, countdown, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, the pure part of settings) |
+| Unit | `cargo test -p subline-<crate>`, the `#[cfg(test)]` of the compositor's modules | Anywhere | The calculations of the crates that do not depend on Smithay (calendar, check, color, config, countdown, cursor, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, the pure part of settings) |
 | headless | `cargo test -p subline` | Anywhere | Drives a real `subline --headless` over IPC and as Wayland clients. It draws with pixman, so the drawing path is covered too, and because it is a debug build `verify_invariants` runs |
 | GPU headless | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` | Where there is a render node | GLES drawing, dmabuf, screen shaders, the rotation animation, damage tracking ([GPU headless](#gpu-headless)) |
 | Portal end to end | `SUBLINE_TEST_XDPW=<xdpw binary> cargo test -p subline --test portal xdpw` | Where the session's PipeWire is | xdg-desktop-portal-wlr attaches to headless and produces the PipeWire video of the chosen window |

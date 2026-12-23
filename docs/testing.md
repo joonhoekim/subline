@@ -8,7 +8,7 @@
 
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
-| 단위 | `cargo test -p subline-<크레이트>`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | Smithay에 기대지 않는 크레이트(calendar, check, color, config, countdown, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, settings의 순수 부분)의 계산 |
+| 단위 | `cargo test -p subline-<크레이트>`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | Smithay에 기대지 않는 크레이트(calendar, check, color, config, countdown, cursor, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, settings의 순수 부분)의 계산 |
 | headless | `cargo test -p subline` | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 조작한다. pixman으로 그려 그리기 경로도 거치고, 디버그 빌드라 `verify_invariants`가 돈다 |
 | GPU headless | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` | 렌더 노드가 있는 곳 | GLES 그리기, dmabuf, 화면 셰이더, 회전 애니메이션, damage 추적([GPU headless](#gpu-headless)) |
 | 포털 끝까지 | `SUBLINE_TEST_XDPW=<xdpw 바이너리> cargo test -p subline --test portal xdpw` | 세션의 PipeWire가 있는 곳 | xdg-desktop-portal-wlr이 headless에 붙어 고른 창의 PipeWire 영상을 만든다 |

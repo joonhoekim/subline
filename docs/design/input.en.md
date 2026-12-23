@@ -126,7 +126,7 @@ A pen (libinput's tablet tool) goes to the app when it is over an app that has b
 
 When the mouse or touchpad is used, the cursor (the shape the app set, or the default of the cursor theme if none) is visible, and it hides when the screen is touched.
 
-Pointer devices are configured separately per kind: `mouse.*` and `touchpad.*`. A device for which libinput reports a tap finger count is a touchpad, and the remaining pointers (mouse, trackball, trackpoint) are mice. The settings are applied whenever a device is attached and whenever the config changes.
+Pointer devices are configured separately per kind: `mouse.*` and `touchpad.*`. A device for which libinput reports a tap finger count is a touchpad, and the remaining pointers (mouse, trackball, trackpoint) are mice. The settings are applied whenever a device is attached and whenever the config changes. Giving one mouse its own values, cursor and buttons is in [Settings per mouse](cursor.en.md#settings-per-mouse).
 
 - The default of natural scroll is off for the mouse (rolling the wheel down goes down) and on for the touchpad.
 - Scroll speed (`scroll_factor`) does not exist in libinput, so subline multiplies the amount of axis events. Finger source belongs to the touchpad, and the rest to the mouse.

@@ -62,6 +62,7 @@ They are what decides when decisions conflict.
 - [Screen shaders](design/shaders.en.md)
 - [Screen color and ease of viewing](design/color.en.md): night light, color filter, automatic brightness, text size, reduce motion
 - [Looks](design/looks.en.md): the colors of the whole shell and the shapes of its parts
+- [Cursor themes and settings per mouse](design/cursor.en.md): a cursor that moves and rests, making a theme, exporting to other systems, values, cursor and buttons per mouse
 
 **Power and session**
 

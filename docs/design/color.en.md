@@ -124,7 +124,7 @@ With `display.auto_brightness` (off by default) on, the backlight of the built-i
 ## Text and cursor size
 
 - **Text size** (`appearance.text_scale`): the scale is multiplied in the one place where the shell draws and measures text. Where the layout measures text it grows with it, and boxes of a fixed size (the keys of the on-screen keyboard, the top bar) stay as they are, so the text fills the box. At no size does text overlap other text or go outside its box: the home is pushed down by the text size, a key's letter grows only as far as it does not touch the long press hint, and the name of a tile is cut with an ellipsis. It does not reach the lock screen styles ([Lock and login screen](lock.en.md)).
-- **Cursor size** (`appearance.cursor_size`): the cursor that subline draws is this logical size. A cursor surface drawn by an app is decided by the app. On the screen, the theme image closest to size × scale pixels is drawn at its own pixel size. At a scale below 1 it is chosen as for scale 1, so the cursor does not shrink below the size.
+- **Cursor size** (`appearance.cursor_size`): the cursor that subline draws is this logical size. A cursor surface drawn by an app is decided by the app. Of an installed theme, the image closest to size × scale pixels is drawn at its own pixel size, and subline's own themes are drawn anew at that size ([Cursor themes](cursor.en.md)). At a scale below 1 it is chosen as for scale 1, so the cursor does not shrink below the size.
 
 ## Reducing and turning off motion
 
@@ -156,5 +156,5 @@ It does everything that reduce does, and what moves by itself goes straight to i
 With `appearance.sync_apps` (on by default) on, `text-scaling-factor`, `cursor-size` and `enable-animations` (false for reduce and off) are written to `org.gnome.desktop.interface` in gsettings, only when the value differs. If the schema or the key is missing, it is skipped silently.
 
 - GTK's portal backend passes these values on to sandboxed apps too. subline's portal (Settings) offers only `org.freedesktop.appearance`: if it offered the `org.gnome.desktop.interface` namespace, the portal would hide the same namespace of the GTK backend (fonts, icon theme and so on).
-- Apps that subline launches (dock, home, state restore) are given `XCURSOR_SIZE`.
+- Apps that subline launches (dock, home, state restore) are given `XCURSOR_SIZE`. The cursor theme follows the same setting ([Cursor themes](cursor.en.md#the-same-theme-in-apps)).
 - The login screen does not write gsettings.
