@@ -1,0 +1,404 @@
+# A sword whose edge glints now and then; left alone, a slime comes out beside it.
+version = 1
+name = "Dungeon"
+base = "pixel"
+
+[palette]
+"#" = "#241c2c"
+w = "#dfe7f2"
+s = "#9aa8c0"
+a = "#d8434e"
+g = "#e9b949"
+i = "#ffffff"
+b = "#8a5a34"
+l = "#c3f08a"
+v = "#6cc24a"
+u = "#3f8a3a"
+t = "#cfeaf5"
+p = "#e0559a"
+q = "#a83277"
+
+[help]
+hotspot = [1, 1]
+frames = "arrow + question@1,14"
+
+[context-menu]
+hotspot = [1, 1]
+frames = "arrow + menu@1,14"
+
+[copy]
+hotspot = [1, 1]
+frames = "arrow + plus@1,14"
+
+[alias]
+hotspot = [1, 1]
+frames = "arrow + link@1,14"
+
+[no-drop]
+hotspot = [1, 1]
+frames = "arrow + no-small@1,14"
+
+[default]
+hotspot = [1, 1]
+frames = ["arrow", "glint1", "glint2", "glint3", "glint4"]
+frame_ms = [1600, 60, 60, 60, 60]
+rest = ["arrow + slime1@0,15", "arrow + slime2@0,15", "arrow + slime3@0,15", "arrow + slime4@0,15"]
+rest_ms = [120, 120, 180, 200]
+
+[progress]
+hotspot = [1, 1]
+frames = ["arrow + vial1@1,15", "arrow + vial2@1,15", "arrow + vial3@1,15", "arrow + vial4@1,15"]
+frame_ms = 280
+
+[wait]
+hotspot = [5, 8]
+frames = ["flask1", "flask2", "flask3", "flask4", "flask5", "flask6", "flask5", "flask4", "flask3"]
+frame_ms = [260, 260, 180, 180, 180, 420, 120, 120, 120]
+
+[art]
+arrow = """
+.##
+#ww##
+#swww#
+.#swww#
+.#sswww#
+..#sswww#
+...#sswww#
+....#sswww#
+.....#sswww#
+......#sswww#...##
+.......#sswww#.#gg#
+........#sswww#ggg#
+.........#sswwggg#
+..........#ssggg#
+...........#gggb#
+..........#gggbbb#
+.........#ggg##bbb#
+.........#gg#..#bbb##
+..........##....#bbaa#
+.................#aaa#
+.................#aaa#
+..................###
+"""
+glint1 = """
+.##
+#ww##
+#iiii#
+.#iiii#
+.#sswww#
+..#sswww#
+...#sswww#
+....#sswww#
+.....#sswww#
+......#sswww#...##
+.......#sswww#.#gg#
+........#sswww#ggg#
+.........#sswwggg#
+..........#ssggg#
+...........#gggb#
+..........#gggbbb#
+.........#ggg##bbb#
+.........#gg#..#bbb##
+..........##....#bbaa#
+.................#aaa#
+.................#aaa#
+..................###
+"""
+glint2 = """
+.##
+#ww##
+#swww#
+.#swww#
+.#sswww#
+..#iiiii#
+...#iiiii#
+....#sswww#
+.....#sswww#
+......#sswww#...##
+.......#sswww#.#gg#
+........#sswww#ggg#
+.........#sswwggg#
+..........#ssggg#
+...........#gggb#
+..........#gggbbb#
+.........#ggg##bbb#
+.........#gg#..#bbb##
+..........##....#bbaa#
+.................#aaa#
+.................#aaa#
+..................###
+"""
+glint3 = """
+.##
+#ww##
+#swww#
+.#swww#
+.#sswww#
+..#sswww#
+...#sswww#
+....#iiiii#
+.....#iiiii#
+......#iiiii#...##
+.......#sswww#.#gg#
+........#sswww#ggg#
+.........#sswwggg#
+..........#ssggg#
+...........#gggb#
+..........#gggbbb#
+.........#ggg##bbb#
+.........#gg#..#bbb##
+..........##....#bbaa#
+.................#aaa#
+.................#aaa#
+..................###
+"""
+glint4 = """
+.##
+#ww##
+#swww#
+.#swww#
+.#sswww#
+..#sswww#
+...#sswww#
+....#sswww#
+.....#sswww#
+......#sswww#...##
+.......#iiiii#.#gg#
+........#iiiii#ggg#
+.........#iiiiggg#
+..........#ssggg#
+...........#gggb#
+..........#gggbbb#
+.........#ggg##bbb#
+.........#gg#..#bbb##
+..........##....#bbaa#
+.................#aaa#
+.................#aaa#
+..................###
+"""
+hand = """
+.....##
+....#ww#
+....#ww#
+....#ww#
+....#ww###
+....#ww#ww##
+....#ww#ww#w#
+.##.#ww#ww#ws#
+#ww##wwwwwwws#
+#www#wwwwwwws#
+.#wwwwwwwwwws#
+..#wwwwwwwwws#
+..#wwwwwwwws#
+...#gggggggg#
+....#gggggg#
+....#ssssss#
+.....######
+"""
+open = """
+......##
+...##w#w##
+..#ww#w#ww#
+..#ww#w#ww##
+...#ww#ww#w#
+...#ww#ww#ww#
+.##.#wwwww#w#
+#ww##wwwwwww#
+#www#wwwwwws#
+.#wwwwwwwwws#
+..#wwwwwwwws#
+...#ggggggg#
+....#gggggg#
+....#sssss#
+.....#####
+"""
+fist = """
+...##.##.##
+..#ww#ww#ww##
+..#ww#ww#ww#w#
+.##wwwwwwwwww#
+#w#wwwwwwwwws#
+#wwwwwwwwwwws#
+.#wwwwwwwwwws#
+..#wwwwwwwws#
+...#gggggggg#
+....#gggggg#
+....#sssss#
+.....#####
+"""
+slime1 = """
+.
+.
+.
+.
+.
+....####
+..##vvvv##
+.##########
+"""
+slime2 = """
+.
+.
+.
+...######
+..#lvvvvv#
+.#lvvvvvvv#
+#vvvvvvvvvu#
+.##########
+"""
+slime3 = """
+....####
+...#llvv#
+..#lvvvvv#
+..#v#vv#v#
+..#v#vv#v#
+..#vvvvvu#
+..#uvvvuu#
+...######
+"""
+slime4 = """
+.
+...######
+..#llvvvv#
+.#lvvvvvvv#
+.#vv#vv#vv#
+#vvv#vv#vvu#
+#uvvvvvvvuu#
+.##########
+"""
+flask1 = """
+...#####
+...#bbb#
+...#####
+...#ttt#
+...#ttt#
+..#ppppp#
+.#ppppppq#
+#pipppppqq#
+#pippppiqq#
+#pppppppqq#
+#pppipppqq#
+.#ppppppq#
+..#qqqqq#
+...#####
+"""
+flask2 = """
+...#####
+...#bbb#
+...#####
+...#ttt#
+...#ttt#
+..#ppppp#
+.#pppppiq#
+#pipppppqq#
+#pipipppqq#
+#pppppppqq#
+#pppppppqq#
+.#pppippq#
+..#qqqqq#
+...#####
+"""
+flask3 = """
+...#####
+...#bbb#
+...#####
+...#ttt#
+...#ttt#
+..#ttttt#
+.#ttttttt#
+#pipppppqq#
+#pipppppqq#
+#ppppippqq#
+#pppppppqq#
+.#pppppiq#
+..#qqqqq#
+...#####
+"""
+flask4 = """
+...#####
+...#bbb#
+...#####
+...#ttt#
+...#ttt#
+..#ttttt#
+.#ttttttt#
+#tittttttt#
+#tittttttt#
+#pppppppqq#
+#pppipppqq#
+.#ppppppq#
+..#qqqqq#
+...#####
+"""
+flask5 = """
+...#####
+...#bbb#
+...#####
+...#ttt#
+...#ttt#
+..#ttttt#
+.#ttttttt#
+#tittttttt#
+#tittttttt#
+#ttttttttt#
+#ttttttttt#
+.#ppppppq#
+..#qqqqq#
+...#####
+"""
+flask6 = """
+...#####
+...#bbb#
+...#####
+...#ttt#
+...#ttt#
+..#ttttt#
+.#ttttttt#
+#tittttttt#
+#tittttttt#
+#ttttttttt#
+#ttttttttt#
+.#ttttttt#
+..#ttttt#
+...#####
+"""
+vial1 = """
+..###
+..#b#
+..#t#
+.#ppp#
+#ppppp#
+#ppppp#
+#ppppp#
+.#####
+"""
+vial2 = """
+..###
+..#b#
+..#t#
+.#ttt#
+#ppppp#
+#ppppp#
+#ppppp#
+.#####
+"""
+vial3 = """
+..###
+..#b#
+..#t#
+.#ttt#
+#ttttt#
+#ppppp#
+#ppppp#
+.#####
+"""
+vial4 = """
+..###
+..#b#
+..#t#
+.#ttt#
+#ttttt#
+#ttttt#
+#ttttt#
+.#####
+"""

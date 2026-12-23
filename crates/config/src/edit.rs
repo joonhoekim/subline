@@ -39,14 +39,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
     // An unset scale is worked out from the panel's density: the default written must stay.
     match value.filter(|v| *v != knob.default || key == "display.scale") {
         Some(v) => {
-            let new: toml_edit::Value = match v {
-                Value::Number(n) if n.fract() == 0.0 => (n as i64).into(),
-                Value::Number(n) => n.into(),
-                Value::Bool(b) => b.into(),
-                Value::Choice(c) => c.into(),
-                Value::Color(c) => color_text(c).into(),
-                Value::Text(t) => t.into(),
-            };
+            let new = toml_value(v);
             let mut table = section_mut(&mut doc, section)?;
             for part in within {
                 if table.get(part).is_none() {
@@ -90,6 +83,18 @@ pub(crate) fn document(text: &str) -> Result<toml_edit::DocumentMut, String> {
         doc["version"] = toml_edit::value(VERSION);
     }
     Ok(doc)
+}
+
+/// As written in the file.
+pub(crate) fn toml_value(value: Value) -> toml_edit::Value {
+    match value {
+        Value::Number(n) if n.fract() == 0.0 => (n as i64).into(),
+        Value::Number(n) => n.into(),
+        Value::Bool(b) => b.into(),
+        Value::Choice(c) => c.into(),
+        Value::Color(c) => color_text(c).into(),
+        Value::Text(t) => t.into(),
+    }
 }
 
 /// `key` set to `new`, keeping the comments around the value it replaces.

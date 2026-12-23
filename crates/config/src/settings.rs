@@ -95,6 +95,8 @@ pub struct Settings {
     pub commands: Vec<commands::Command>,
     /// `[[home.categories]]`, as written.
     pub home_categories: Vec<categories::Category>,
+    /// `[[mouse.devices]]`: mice with settings of their own.
+    pub mice: Vec<mice::Mouse>,
     /// The power saver is on: the knobs it covers read as it has them. Not in the file.
     saving: bool,
 }
@@ -164,6 +166,7 @@ impl Default for Settings {
             pip_rules: Vec::new(),
             commands: Vec::new(),
             home_categories: Vec::new(),
+            mice: Vec::new(),
             saving: false,
         }
     }
@@ -341,6 +344,10 @@ impl Settings {
                 }
                 if key == "home.categories" {
                     settings.home_categories = categories::read(value, &mut warnings);
+                    continue;
+                }
+                if key == "mouse.devices" {
+                    settings.mice = mice::read(value, &mut warnings);
                     continue;
                 }
                 if key == "touch.output" {

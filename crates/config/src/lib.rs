@@ -15,6 +15,7 @@ mod i18n;
 mod knobs;
 pub mod lock_style;
 pub mod look_file;
+pub mod mice;
 pub mod osk_shape;
 pub mod osk_skin;
 pub mod pip;

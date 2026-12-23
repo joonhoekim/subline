@@ -497,6 +497,9 @@ impl Subline {
             .round()
             .to_string();
         child.env("XCURSOR_SIZE", cursor);
+        if let Some(theme) = self.cursor_theme_for_apps() {
+            child.env("XCURSOR_THEME", theme);
+        }
         // An app that keeps one window hands the token to its running self, which then comes forward.
         let raises = match raise {
             Raise::AsSet => self.settings.flag("launch.raise"),

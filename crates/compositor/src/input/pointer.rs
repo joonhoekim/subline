@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputTime,
-        PointerAxisEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, Event, InputBackend,
+        InputTime, PointerAxisEvent,
     },
     input::pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -147,7 +147,7 @@ impl Subline {
     }
 
     pub(super) fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
-        self.cursor.visible = true;
+        self.cursor.moved(self.monotonic());
         self.input.pen.shows_cursor = false;
         if self.input.shell_pointer {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
@@ -228,6 +228,7 @@ impl Subline {
     /// A press goes to the display under the pointer first; on its top bar it does what a tap at
     /// the top edge there does.
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        self.cursor.used(self.monotonic());
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
         tracing::debug!(?state, ?at, "pointer button");
@@ -348,7 +349,11 @@ impl Subline {
         let mut frame = AxisFrame::new(event.time()).source(event.source());
         let mut delta = Point::<f64, Logical>::from((0.0, 0.0));
         let mut stopped = [false; 2];
-        let factor = super::devices::scroll_factor(&self.settings, event.source());
+        let factor = super::devices::scroll_factor_of(
+            &self.settings,
+            event.source(),
+            &event.device().name(),
+        );
         for axis in [Axis::Horizontal, Axis::Vertical] {
             let v120 = event.amount_v120(axis).map(|v| v * factor);
             let amount = event
@@ -379,6 +384,7 @@ impl Subline {
     /// The wheel goes to the surface a finger there would: the shell's own (a panel, home, the
     /// dock, the whole grid, the greeter's list) never pass it on; a client's gets it.
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
+        self.cursor.used(self.monotonic());
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
         if self

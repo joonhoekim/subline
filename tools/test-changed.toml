@@ -150,11 +150,16 @@ tests = ["input_pad"]
 paths = [
   "crates/compositor/src/input/devices.rs",
   "crates/compositor/src/input/device_keys.rs",
+  "crates/compositor/src/input/mouse.rs",
   "crates/compositor/src/input/pointer.rs",
   "crates/compositor/src/input/synthetic.rs",
   "crates/compositor/src/protocols/virtual_pointer.rs",
 ]
-tests = ["devices", "hooks", "remote", "switches"]
+tests = ["cursor", "devices", "hooks", "remote", "switches"]
+
+[[compositor]]
+paths = ["crates/compositor/src/cursor.rs"]
+tests = ["color", "cursor", "pen", "protocols"]
 
 [[compositor]]
 paths = [

@@ -4,7 +4,10 @@ use smithay::{
         AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod, event::switch::Switch,
     },
 };
-use subline_config::Settings;
+use subline_config::{
+    Settings,
+    mice::{MouseButton, MouseKnobs},
+};
 
 use crate::state::Subline;
 
@@ -71,29 +74,43 @@ impl Subline {
             .iter()
             .map(|d| {
                 let touch = d.has_capability(DeviceCapability::Touch);
+                let pointer = d.has_capability(DeviceCapability::Pointer);
+                let touchpad = pointer && is_touchpad(d);
+                let buttons = MouseButton::ALL
+                    .into_iter()
+                    .filter(|b| pointer && !touchpad && d.pointer_has_button(b.code()) == Ok(true))
+                    .map(|b| b.name().to_owned())
+                    .collect();
                 subline_ipc::InputDevice {
                     name: d.name().into_owned(),
                     touch,
                     keyboard: d.has_capability(DeviceCapability::Keyboard)
                         && d.keyboard_has_key(KEY_A) == Ok(true),
-                    pointer: d.has_capability(DeviceCapability::Pointer),
+                    pointer,
                     display: touch
                         .then(|| self.touch_display_of(d))
                         .flatten()
                         .map(|i| self.displays.list[i].output.name()),
                     contacts: self.input.edge_continue.reads(d),
+                    touchpad,
+                    buttons,
                 }
             })
             .collect()
     }
 
-    /// A mouse and a touchpad each take their own knobs; a touchscreen takes none.
+    /// A mouse and a touchpad each take their class's knobs, a mouse those of its own over them; a
+    /// touchscreen takes none.
     pub fn input_device_configure(&self, mut device: Device) {
         if !device.has_capability(DeviceCapability::Pointer) {
             return;
         }
-        let touchpad = device.config_tap_finger_count() > 0;
-        let config = PointerConfig::of(&self.settings, touchpad);
+        let touchpad = is_touchpad(&device);
+        let config = if touchpad {
+            PointerConfig::of_touchpad(&self.settings)
+        } else {
+            PointerConfig::of_mouse(&self.settings.mouse_knobs(&device.name()))
+        };
         tracing::debug!(name = %device.name(), touchpad, ?config, "pointer device");
         if device.config_accel_is_available() {
             let _ = device.config_accel_set_profile(if config.flat {
@@ -134,6 +151,22 @@ impl Subline {
     }
 }
 
+/// The name `[[mouse.devices]]` knows `device` by; a touchpad has none there.
+pub(super) fn mouse_name<D: smithay::backend::input::Device + 'static>(device: &D) -> String {
+    let touchpad = (device as &dyn std::any::Any)
+        .downcast_ref::<Device>()
+        .is_some_and(is_touchpad);
+    if touchpad {
+        String::new()
+    } else {
+        device.name()
+    }
+}
+
+fn is_touchpad(device: &Device) -> bool {
+    device.config_tap_finger_count() > 0
+}
+
 /// What a touchpad press clicks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Click {
@@ -154,7 +187,7 @@ pub struct TouchpadConfig {
     pub edge_scroll: bool,
 }
 
-/// A pointer device's set-up from the settings of its class.
+/// A pointer device's set-up from the settings: a mouse's own where it has them, else its class's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointerConfig {
     pub flat: bool,
@@ -166,16 +199,17 @@ pub struct PointerConfig {
 }
 
 impl PointerConfig {
-    pub fn of(s: &Settings, touchpad: bool) -> Self {
-        if !touchpad {
-            return Self {
-                flat: s.choice("mouse.accel_profile") == "flat",
-                speed: s.number("mouse.speed"),
-                natural_scroll: s.flag("mouse.natural_scroll"),
-                left_handed: s.flag("mouse.left_handed"),
-                touchpad: None,
-            };
+    pub fn of_mouse(s: &MouseKnobs) -> Self {
+        Self {
+            flat: s.choice("mouse.accel_profile") == "flat",
+            speed: s.number("mouse.speed"),
+            natural_scroll: s.flag("mouse.natural_scroll"),
+            left_handed: s.flag("mouse.left_handed"),
+            touchpad: None,
         }
+    }
+
+    pub fn of_touchpad(s: &Settings) -> Self {
         let click = match s.choice("touchpad.click_method") {
             "button_areas" => Click::Areas,
             "clickfinger" => Click::Fingers,
@@ -206,6 +240,14 @@ pub fn scroll_factor(s: &Settings, source: AxisSource) -> f64 {
     }
 }
 
+/// As `scroll_factor`, for the mouse called `mouse`, which may have its own.
+pub fn scroll_factor_of(s: &Settings, source: AxisSource, mouse: &str) -> f64 {
+    match source {
+        AxisSource::Finger => scroll_factor(s, source),
+        _ => s.mouse_knobs(mouse).number("mouse.scroll_factor"),
+    }
+}
+
 /// A remapper's uinput keyboard, by the name it gives it. Not by sysfs: panels' touchscreens and
 /// Bluetooth keyboards (uhid) sit under /devices/virtual too.
 fn is_remapper(name: &str) -> bool {
@@ -224,7 +266,7 @@ mod tests {
         let (s, _) = Settings::parse(
             "version = 1\n[mouse]\nspeed = 0.5\naccel_profile = \"flat\"\n[touchpad]\nnatural_scroll = true\nclick_method = \"clickfinger\"\nscroll_method = \"edge\"\nscroll_factor = 2.0\n",
         );
-        let mouse = PointerConfig::of(&s, false);
+        let mouse = PointerConfig::of_mouse(&s.mouse_knobs("a mouse"));
         assert_eq!(
             (
                 mouse.flat,
@@ -234,7 +276,7 @@ mod tests {
             ),
             (true, 0.5, false, None)
         );
-        let pad = PointerConfig::of(&s, true);
+        let pad = PointerConfig::of_touchpad(&s);
         assert_eq!(
             (pad.flat, pad.speed, pad.natural_scroll),
             (false, 0.0, true)

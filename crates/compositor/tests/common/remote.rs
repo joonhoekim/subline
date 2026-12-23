@@ -85,12 +85,17 @@ impl Remote {
     }
 
     pub fn click(&mut self) {
+        self.press(0x110);
+    }
+
+    /// An evdev button down and up.
+    pub fn press(&mut self, button: u32) {
         for state in [
             wl_pointer::ButtonState::Pressed,
             wl_pointer::ButtonState::Released,
         ] {
             let t = self.tick();
-            self.pointer.button(t, 0x110, state);
+            self.pointer.button(t, button, state);
             self.pointer.frame();
         }
         self.flush();

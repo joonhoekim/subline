@@ -1,0 +1,408 @@
+# A clownfish that swims while the pointer moves and dozes off when it is left alone.
+version = 1
+name = "Coral Reef"
+base = "pixel"
+
+[palette]
+"#" = "#16283f"
+w = "#f5fbff"
+s = "#b7d3e6"
+a = "#ff7f50"
+o = "#ff8a33"
+d = "#dd5f1c"
+y = "#ffd166"
+n = "#e9a23b"
+c = "#ef5a5a"
+e = "#b83b45"
+v = "#4fc08d"
+u = "#2f8a68"
+b = "#bfe9ff"
+k = "#ff9db0"
+
+[help]
+hotspot = [1, 1]
+frames = "arrow + question@1,17"
+
+[context-menu]
+hotspot = [1, 1]
+frames = "arrow + menu@1,17"
+
+[copy]
+hotspot = [1, 1]
+frames = "arrow + plus@1,17"
+
+[alias]
+hotspot = [1, 1]
+frames = "arrow + link@1,17"
+
+[no-drop]
+hotspot = [1, 1]
+frames = "arrow + no-small@1,17"
+
+[default]
+hotspot = [1, 1]
+frames = ["arrow", "left1", "arrow", "right1"]
+frame_ms = [260, 220, 260, 220]
+moving = ["left2", "arrow", "right2", "arrow"]
+moving_ms = 80
+rest = ["doze", "doze + bubble-small@2,15", "doze + bubble@1,12", "doze + bubble-small@4,17 + bubble@1,12"]
+rest_ms = [400, 350, 500, 300]
+
+[progress]
+hotspot = [1, 1]
+frames = ["left1 + bubble-small@3,20", "arrow + bubble-small@2,17", "right1 + bubble@1,13", "arrow + bubble@1,10 + bubble-small@3,20"]
+frame_ms = 170
+
+[pointer]
+hotspot = [8, 0]
+frames = "hand"
+
+[text]
+hotspot = [4, 10]
+frames = "beam"
+
+[wait]
+hotspot = [12, 10]
+frames = ["puffer1", "puffer2", "puffer3", "puffer4", "puffer5", "puffer4", "puffer3", "puffer2"]
+frame_ms = [420, 110, 110, 110, 420, 110, 110, 110]
+
+[art]
+arrow = """
+..######...#
+.#oooooo###d#
+#oooooooooddd#
+#ooo##oooowddd#
+#ooooooowwwwddd#
+#doooowwwwoooddd#
+#ddoowwwooooow##
+#dddowwoooooww#
+.#ddwwoooooowwo#
+.#ddwwooooowwoo#
+..#wwddooowwoooo#
+..#dwdddowwooooo#
+.#dddddwwwoooooo#
+..####wwwdoooooo####
+......##dddooooooooo##
+........##ddoooooooddd#
+..........####ooo#ddd#
+.............#oo#.#d#
+.............#ood#.#
+.............#oddd#
+..............#dd#
+..............#d#
+...............#
+"""
+left1 = """
+..######...#
+.#oooooo###d#
+#oooooooooddd#
+#ooo##oooowddd#
+#ooooooowwwwddd#
+#doooowwwwoooddd#
+#ddoowwwooooo###
+#dddowwoooooww#
+.#ddwwooooowww#
+.#ddwwooooowwoo#
+..#wwddooowwooo#
+..#dwdddowwoooo#
+.#dddddwwwooooo#
+..####wwwoooooo#
+......#dddooooo###
+.......#dddooooooo##
+........###ooooooodd#
+...........##ooooddd#
+............#oo##dd#
+............#oo##d#
+............#odd##
+............#ddd#
+............#dd#
+............#d#
+.............#
+"""
+right1 = """
+..######...#
+.#oooooo###d#
+#oooooooooddd#
+#ooo##oooowddd#
+#ooooooowwwwddd##
+#doooowwwwooo#ddd#
+#ddoowwwooooow###
+#dddowwooooowwo#
+.#ddwwoooooowwoo#
+.#ddwwooooowwooo#
+..#wwddooowwoooo#
+..#dwdddwwwoooooo#
+.#dddddwwwooooooo#######
+..#####wwddooooooooooddd#
+.......##dddooooooooddd#
+.........######ooo##dd#
+..............#ooo####
+..............#ooddd#
+...............#ddd#
+...............#dd#
+................##
+"""
+left2 = """
+..######...#
+.#oooooo###d#
+#oooooooooddd#
+#ooo##oooowddd#
+#ooooooowwwwdd#
+#doooowwwwooodd#
+#ddoowwwooooo##d#
+#dddowwoooooww##
+.#ddwwooooowwo#
+.#ddwwooooowwo#
+..#wwddooowwoo#
+..#dwddoowwooo#
+.#dddddwwwoooo#
+..####wwwooooo#
+......#wdooooo#
+......#dddoooo##
+.......##doooooo#
+.........##oooooo#
+...........#oooodd#
+...........#oo#ddd#
+...........#o##dd#
+..........#ood#d#
+..........#odd##
+..........#ddd#
+..........#dd#
+..........#d#
+"""
+right2 = """
+..######...#
+.#oooooo###d#
+#oooooooooddd#
+#ooo##oooowddd##
+#ooooooowwwwdddd#
+#doooowwwwooo##dd#
+#ddoowwwooooow###
+#dddowwooooowwwo#
+.#ddwwoooooowwoo#
+.#ddwwooooowwoooo#
+..#wwddooowwooooo#...#####
+..#dwdddwwwooooooo###ooddd
+.#dddddwwwooooooooooooddd#
+..#####wddddoooooooo#ddd#
+.......#########ooo#####
+...............#oooddd#
+................#oddd#
+.................#dd#
+..................##
+"""
+doze = """
+..######...#
+.#oooooo###d#
+#oooooooooddd#
+#oooo#oooowddd#
+#ooooooowwwwddd#
+#doooowwwwoooddd#
+#ddoowwwooooow##
+#dddowwoooooww#
+.#ddwwoooooowwo#
+.#ddwwooooowwoo#
+..#wwddooowwoooo#
+..#dwdddowwooooo#
+.#dddddwwwoooooo#
+..####wwwdoooooo####
+......##dddooooooooo##
+........##ddoooooooddd#
+..........####ooo#ddd#
+.............#oo#.#d#
+.............#ood#.#
+.............#oddd#
+..............#dd#
+..............#d#
+...............#
+"""
+bubble = """
+.##
+#bw#
+#bb#
+.##
+"""
+bubble-small = """
+.#
+#b#
+.#
+"""
+hand = """
+.......###
+......#yny#
+.....#yynyy#
+.....#yynyy#
+.....#yynyy#
+######yynyy######
+yyyyy#yyyyy#yynnn
+yyyyyyyyyyyyyynnn
+yyyyyyyyyyyyyynnn
+yyyyyy#yyy#yyynnn
+##yyyy#yyy#yyyn##
+..###kyyyyyk###
+...#yyy#y#yyy#
+..#yyyyy#yyyyy#
+..#yyyyy#yyyyy#
+.#nnnnn#.#nnnnn#
+.#nnnnn#.#nnnnn#
+..##nn#...#nn##
+"""
+open = """
+..###...##
+.#cc#..#cc#
+#cc#...#ccc#
+#cc#....#cc#
+#cc##..##cc#
+#ccw#.#cccc#
+#cccc#ccccc#
+.#ccccccccc#
+.#cccccccee#
+..#cccccee#
+...##ccc##
+....#cc#
+...#ccc#
+...#cee#
+....###
+"""
+fist = """
+...##.##
+..#cc#cc#
+.#ccc#ccc#
+#cccc#cccc#
+#ccw##wccc#
+#ccc##cccc#
+#cccccccce#
+.#ccccccee#
+.#cccccee#
+..##ccc##
+....#cc#
+...#ccc#
+...#cee#
+....###
+"""
+beam = """
+....#####
+...#vvuvv
+....#vu##
+....#vu#
+..###vu#
+.#vvvu#
+..#vv#
+..#vu#
+.#vu##
+.#vuvv#
+.#vu##
+..#vu#
+..#vv#
+.#vvvu#
+..###vu#
+....#vu#
+....#vu##
+...#vvuvv
+...#vu###
+....##
+"""
+puffer1 = """
+.
+.
+.
+.
+.
+...........###
+.........##yny##
+........#yyyyyny#.##
+.......#yyyyyyyyn#nn#
+.......#yy#yyy#yynnn#
+.......#yy#yyy#yynnn#
+.......#ykyyyyykynnn#
+.......#wwww#wwww#nn#
+........#wwwwwww#.##
+.........##www##
+...........###
+"""
+puffer2 = """
+.
+.
+.
+.
+...........###
+.........##yyy##
+........#yyynyyy#
+.......#yyyyyynyy#.##
+......#yyyyyyyyyny#nn#
+......#yy#yyyyy#yynnn#
+......#yy#yyyyy#yynnn#
+......#ykyyyyyyykynnn#
+......#wwwww#wwwww#nn#
+.......#wwwwwwwww#.##
+........#wwwwwww#
+.........##www##
+...........###
+"""
+puffer3 = """
+.
+.
+............#
+........#..#n#..#
+.......#n##yyy##n#
+......#.#ynyyyyy#.#
+.....#n#yyyynyyyy#n#
+......#yyyyyyynyyy#.##
+.....#yyyyyyyyyynyy#nn#
+.....#yyy#yyyyy#yyynnn#
+....#nyyy#yyyyy#yyynnn#
+.....#yykyyyyyyykyynnn#
+.....#yyyyyy#yyyyyy#nn#
+......#wwwwwwwwwww#.##
+.....#n#wwwwwwwww#n#
+......#.#wwwwwww#.#
+.......#n##www##n#
+........#..#n#..#
+............#
+"""
+puffer4 = """
+............#
+........#..#n#..#
+.......#n#.#n#.#n#
+.......#n###n###n#
+.......#nyyyyyyyn#
+....###yyynyyyyyyy###
+...#nnyyyyyynyyyyyynn##
+....##yyyyyyyynyyyy###n#
+....#nyyyyyyyyyynyyy#nn#
+...##yyy#yyyyyyy#yyynnn#
+..#nnyyy#yyyyyyy#yyynnn#
+...##yykyyyyyyyyykyynnn#
+....#yyyyyy#e#yyyyyy#nn#
+....##wwwwww#wwwwww###n#
+...#nnwwwwwwwwwwwwwnn##
+....###wwwwwwwwwww###
+.......##wwwwwwwn#
+.......#n###n###n#
+.......#n#.#n#.#n#
+........#..#n#..#
+............#
+"""
+puffer5 = """
+............#
+.......#...#n#...#
+......#n####n####n#
+.......#nyyyyyyyn#
+....#.##nyyyyyyyy##.#
+...#n#yyyynyyyyyyyy#n#
+....#nyyyyyynyyyyyyn#
+....#yyyyyyyyynyyyyy###
+....#nyyyyyyyyyynyyy#nn#
+...##yyy#yyyyyyy#yyynnn#
+..#nnyyy#yyyyyyy#yyynnn#
+...##yykyyyyyyyyykyynnn#
+....#yyyyyy#e#yyyyyy#nn#
+....#wwwwwww#wwwwwww###
+....#nwwwwwwwwwwwwwn#
+...#n#wwwwwwwwwwwww#n#
+....#.##wwwwwwwww##.#
+.......#nwwwwwwwn#
+......#n####n####n#
+.......#...#n#...#
+............#
+"""

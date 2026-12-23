@@ -188,7 +188,7 @@ impl Folder {
     }
 
     /// Each one a folder named for it, read through its `file`.
-    pub(crate) const fn of_folders(
+    pub const fn of_folders(
         sub: &'static str,
         built_in: &'static [&'static str],
         file: &'static str,

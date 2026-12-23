@@ -2246,6 +2246,7 @@ dependencies = [
  "subline-color",
  "subline-config",
  "subline-countdown",
+ "subline-cursor",
  "subline-desktop",
  "subline-geom",
  "subline-gesture",
@@ -2268,7 +2269,6 @@ dependencies = [
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
- "xcursor",
  "zbus",
 ]
 
@@ -2326,6 +2326,19 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "subline-cursor"
+version = "0.1.0"
+dependencies = [
+ "cursor-icon",
+ "png",
+ "resvg",
+ "subline-config",
+ "subline-desktop",
+ "toml",
+ "xcursor",
 ]
 
 [[package]]

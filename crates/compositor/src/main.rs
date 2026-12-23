@@ -125,7 +125,8 @@ use crate::{
 const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/dev/dri/renderDN]] | --drm [--rotation=0|90|180|270] [--drm-device=PATH] [--seat=NAME]] [--greeter] [--notifications] [--system-services] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
-       subline config schema [--json] | check [file]";
+       subline config schema [--json] | check [file]
+       subline cursor list | check FOLDER | export NAME --to xcursor|windows|macos [FOLDER]";
 
 /// A session runs the settings app found beside its own binary, and `subline` itself from there:
 /// those of the build it is (a development build's, `tools/dev/swap.sh`) before whatever PATH has.
@@ -172,6 +173,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("msg") => return told(msg::run(&args[1..])),
         Some("record") => return told(record::run(&args[1..])),
         Some("config") => return told(settings::run(&args[1..])),
+        Some("cursor") => {
+            return told(match subline_cursor::command::run(&args[1..]) {
+                Ok(text) => {
+                    println!("{text}");
+                    Ok(())
+                }
+                Err(why) => Err(why.into()),
+            });
+        }
         _ => {}
     }
     // Safety: no other thread yet.

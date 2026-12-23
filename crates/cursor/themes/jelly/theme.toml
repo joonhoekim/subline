@@ -1,0 +1,361 @@
+# A soft arrow in the look's accent colour that wobbles as the pointer moves and shuts its eyes
+# when left alone. Its pictures are SVG: classes look-accent and look-accent-line take the colour.
+version = 1
+name = "Jelly"
+
+[default]
+hotspot = [1.5, 1.5]
+frames = "arrow"
+moving = ["wobble1", "wobble2", "wobble3", "wobble2"]
+moving_ms = 80
+rest = ["shut", "sigh", "shut", "sigh", "shut"]
+rest_ms = [700, 500, 700, 500, 500]
+
+[pointer]
+hotspot = [7.6, 1.5]
+frames = "hand"
+
+[text]
+hotspot = [5.5, 11]
+frames = "beam"
+
+[vertical-text]
+hotspot = [11, 5.5]
+frames = "beam-flat"
+
+[wait]
+hotspot = [12, 14]
+frames = ["hop1", "hop2", "hop3", "hop4", "hop5", "hop6", "hop7", "hop8"]
+frame_ms = [90, 60, 60, 60, 80, 60, 60, 60]
+
+[progress]
+hotspot = [1.5, 1.5]
+frames = ["arrow + dots1@14,18", "arrow + dots2@14,18", "arrow + dots3@14,18", "arrow + dots4@14,18", "arrow + dots5@14,18", "arrow + dots6@14,18", "arrow + dots7@14,18", "arrow + dots8@14,18"]
+frame_ms = 90
+
+[help]
+hotspot = [1.5, 1.5]
+frames = "arrow + question@15,14"
+
+[context-menu]
+hotspot = [1.5, 1.5]
+frames = "arrow + menu@15,14"
+
+[copy]
+hotspot = [1.5, 1.5]
+frames = "arrow + plus@15,14"
+
+[alias]
+hotspot = [1.5, 1.5]
+frames = "arrow + link@15,14"
+
+[no-drop]
+hotspot = [1.5, 1.5]
+frames = "arrow + no-small@15,14"
+
+[not-allowed]
+hotspot = [10, 10]
+frames = "no"
+
+[grab]
+hotspot = [10.4, 11]
+frames = "open"
+
+[grabbing]
+hotspot = [10.4, 11]
+frames = "fist"
+
+[crosshair]
+hotspot = [10.5, 10.5]
+frames = "cross"
+
+[ew-resize]
+hotspot = [11, 7]
+frames = "ew"
+
+[ns-resize]
+hotspot = [7, 11]
+frames = "ns"
+
+[nwse-resize]
+hotspot = [9, 9]
+frames = "nwse"
+
+[nesw-resize]
+hotspot = [9, 9]
+frames = "nesw"
+
+[all-resize]
+hotspot = [12, 12]
+frames = "all"
+
+[art]
+arrow = """
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">
+<g transform="matrix(1.000 0.000 0.000 1.000 0.000 0.000)">
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M5 4.9 L13 8.2" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M8.1 9.9v1.4M12.5 9.9v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</g>
+</svg>
+"""
+wobble1 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">
+<g transform="matrix(1.100 0.050 0.050 0.920 -0.300 0.060)">
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M5 4.9 L13 8.2" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M8.1 9.9v1.4M12.5 9.9v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</g>
+</svg>
+"""
+wobble2 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">
+<g transform="matrix(1.000 -0.030 -0.030 1.000 0.060 0.060)">
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M5 4.9 L13 8.2" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M8.1 9.9v1.4M12.5 9.9v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</g>
+</svg>
+"""
+wobble3 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">
+<g transform="matrix(0.920 0.050 0.050 1.100 0.060 -0.300)">
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M5 4.9 L13 8.2" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M8.1 9.9v1.4M12.5 9.9v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</g>
+</svg>
+"""
+shut = """
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">
+<g transform="matrix(1.000 0.000 0.000 1.000 0.000 0.000)">
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M5 4.9 L13 8.2" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M7.0 10.6q1.1 1.1 2.2 0M11.4 10.6q1.1 1.1 2.2 0" fill="none" stroke="#1b2030" stroke-width="1" stroke-linecap="round"/>
+</g>
+</svg>
+"""
+sigh = """
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28">
+<g transform="matrix(1.030 0.000 0.000 0.970 -0.060 0.060)">
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M2.6 2.6 L19.2 9.4 Q21.4 10.6 19.2 12 L14 14 L12 19.2 Q10.6 21.4 9.4 19.2 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M5 4.9 L13 8.2" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.7" stroke-linecap="round"/>
+<path d="M7.0 10.6q1.1 1.1 2.2 0M11.4 10.6q1.1 1.1 2.2 0" fill="none" stroke="#1b2030" stroke-width="1" stroke-linecap="round"/>
+</g>
+</svg>
+"""
+beam = """
+<svg xmlns="http://www.w3.org/2000/svg" width="11" height="22">
+<path d="M2.6 2.6 Q5.5 3 5.5 5 V17 Q5.5 19 2.6 19.4 M8.4 2.6 Q5.5 3 5.5 5 M5.5 17 Q5.5 19 8.4 19.4" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M2.6 2.6 Q5.5 3 5.5 5 V17 Q5.5 19 2.6 19.4 M8.4 2.6 Q5.5 3 5.5 5 M5.5 17 Q5.5 19 8.4 19.4" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+beam-flat = """
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="11">
+<path d="M2.6 2.6 Q3 5.5 5 5.5 H17 Q19 5.5 19.4 2.6 M2.6 8.4 Q3 5.5 5 5.5 M17 5.5 Q19 5.5 19.4 8.4" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M2.6 2.6 Q3 5.5 5 5.5 H17 Q19 5.5 19.4 2.6 M2.6 8.4 Q3 5.5 5 5.5 M17 5.5 Q19 5.5 19.4 8.4" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+hand = """
+<svg xmlns="http://www.w3.org/2000/svg" width="21" height="25">
+<path d="M7.6 12 V4.6 M11.8 12 V10.6 M15 12.4 V11.8 M5.4 16 L3.8 14.4" fill="none" stroke="#ffffff" stroke-width="6.4" stroke-linecap="round"/>
+<path d="M6 12.5 Q6 11 8 11 H14 Q17 11 17 14 V17 Q17 21.4 12.6 21.4 H10 Q6 21.4 5.4 17.4 Z" fill="#ffffff" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M7.6 12 V4.6 M11.8 12 V10.6 M15 12.4 V11.8 M5.4 16 L3.8 14.4" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="4" stroke-linecap="round"/>
+<path d="M6 12.5 Q6 11 8 11 H14 Q17 11 17 14 V17 Q17 21.4 12.6 21.4 H10 Q6 21.4 5.4 17.4 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1" stroke-linejoin="round"/>
+<path d="M9.3 14.9v1.4M13.5 14.9v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+open = """
+<svg xmlns="http://www.w3.org/2000/svg" width="21" height="25">
+<path d="M6.2 11 V5.4 M10.4 10 V3.8 M14.6 11 V5.4 M5 15.8 L3.8 13.8" fill="none" stroke="#ffffff" stroke-width="6.4" stroke-linecap="round"/>
+<path d="M6 12.5 Q6 11 8 11 H14 Q17 11 17 14 V17 Q17 21.4 12.6 21.4 H10 Q6 21.4 5.4 17.4 Z" fill="#ffffff" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M6.2 11 V5.4 M10.4 10 V3.8 M14.6 11 V5.4 M5 15.8 L3.8 13.8" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="4" stroke-linecap="round"/>
+<path d="M6 12.5 Q6 11 8 11 H14 Q17 11 17 14 V17 Q17 21.4 12.6 21.4 H10 Q6 21.4 5.4 17.4 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1" stroke-linejoin="round"/>
+<path d="M9.3 14.9v1.4M13.5 14.9v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+fist = """
+<svg xmlns="http://www.w3.org/2000/svg" width="21" height="25">
+<path d="M6.4 11 V9.6 M10.4 10.6 V8.8 M14.4 11 V9.6 M5 15 L4 14" fill="none" stroke="#ffffff" stroke-width="6.4" stroke-linecap="round"/>
+<path d="M6 12.5 Q6 11 8 11 H14 Q17 11 17 14 V17 Q17 21.4 12.6 21.4 H10 Q6 21.4 5.4 17.4 Z" fill="#ffffff" stroke="#ffffff" stroke-width="3.4" stroke-linejoin="round"/>
+<path d="M6.4 11 V9.6 M10.4 10.6 V8.8 M14.4 11 V9.6 M5 15 L4 14" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="4" stroke-linecap="round"/>
+<path d="M6 12.5 Q6 11 8 11 H14 Q17 11 17 14 V17 Q17 21.4 12.6 21.4 H10 Q6 21.4 5.4 17.4 Z" class="look-accent look-accent-line" fill="#3584e4" stroke="#3584e4" stroke-width="1" stroke-linejoin="round"/>
+<path d="M8.200000000000001 15.6q1.1 1.1 2.2 0M12.4 15.6q1.1 1.1 2.2 0" fill="none" stroke="#1b2030" stroke-width="1" stroke-linecap="round"/>
+</svg>
+"""
+ew = """
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="14">
+<path d="M3 7 H19 M6.4 3.4 L2.8 7 L6.4 10.6 M15.6 3.4 L19.2 7 L15.6 10.6" fill="none" stroke="#ffffff" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M3 7 H19 M6.4 3.4 L2.8 7 L6.4 10.6 M15.6 3.4 L19.2 7 L15.6 10.6" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+ns = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="22">
+<path d="M7 3 V19 M3.4 6.4 L7 2.8 L10.6 6.4 M3.4 15.6 L7 19.2 L10.6 15.6" fill="none" stroke="#ffffff" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M7 3 V19 M3.4 6.4 L7 2.8 L10.6 6.4 M3.4 15.6 L7 19.2 L10.6 15.6" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+nwse = """
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18">
+<path d="M3.4 3.4 L14.6 14.6 M8.2 3 H3 V8.2 M15 9.8 V15 H9.8" fill="none" stroke="#ffffff" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M3.4 3.4 L14.6 14.6 M8.2 3 H3 V8.2 M15 9.8 V15 H9.8" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+nesw = """
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18">
+<path d="M14.6 3.4 L3.4 14.6 M9.8 3 H15 V8.2 M3 9.8 V15 H8.2" fill="none" stroke="#ffffff" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M14.6 3.4 L3.4 14.6 M9.8 3 H15 V8.2 M3 9.8 V15 H8.2" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+all = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
+<path d="M12 3 V21 M3 12 H21 M9 5.6 L12 2.8 L15 5.6 M9 18.4 L12 21.2 L15 18.4 M5.6 9 L2.8 12 L5.6 15 M18.4 9 L21.2 12 L18.4 15" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M12 3 V21 M3 12 H21 M9 5.6 L12 2.8 L15 5.6 M9 18.4 L12 21.2 L15 18.4 M5.6 9 L2.8 12 L5.6 15 M18.4 9 L21.2 12 L18.4 15" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
+"""
+cross = """
+<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21">
+<path d="M10.5 2.4 V7 M10.5 14 V18.6 M2.4 10.5 H7 M14 10.5 H18.6" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M10.5 2.4 V7 M10.5 14 V18.6 M2.4 10.5 H7 M14 10.5 H18.6" fill="none" class="look-accent-line" stroke="#3584e4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="10.5" cy="10.5" r="1.2" class="look-accent" fill="#3584e4"/>
+</svg>
+"""
+no = """
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+<circle cx="10" cy="10" r="6.8" fill="none" stroke="#ffffff" stroke-width="5.4"/><path d="M5.4 5.4 L14.6 14.6" stroke="#ffffff" stroke-width="5"/><path d="M5.4 5.4 L14.6 14.6" stroke="#e5484d" stroke-width="2.8"/><circle cx="10" cy="10" r="6.8" fill="none" stroke="#e5484d" stroke-width="3"/>
+</svg>
+"""
+plus = """
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">
+<circle cx="6" cy="6" r="5.4" fill="#ffffff"/><path d="M6 3.4 V8.6 M3.4 6 H8.6" fill="none" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+question = """
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">
+<circle cx="6" cy="6" r="5.4" fill="#ffffff"/><path d="M4.2 4.6 Q4.4 2.9 6 2.9 Q7.9 2.9 7.8 4.6 Q7.7 5.6 6 6.6" fill="none" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="9" r="1" fill="#1b2030"/>
+</svg>
+"""
+link = """
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">
+<circle cx="6" cy="6" r="5.4" fill="#ffffff"/><path d="M3.8 8.2 L8 4 M4.8 3.8 H8.2 V7.2" fill="none" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+menu = """
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">
+<circle cx="6" cy="6" r="5.4" fill="#ffffff"/><path d="M3.4 4 H8.6 M3.4 6 H8.6 M3.4 8 H8.6" fill="none" stroke="#1b2030" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+"""
+no-small = """
+<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">
+<circle cx="6" cy="6" r="5.4" fill="#ffffff"/><circle cx="6" cy="6" r="3.6" fill="none" stroke="#e5484d" stroke-width="1.7"/><path d="M3.6 3.6 L8.4 8.4" stroke="#e5484d" stroke-width="1.7"/>
+</svg>
+"""
+hop1 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="7.55" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="17.04" rx="7.79" ry="4.96" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="8.88" cy="14.56" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 16.740000000000002v1.4M14.200000000000001 16.740000000000002v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop2 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="6.72" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="16.11" rx="6.93" ry="5.89" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.23" cy="13.16" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 15.810000000000002v1.4M14.200000000000001 15.810000000000002v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop3 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="4.50" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="11.56" rx="5.94" ry="6.94" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.62" cy="8.08" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 11.260000000000002v1.4M14.200000000000001 11.260000000000002v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop4 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="3.57" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="8.83" rx="6.27" ry="6.57" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.49" cy="5.54" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 8.530000000000001v1.4M14.200000000000001 8.530000000000001v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop5 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="3.36" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="8.20" rx="6.60" ry="6.20" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.36" cy="5.10" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 7.8999999999999995v1.4M14.200000000000001 7.8999999999999995v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop6 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="3.65" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="9.01" rx="6.40" ry="6.39" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.44" cy="5.82" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 8.71v1.4M14.200000000000001 8.71v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop7 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="4.50" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="11.56" rx="5.94" ry="6.94" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.62" cy="8.08" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 11.260000000000002v1.4M14.200000000000001 11.260000000000002v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+hop8 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="25">
+<ellipse cx="12" cy="23" rx="7.04" ry="1.2" fill="#000000" fill-opacity="0.22"/>
+<ellipse cx="12" cy="16.42" rx="7.26" ry="5.58" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1.6"/>
+<ellipse cx="9.10" cy="13.63" rx="1.7" ry="1.1" fill="#ffffff" fill-opacity="0.7"/>
+<path d="M9.8 16.12v1.4M14.200000000000001 16.12v1.4" stroke="#1b2030" stroke-width="1.7" stroke-linecap="round"/>
+</svg>
+"""
+dots1 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots2 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="4.28" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots3 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="3.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="5.47" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots4 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="4.28" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="3.73" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots5 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="3.55" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="4.64" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots6 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="5.04" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="3.44" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots7 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="3.97" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""
+dots8 = """
+<svg xmlns="http://www.w3.org/2000/svg" width="14" height="9">
+<circle cx="2.6" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="6.8" cy="6.40" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/><circle cx="11.0" cy="5.93" r="1.6" class="look-accent" fill="#3584e4" stroke="#ffffff" stroke-width="1"/>
+</svg>
+"""

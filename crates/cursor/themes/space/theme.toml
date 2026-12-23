@@ -1,0 +1,465 @@
+# A rocket that fires its engine while the pointer moves and drifts with it off when left alone.
+version = 1
+name = "Space Rocket"
+base = "pixel"
+
+[palette]
+"#" = "#171a33"
+w = "#f2f5ff"
+s = "#aeb8dc"
+a = "#4cc3f0"
+r = "#ef4b5d"
+y = "#ffe066"
+f = "#ff9330"
+n = "#8fe06a"
+m = "#57ad47"
+p = "#c08bf0"
+q = "#8a57c9"
+h = "#ffd9a0"
+
+[help]
+hotspot = [1, 1]
+frames = "arrow + question@1,16"
+
+[context-menu]
+hotspot = [1, 1]
+frames = "arrow + menu@1,16"
+
+[copy]
+hotspot = [1, 1]
+frames = "arrow + plus@1,16"
+
+[alias]
+hotspot = [1, 1]
+frames = "arrow + link@1,16"
+
+[no-drop]
+hotspot = [1, 1]
+frames = "arrow + no-small@1,16"
+
+[default]
+hotspot = [1, 1]
+frames = ["rocket1", "rocket2"]
+frame_ms = 140
+moving = ["rocket3", "rocket4", "rocket5"]
+moving_ms = 70
+rest = "arrow"
+
+[progress]
+hotspot = [1, 1]
+frames = ["rocket2 + orbit1@0,15", "rocket1 + orbit2@0,15", "rocket2 + orbit3@0,15", "rocket1 + orbit4@0,15", "rocket2 + orbit5@0,15", "rocket1 + orbit6@0,15"]
+frame_ms = 130
+
+[wait]
+hotspot = [11, 10]
+frames = ["planet1", "planet2", "planet3", "planet4", "planet5", "planet6", "planet7", "planet8"]
+frame_ms = 130
+
+[art]
+arrow = """
+..###
+.#rrr##
+#rrrrrr##
+#rrrrrrww#
+#rrrrrwwww#
+.#rrrwwwwww#
+.#rrwwwwwwww#
+..#sswwaaawwr###
+..#ssswaaawwwrrr###
+...#sssaaawwwwrrrrr#
+....#ssswwwwwwwrrrr#
+.....#ssswwwwwwwrr#
+......#rsswwwww#r#
+.......#rsswwwss#
+.......#rrsswss#
+.......#rrrs#s#
+........#rrrr#
+........#rrr#
+........#rr#
+.........##
+"""
+rocket1 = """
+..###
+.#rrr##
+#rrrrrr##
+#rrrrrrww#
+#rrrrrwwww#
+.#rrrwwwwww#
+.#rrwwwwwwww#
+..#sswwaaawwr###
+..#ssswaaawwwrrr###
+...#sssaaawwwwrrrrr#
+....#ssswwwwwwwrrrr#
+.....#ssswwwwwwwrr#
+......#rsswwwww#r#
+.......#rsswwwssf#
+.......#rrsswssyf#
+.......#rrrs#syyf#
+........#rrrrfffy#
+........#rrr#####
+........#rr#
+.........##
+"""
+rocket2 = """
+..###
+.#rrr##
+#rrrrrr##
+#rrrrrrww#
+#rrrrrwwww#
+.#rrrwwwwww#
+.#rrwwwwwwww#
+..#sswwaaawwr###
+..#ssswaaawwwrrr###
+...#sssaaawwwwrrrrr#
+....#ssswwwwwwwrrrr#
+.....#ssswwwwwwwrr#
+......#rsswwwww#r#
+.......#rsswwwssf#
+.......#rrsswssyf#
+.......#rrrs#syyy#
+........#rrrrffyyf#
+........#rrr####fy#
+........#rr#....##
+.........##
+"""
+rocket3 = """
+..###
+.#rrr##
+#rrrrrr##
+#rrrrrrww#
+#rrrrrwwww#
+.#rrrwwwwww#
+.#rrwwwwwwww#
+..#sswwaaawwr###
+..#ssswaaawwwrrr###
+...#sssaaawwwwrrrrr#
+....#ssswwwwwwwrrrr#
+.....#ssswwwwwwwrr#
+......#rsswwwww#r#
+.......#rsswwwssf#
+.......#rrsswssyf#
+.......#rrrs#syyyf#
+........#rrrrffyyy#
+........#rrr###fyyf#
+........#rr#...##fy#
+.........##......##y#
+...................#
+"""
+rocket4 = """
+..###
+.#rrr##
+#rrrrrr##
+#rrrrrrww#
+#rrrrrwwww#
+.#rrrwwwwww#
+.#rrwwwwwwww#
+..#sswwaaawwr###
+..#ssswaaawwwrrr###
+...#sssaaawwwwrrrrr#
+....#ssswwwwwwwrrrr#
+.....#ssswwwwwwwrr#
+......#rsswwwww#r#
+.......#rsswwwssf#
+.......#rrsswssyff#
+.......#rrrs#syyyf#
+........#rrrrffyyyf#
+........#rrr##ffyyy#
+........#rr#..##fyyf#
+.........##.....##fy#
+..................##y#
+....................#
+"""
+rocket5 = """
+..###
+.#rrr##
+#rrrrrr##
+#rrrrrrww#
+#rrrrrwwww#
+.#rrrwwwwww#
+.#rrwwwwwwww#
+..#sswwaaawwr###
+..#ssswaaawwwrrr###
+...#sssaaawwwwrrrrr#
+....#ssswwwwwwwrrrr#
+.....#ssswwwwwwwrr#
+......#rsswwwww#r#
+.......#rsswwwssf#
+.......#rrsswssyff#
+.......#rrrs#syyyf#
+........#rrrrffyyyf#
+........#rrr##ffyyf#
+........#rr#..##ffyf#
+.........##.....##fy#
+..................##
+"""
+hand = """
+.....##
+....#nn#
+....#nn#
+....#nn#
+....#nn###
+....#nn#nn##
+....#nn#nn#n#
+.##.#nn#nn#nm#
+#nn##nnnnnnnm#
+#nnn#nnnnnnnm#
+.#nnnnnnnnnnm#
+..#nnnnnnnnnm#
+..#nnnnnnnnm#
+...#pppppppp#
+....#pppppp#
+....#pppppp#
+.....######
+"""
+open = """
+......##
+...##n#n##
+..#nn#n#nn#
+..#nn#n#nn##
+...#nn#nn#n#
+...#nn#nn#nn#
+.##.#nnnnn#n#
+#nn##nnnnnnn#
+#nnn#nnnnnnm#
+.#nnnnnnnnnm#
+..#nnnnnnnnm#
+...#nnnnnnm#
+....#pppppp#
+....#ppppp#
+.....#####
+"""
+fist = """
+...##.##.##
+..#nn#nn#nn##
+..#nn#nn#nn#n#
+.##nnnnnnnnnn#
+#n#nnnnnnnnnm#
+#nnnnnnnnnnnm#
+.#nnnnnnnnnnm#
+..#nnnnnnnnm#
+...#nnnnnnnm#
+....#pppppp#
+....#ppppp#
+.....#####
+"""
+planet1 = """
+.
+.
+.
+.
+........#######
+.......#ppppppp#######
+......#pppppppqqhh#www#
+.....#pppppqqqqqp##www#
+.....#ppqqqqqpppp##www#
+....#hqqqqppppppq#####
+...#hhqppppppppqqhh#
+..#h##ppppppppqqhh#
+.#hh##pppppppqhhq#
+#hhh##pppphhhqqqq#
+.#hhhhhhhhpqqqqq#
+..######ppqqqqq#
+........#######
+"""
+planet2 = """
+.
+.
+.
+.
+........#######
+.......#ppppppp######
+......#pppppppqqhhhhh#
+.....#pppppqqqqqp##hhh#
+.....#ppqqqqqpppp##hh#
+....#hqqqqppppppq####
+...#hhqppppppppq#www#
+..#h##ppppppppqq#www#
+.#hh##pppppppqhh#www#
+#hhh##pppphhhqqqq###
+.#hhhhhhhhpqqqqq#
+..######ppqqqqq#
+........#######
+"""
+planet3 = """
+.
+.
+.
+.
+........#######
+.......#ppppppp######
+......#pppppppqqhhhhh#
+.....#pppppqqqqqp##hhh#
+.....#ppqqqqqpppp##hh#
+....#hqqqqppppppq##h#
+...#hhqppppppppqqhh#
+..#h##ppppppppqqhh#
+.#hh##ppppp###hhq#
+#hhh##pppp#www#qq#
+.#hhhhhhhh#www#q#
+..######pp#www##
+........#######
+"""
+planet4 = """
+.
+.
+.
+.
+........#######
+.......#ppppppp######
+......#pppppppqqhhhhh#
+.....#pppppqqqqqp##hhh#
+.....#ppqqqqqpppp##hh#
+....#hqqqqppppppq##h#
+...#hhqppppppppqqhh#
+..#h##ppppppppqqhh#
+.#hh##pppppppqhhq#
+#hhh###ppphhhqqqq#
+.#h#www#hhpqqqqq#
+..##www#ppqqqqq#
+...#www########
+....###
+"""
+planet5 = """
+.
+.
+.
+.
+........#######
+.......#ppppppp######
+......#pppppppqqhhhhh#
+.....#pppppqqqqqp##hhh#
+.....#ppqqqqqpppp##hh#
+....#hqqqqppppppq##h#
+...#hhqppppppppqqhh#
+.#####ppppppppqqhh#
+#www##pppppppqhhq#
+#www##pppphhhqqqq#
+#www#hhhhhpqqqqq#
+.#######ppqqqqq#
+........#######
+"""
+planet6 = """
+.
+.
+.
+.
+........#######
+.......#ppppppp######
+......#pppppppqqhhhhh#
+..####pppppqqqqqp##hhh#
+.#www#ppqqqqqpppp##hh#
+.#ww#hqqqqppppppq##h#
+.#w#hhqppppppppqqhh#
+..#h##ppppppppqqhh#
+.#hh##pppppppqhhq#
+#hhh##pppphhhqqqq#
+.#hhhhhhhhpqqqqq#
+..######ppqqqqq#
+........#######
+"""
+planet7 = """
+.
+.
+.
+.........###
+........#######
+.......#ppppppp######
+......#pppppppqqhhhhh#
+.....#pppppqqqqqp##hhh#
+.....#ppqqqqqpppp##hh#
+....#hqqqqppppppq##h#
+...#hhqppppppppqqhh#
+..#h##ppppppppqqhh#
+.#hh##pppppppqhhq#
+#hhh##pppphhhqqqq#
+.#hhhhhhhhpqqqqq#
+..######ppqqqqq#
+........#######
+"""
+planet8 = """
+.
+.
+.
+...............###
+........#######www#
+.......#ppppppp######
+......#pppppppqqhhhhh#
+.....#pppppqqqqqp##hhh#
+.....#ppqqqqqpppp##hh#
+....#hqqqqppppppq##h#
+...#hhqppppppppqqhh#
+..#h##ppppppppqqhh#
+.#hh##pppppppqhhq#
+#hhh##pppphhhqqqq#
+.#hhhhhhhhpqqqqq#
+..######ppqqqqq#
+........#######
+"""
+orbit1 = """
+.
+.
+....###
+...#ppp#
+..#ppppp##
+..#ppppp#y#
+..#ppppp##
+...#ppp#
+....###
+"""
+orbit2 = """
+.
+.
+....###
+...#ppp#
+..#ppppp#
+..#ppppp#
+..#ppppp#
+...#ppp#
+....###y#
+.......#
+"""
+orbit3 = """
+.
+.
+....###
+...#ppp#
+..#ppppp#
+..#ppppp#
+..#ppppp#
+...#ppp#
+..#y###
+...#
+"""
+orbit4 = """
+.
+.
+....###
+...#ppp#
+.##ppppp#
+#y#ppppp#
+.##ppppp#
+...#ppp#
+....###
+"""
+orbit5 = """
+.
+...#
+..#y###
+...#ppp#
+..#ppppp#
+..#ppppp#
+..#ppppp#
+...#ppp#
+....###
+"""
+orbit6 = """
+.
+.......#
+....###y#
+...#ppp#
+..#ppppp#
+..#ppppp#
+..#ppppp#
+...#ppp#
+....###
+"""

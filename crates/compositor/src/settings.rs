@@ -95,6 +95,7 @@ impl Subline {
             state.osk_shape_poll();
             state.key_sounds_poll();
             state.osk_skin_poll();
+            state.cursor_poll();
             state.apps_poll();
             state.outputs_poll();
             TimeoutAction::ToDuration(if state.power.display_off {
@@ -275,6 +276,7 @@ impl Subline {
         }
         self.accent_tell();
         self.look_share();
+        self.cursor_choose();
         self.access_apply();
         self.fonts_apply();
         self.home

@@ -21,6 +21,7 @@ subline-layout = { path = "../layout" }
 subline-motion = { path = "../motion" }
 subline-osk-layout = { path = "../osk-layout" }
 subline-config = { path = "../config" }
+subline-cursor = { path = "../cursor" }
 subline-ipc = { path = "../ipc" }
 subline-services = { path = "../services" }
 subline-sysinfo = { path = "../sysinfo" }
@@ -38,7 +39,6 @@ zbus = "5"
 futures-channel = "0.3"
 notify = { version = "8", default-features = false }
 serde = { version = "1", features = ["derive"] }
-xcursor = "0.3"
 qrcode = { version = "0.14", default-features = false }
 
 [dependencies.smithay]

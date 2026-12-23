@@ -1,0 +1,450 @@
+# A slice to point with, warm while in use; left alone, somebody eats it but for the tip.
+version = 1
+name = "Pizza"
+base = "pixel"
+
+[palette]
+"#" = "#3a1d16"
+w = "#fff3dc"
+s = "#e0c39a"
+a = "#d6402f"
+y = "#ffcf4a"
+o = "#f0a92e"
+c = "#d99045"
+b = "#a8622c"
+r = "#d6402f"
+e = "#9c2a22"
+v = "#57a344"
+h = "#cfd3dc"
+i = "#f6f7fa"
+m = "#e2574c"
+n = "#b23a35"
+
+[help]
+hotspot = [1, 1]
+frames = "arrow + question@1,15"
+
+[context-menu]
+hotspot = [1, 1]
+frames = "arrow + menu@1,15"
+
+[copy]
+hotspot = [1, 1]
+frames = "arrow + plus@1,15"
+
+[alias]
+hotspot = [1, 1]
+frames = "arrow + link@1,15"
+
+[no-drop]
+hotspot = [1, 1]
+frames = "arrow + no-small@1,15"
+
+[default]
+hotspot = [1, 1]
+frames = ["arrow + steam1@16,2", "arrow + steam2@16,2", "arrow + steam3@16,2"]
+frame_ms = 260
+rest = ["arrow", "bite1 + crumbs@15,19", "bite2 + crumbs@16,18", "bite3 + crumbs@13,16"]
+rest_ms = [500, 650, 650, 500]
+
+[pointer]
+hotspot = [4, 0]
+frames = "hand"
+
+[progress]
+hotspot = [1, 1]
+frames = ["arrow + small1@0,14", "arrow + small2@0,14", "arrow + small3@0,14", "arrow + small4@0,14"]
+frame_ms = 260
+
+[wait]
+hotspot = [9, 9]
+frames = ["plate + pie1", "plate + pie2", "plate + pie3", "plate + pie4", "plate + pie5", "plate + pie6", "plate + pie7", "plate + pie8", "plate"]
+frame_ms = [420, 190, 190, 190, 190, 190, 190, 190, 420]
+
+[art]
+arrow = """
+.#
+#o###
+.#oyy##
+.#oyyyy###
+.#ooyyyyyy##
+..#oyrrryyyy###
+..#oerrrryyyyyy##
+...#orrrryverrryy###
+...#oeeeyyyerrryyycc#
+...#ooyyyyyerrryycccb#
+....#ovvyyyyeeyyyccbb#
+....#ooyrryyyyyycccb#
+.....#oerrryyyycccbb#
+.....#oerrryyvycccb#
+.....#oerrryyycccb#
+......#oyeyyccccb#
+......#ooyyccccbb#
+.......#occcccb##
+.......#ccccbb#
+.......#ccbbb#
+........#bb##
+.........##
+"""
+bite1 = """
+.#
+#o###
+.#oyy##
+.#oyyyy###
+.#ooyyyyyy##
+..#oyrrryyyy###
+..#oerrrryyyyyy##
+...#orrrryverrryy###
+...#oeeeyyyerrryyycc#
+...#ooyyyyyerrryycccb#
+....#ovvyyyyeeyyyccbb#
+....#ooyrryyyyyycccb#
+.....#oerrryyyycccbb#
+.....#oerrryyvycccb#
+.....#oerrryyycccb#
+......#oyey####cb#
+......#oo##....#b#
+.......#o#......#
+........#
+"""
+bite2 = """
+.#
+#o###
+.#oyy##
+.#oyyyy###
+.#ooyyyyyy##
+..#oyrrryyyy###
+..#oerrrryyyyyy##
+...#orrrryverrryy###
+...#oeeeyyyerrryyycc#
+...#ooyyyyyerrryy###
+....#ovvyyyyeeyy#
+....#ooyrryyyyy#
+.....#oerrryyyy#
+.....#oerrryyv#
+.....#oerrryyy#
+......#oyey###
+......#oo##
+.......#o#
+........#
+"""
+bite3 = """
+.#
+#o###
+.#oyy##
+.#oyyyy###
+.#ooyyyyyy##
+..#oyrrryyyy###
+..#oerrrryyyyyy##
+...#orrrryverrryy###
+...#oeeeyyyerrryyycc#
+...#ooyyyy#####yy###
+....#ovvy#.....##
+....#ooy#
+.....#oe#
+.....#oe#
+.....#oe#
+......#o#
+......#o#
+.......#o#
+........#
+"""
+crumbs = """
+c....b
+...c
+.b....c
+"""
+steam1 = """
+.h...h
+h...h
+h...h
+.h...h
+.h...h
+"""
+steam2 = """
+h...h
+.h...h
+.h...h
+h...h
+h...h
+"""
+steam3 = """
+h...h
+h...h
+.h...h
+.h...h
+h...h
+"""
+hand = """
+.#..#..#
+#i##i##i#
+#i##i##i#
+#i##i##i#
+#i##i##i#
+#ii#i#ih#
+#iiiiihh#
+.#iiihh#
+..##h##
+...#h#
+...#h#
+...#h#
+..#mn#
+..#mn#
+..#mn#
+..#mn#
+..#mn#
+..#mn#
+...##
+"""
+open = """
+......##
+...##m#m##
+..#mm#m#mm#
+..#mm#m#mm##
+...#mm#mm#m#
+...#mm#mm#mm#
+.##.#mmmmm#m#
+#mm##mmmmmmm#
+#mmm#mmmmmmn#
+.#mmmmmmmmmn#
+..#mmmmmmmmn#
+...#mmmmmmn#
+....#wwwwww#
+....#wwwww#
+.....#####
+"""
+fist = """
+...##.##.##
+..#mm#mm#mm##
+..#mm#mm#mm#m#
+.##mmmmmmmmmm#
+#m#mmmmmmmmmn#
+#mmmmmmmmmmmn#
+.#mmmmmmmmmmn#
+..#mmmmmmmmn#
+...#mmmmmmmn#
+....#wwwwww#
+....#wwwww#
+.....#####
+"""
+pie1 = """
+.......#####
+.....##ccccc##
+....#ccccccccc#
+...#cccyyoyyccc#
+..#ccyyrrorryycc#
+.#ccyoyrrorryoycc#
+.#ccyyoyyoyyoyycc#
+#ccyrryoyoyoyrrycc#
+#ccyrryyoooyyrrycc#
+#ccooooooooooooocc#
+#ccyrryyoooyyrrycc#
+#ccyrryoyoyoyrrycc#
+.#ccyyoyyoyyoyycc#
+.#ccyoyrrorryoycc#
+..#ccyyrrorryycc#
+...#cccyyoyyccc#
+....#ccccccccc#
+.....##ccccc##
+.......#####
+"""
+pie2 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#....##
+..#ccyyrr#...#cc#
+.#ccyoyrr#..#oycc#
+.#ccyyoyy#.#oyycc#
+#ccyrryoy##oyrrycc#
+#ccyrryyo#oyyrrycc#
+#ccooooooooooooocc#
+#ccyrryyoooyyrrycc#
+#ccyrryoyoyoyrrycc#
+.#ccyyoyyoyyoyycc#
+.#ccyoyrrorryoycc#
+..#ccyyrrorryycc#
+...#cccyyoyyccc#
+....#ccccccccc#
+.....##ccccc##
+.......#####
+"""
+pie3 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#
+..#ccyyrr#
+.#ccyoyrr#
+.#ccyyoyy#
+#ccyrryoy#
+#ccyrryyo#########
+#ccooooooooooooocc#
+#ccyrryyoooyyrrycc#
+#ccyrryoyoyoyrrycc#
+.#ccyyoyyoyyoyycc#
+.#ccyoyrrorryoycc#
+..#ccyyrrorryycc#
+...#cccyyoyyccc#
+....#ccccccccc#
+.....##ccccc##
+.......#####
+"""
+pie4 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#
+..#ccyyrr#
+.#ccyoyrr#
+.#ccyyoyy#
+#ccyrryoy#
+#ccyrryyo#
+#ccooooooo#
+#ccyrryyooo#
+#ccyrryoyoyo#
+.#ccyyoyyoyyo#
+.#ccyoyrrorryo#
+..#ccyyrrorryyc#
+...#cccyyoyyccc#
+....#ccccccccc#
+.....##ccccc##
+.......#####
+"""
+pie5 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#
+..#ccyyrr#
+.#ccyoyrr#
+.#ccyyoyy#
+#ccyrryoy#
+#ccyrryyo#
+#ccooooooo#
+#ccyrryyoo#
+#ccyrryoyo#
+.#ccyyoyyo#
+.#ccyoyrro#
+..#ccyyrro#
+...#cccyyo#
+....#ccccc#
+.....##ccc#
+.......###
+"""
+pie6 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#
+..#ccyyrr#
+.#ccyoyrr#
+.#ccyyoyy#
+#ccyrryoy#
+#ccyrryyo#
+#ccoooooo#
+#ccyrryyo#
+#ccyrryo#
+.#ccyyo#
+.#ccyo#
+..#cc#
+...##
+"""
+pie7 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#
+..#ccyyrr#
+.#ccyoyrr#
+.#ccyyoyy#
+#ccyrryoy#
+#ccyrryyo#
+#ccoooooo#
+.########
+"""
+pie8 = """
+.......##
+.....##cc#
+....#cccc#
+...#cccyy#
+...#cyyrr#
+....#oyrr#
+.....#oyy#
+......#oy#
+.......#o#
+........#
+"""
+plate = """
+.......#####
+.....##hhhhh##
+....#hhhhhhhhh#
+...#hhhhhhhhhhh#
+..#hhhhiiiiihhhh#
+.#hhhhiiiiiiihhhh#
+.#hhhiiiiiiiiihhh#
+#hhhiiiiiiiiiiihhh#
+#hhhiiiiiiiiiiihhh#
+#hhhiiiiiiiiiiihhh#
+#hhhiiiiiiiiiiihhh#
+#hhhiiiiiiiiiiihhh#
+.#hhhiiiiiiiiihhh#
+.#hhhhiiiiiiihhhh#
+..#hhhhiiiiihhhh#
+...#hhhhhhhhhhh#
+....#hhhhhhhhh#
+.....##hhhhh##
+.......#####
+"""
+small1 = """
+....###
+..##ccc##
+.#ccyyycc#
+.#crryrrc#
+#cyrryrryc#
+#cyyyyyyyc#
+#cyrryrryc#
+.#crryrrc#
+.#ccyyycc#
+..##ccc##
+....###
+"""
+small2 = """
+....###
+..##cii##
+.#ccyiiii#
+.#crriiii#
+#cyrriiiii#
+#cyyyyyyyc#
+#cyrryrryc#
+.#crryrrc#
+.#ccyyycc#
+..##ccc##
+....###
+"""
+small3 = """
+....###
+..##cii##
+.#ccyiiii#
+.#crriiii#
+#cyrriiiii#
+#cyyyyiiii#
+#cyrryiiii#
+.#crryiii#
+.#ccyyiii#
+..##cci##
+....###
+"""
+small4 = """
+....###
+..##cii##
+.#ccyiiii#
+.#crriiii#
+#cyrriiiii#
+#cyyyiiiii#
+#iiiiiiiii#
+.#iiiiiii#
+.#iiiiiii#
+..##iii##
+....###
+"""

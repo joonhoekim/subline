@@ -110,6 +110,12 @@ pub struct InputDevice {
     /// without which no scroll goes on at its edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contacts: Option<bool>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub touchpad: bool,
+    /// The buttons of a mouse that `mouse.devices` can give something else to do, by the names
+    /// it has for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

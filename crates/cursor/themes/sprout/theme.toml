@@ -1,0 +1,464 @@
+# A leaf that sways as the pointer moves; left alone, its stem comes into flower.
+version = 1
+name = "Sprout"
+base = "pixel"
+
+[palette]
+"#" = "#1f3a26"
+w = "#f4fbe9"
+s = "#c4dcae"
+a = "#f08cae"
+g = "#7ed067"
+v = "#4fa24a"
+l = "#b9ec95"
+p = "#f8a5c2"
+q = "#e06a96"
+y = "#ffd54a"
+b = "#7a4a2e"
+t = "#d9794a"
+u = "#b0582f"
+m = "#ffd25e"
+n = "#d99a2b"
+
+[help]
+hotspot = [1, 1]
+frames = "arrow + question@1,15"
+
+[context-menu]
+hotspot = [1, 1]
+frames = "arrow + menu@1,15"
+
+[copy]
+hotspot = [1, 1]
+frames = "arrow + plus@1,15"
+
+[alias]
+hotspot = [1, 1]
+frames = "arrow + link@1,15"
+
+[no-drop]
+hotspot = [1, 1]
+frames = "arrow + no-small@1,15"
+
+[default]
+hotspot = [1, 1]
+frames = "arrow"
+moving = ["arrow", "sway1", "arrow", "sway2"]
+moving_ms = 110
+rest = ["bloom1", "bloom2", "bloom3", "bloom4"]
+rest_ms = [260, 260, 200, 200]
+
+[pointer]
+hotspot = [6, 0]
+frames = "hand"
+
+[text]
+hotspot = [2, 9]
+frames = "beam"
+
+[progress]
+hotspot = [1, 1]
+frames = ["arrow + seed1@1,16", "arrow + seed2@1,16", "arrow + seed3@1,16", "arrow + seed4@1,16"]
+frame_ms = [300, 300, 300, 600]
+
+[wait]
+hotspot = [7, 12]
+frames = ["pot5", "pot1", "pot2", "pot3", "pot4"]
+frame_ms = [900, 300, 300, 300, 300]
+
+[art]
+arrow = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvvl#
+#gggvggvvgggll#
+#gggvggvgvggll#
+.#ggvggvggvvvl#
+..#ggggvggvvgl#
+...##ggvggvgvg#
+.....##ggggggvv#
+.......######vvv#
+.............#vvv#
+..............#vvv#
+...............#vvv#
+................#vv#
+.................##
+"""
+sway1 = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvv#
+#gggvggvvgglll#
+#gggvggvgvggll#
+.#ggvggvgvvgll#
+..#ggggvggvvll#
+...##ggvggvvgl#
+.....##gggggv#
+.......##gggvv#
+.........###vv#
+............#vv#
+............#vv#
+.............#v#
+.............#vv#
+..............#v#
+..............#v#
+...............#
+"""
+sway2 = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvvl#
+#gggvggvvgggll#
+#gggvggvgvvggll#
+.#ggvggvggvvvll#
+..#ggggvgggvvgl#
+...##ggvgggggvvv##
+.....###ggggg#vvvv##
+........#####.##vvvv##
+................###vvv#
+...................###
+"""
+bloom1 = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvvl#
+#gggvggvvgggll#
+#gggvggvgvggll#
+.#ggvggvggvvvl#
+..#ggggvggvvgl#
+...##ggvggvgvg#
+.....##ggggggvv#
+.......######vvv#
+.............#vvv#
+..............#vv###
+...............##ppp#
+................#ppp#
+................#qqq#
+.................###
+"""
+bloom2 = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvvl#
+#gggvggvvgggll#
+#gggvggvgvggll#
+.#ggvggvggvvvl#
+..#ggggvggvvgl#
+...##ggvggvgvg#
+.....##ggggggvv#
+.......######vvv#
+.............#vvv###
+..............#v#ppp#
+...............#ppppp#
+...............#ppppp#
+...............#qqqqq#
+................#qqqq#
+.................####
+"""
+bloom3 = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvvl#
+#gggvggvvgggll#
+#gggvggvgvggll#
+.#ggvggvggvvvl#
+..#ggggvggvvgl#
+...##ggvggvgvg#
+.....##ggggggvv#..#
+.......######vvv##p#
+.............#vvv#pp#
+..............###qqq###
+..............#pqyyyqpp#
+..............#pqyyyqp#
+...............#qyyyq#
+...............#pqqqp#
+...............#pp#pp#
+................##.##
+"""
+bloom4 = """
+.##llll###
+#gglllllll#
+#ggggglllll#
+gggvggglllll#
+ggggvvvvvvvl#
+ggggvvgggllll#
+ggggvgvggglll#
+#gggvggvvvvvvl#
+#gggvggvvgggll#
+#gggvggvgvggll#
+.#ggvggvggvvvl#
+..#ggggvggvvgl#
+...##ggvggvgvg#...#
+.....##ggggggvv#.#p#
+.......######vvv#ppp#
+.............####ppp####
+.............#pppqqqpppp#
+............#pppqyyyqppp#
+.............#ppqyyyqpp#
+..............##qyyyqp#
+..............#ppqqqpp#
+..............#ppppppp#
+..............#ppp##pp#
+...............###..##
+"""
+hand = """
+......#
+..#..#p#..#
+.#p##ppp##p#
+.#pp#ppp#pp#
+.#ppppppppp#
+.#ppppppppq#
+.#pppppppqq#
+..#pppppqq#
+...#qqqqq#
+....##v##
+.##..#v#..##
+#gg#.#v#.#gg#
+#ggg##v##ggg#
+.#ggg#v#ggg#
+..#gggvggg#
+...###v###
+.....#v#
+.....#v#
+.....###
+"""
+open = """
+......##
+...##m#m##
+..#mm#m#mm#
+..#mm#m#mm##
+...#mm#mm#m#
+...#mm#mm#mm#
+.##.#mmmmm#m#
+#mm##mmmmmmm#
+#mmm#mmmmmmn#
+.#mmmmmmmmmn#
+..#mmmmmmmmn#
+...#mmmmmmn#
+....#vvvvvv#
+....#vvvvv#
+.....#####
+"""
+fist = """
+...##.##.##
+..#mm#mm#mm##
+..#mm#mm#mm#m#
+.##mmmmmmmmmm#
+#m#mmmmmmmmmn#
+#mmmmmmmmmmmn#
+.#mmmmmmmmmmn#
+..#mmmmmmmmn#
+...#mmmmmmmn#
+....#vvvvvv#
+....#vvvvv#
+.....#####
+"""
+beam = """
+......##
+.###.#g#
+#ggg#gg#
+#lgv##
+#lgv#
+#####
+#lgv#
+#lgv#
+#lgv#
+#####
+#lgv#
+#lgv#
+#lgv#
+#####
+#lgv#
+#lgv#
+#lgv#
+#####
+"""
+pot1 = """
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.
+###############
+#ttttttttttttt#
+#uuuuuuuuuuuuu#
+.#ttttttttttu#
+.#ttttttttttu#
+..#tttttttuu#
+..###########
+"""
+pot2 = """
+.
+.
+.
+.
+.
+.
+.
+.
+.
+.....#...#
+....#g###g#
+.....#gvg#
+......#v#
+#######v#######
+###############
+#ttttttttttttt#
+#uuuuuuuuuuuuu#
+##ttttttttttu##
+##ttttttttttu##
+.##tttttttuu##
+.#############
+"""
+pot3 = """
+.
+.
+.
+.
+.
+.
+.........##
+....##.##gg#
+...#gg#vggg#
+...#gggv###
+....###v#
+......#v#
+......#v#
+#######v#######
+###############
+#ttttttttttttt#
+#uuuuuuuuuuuuu#
+##ttttttttttu##
+##ttttttttttu##
+.##tttttttuu##
+.#############
+"""
+pot4 = """
+.
+.......#
+......#p#
+.....#ppp#
+....#ppppp#
+....#ppppp#
+.....#qqq#
+......#q#
+......######
+...####v#ggg#
+..#ggg#vggg#
+...#gggv###
+....###v#
+#######v#######
+###############
+#ttttttttttttt#
+#uuuuuuuuuuuuu#
+##ttttttttttu##
+##ttttttttttu##
+.##tttttttuu##
+.#############
+"""
+pot5 = """
+......#p#
+.....#ppp#
+...###ppp###
+..#pppqyqppp#
+..#ppqyyyqpp#
+...##qyyyq##
+....#pqyqp#
+...#ppppppp#
+....#p###p##
+...####v##gg#
+..#ggg#vggg#
+...#gggv###
+....###v#
+#######v#######
+###############
+#ttttttttttttt#
+#uuuuuuuuuuuuu#
+##ttttttttttu##
+##ttttttttttu##
+.##tttttttuu##
+.#############
+"""
+seed1 = """
+.
+.
+.
+.
+.
+#######
+#ttttt#
+.#ttu#
+.#####
+"""
+seed2 = """
+.
+.
+.
+...#
+###v###
+#######
+#ttttt#
+##ttu##
+#######
+"""
+seed3 = """
+.
+....#
+..##g#
+.#gvg#
+###v###
+#######
+#ttttt#
+##ttu##
+#######
+"""
+seed4 = """
+..#p#
+.#pyp#
+..#p##
+.#gvg#
+###v###
+#######
+#ttttt#
+##ttu##
+#######
+"""

@@ -1,0 +1,400 @@
+# A cat that runs along while the pointer moves, sits when it stops and sleeps when it is left alone.
+# o is its coat, d its stripes, c its belly, k its nose and pads.
+version = 1
+name = "Dot Cat"
+base = "pixel"
+
+[palette]
+"#" = "#33231f"
+w = "#fff8ec"
+s = "#e6cfae"
+a = "#e2618a"
+o = "#f29a3f"
+d = "#c8682a"
+c = "#fff1d6"
+k = "#f08ba0"
+y = "#5aa9e6"
+z = "#8fc4f0"
+e = "#a83b66"
+
+[default]
+hotspot = [0, 0]
+frames = ["tip + sit1@8,8", "tip + sit2@8,8", "tip + sit3@8,8", "tip + sit2@8,8", "tip + sit1@8,8", "tip + blink@8,8"]
+frame_ms = [700, 130, 260, 130, 500, 120]
+moving = ["tip + run1@8,9", "tip + run2@8,8", "tip + run1@8,9", "tip + run3@8,10"]
+moving_ms = 90
+rest = ["tip + nap1@8,12", "tip + nap2@8,12", "tip + nap2@8,12 + z@16,6", "tip + nap2@8,12 + z@16,6 + z-big@21,0"]
+rest_ms = [500, 700, 700, 700]
+
+[progress]
+hotspot = [0, 0]
+frames = ["tip + run1@8,9", "tip + run2@8,8", "tip + run1@8,9", "tip + run3@8,10"]
+frame_ms = 100
+
+[wait]
+hotspot = [8, 8]
+frames = ["yarn1", "yarn2", "yarn3", "yarn4", "yarn5", "yarn6"]
+frame_ms = 110
+
+[pointer]
+hotspot = [6, 0]
+frames = "hand"
+
+[text]
+hotspot = [3, 9]
+frames = "beam"
+
+[grab]
+hotspot = [7, 8]
+frames = "open"
+
+[grabbing]
+hotspot = [6, 6]
+frames = "fist"
+
+[art]
+tip = """
+#
+##
+#w#
+#ww#
+#www#
+#wwww#
+#wwwww#
+#wwwwww#
+#www####
+#w##w#
+##.#w#
+....##
+"""
+sit1 = """
+.#.....#
+#o#...#o#
+#ko###ok#
+#ooodooo#
+#ooooooo#
+#o#ooo#o#
+#ccokocc#
+.#ccccc#
+..#####.......##
+.#ooooo##....#oo#
+.#occcooo#....#o#
+.#occcoood#..#dd#
+.#occcoooo#.#oo#
+.#o#co#ooo##oo#
+.############
+"""
+sit2 = """
+.#.....#
+#o#...#o#
+#ko###ok#
+#ooodooo#
+#ooooooo#
+#o#ooo#o#
+#ccokocc#
+.#ccccc#
+..#####
+.#ooooo##.....##
+.#occcooo#...#oo#
+.#occcoood#.#ood#
+.#occcoooo##ood#
+.#o#co#ooo#ooo#
+.#############
+"""
+sit3 = """
+.#.....#
+#o#...#o#
+#ko###ok#
+#ooodooo#
+#ooooooo#
+#o#ooo#o#
+#ccokocc#
+.#ccccc#
+..#####
+.#ooooo##
+.#occcooo#
+.#occcoood#...##
+.#occcoooo###ood#
+.#o#co#ooo#oooo#
+.##############
+"""
+blink = """
+.#.....#
+#o#...#o#
+#ko###ok#
+#ooodooo#
+#ooooooo#
+#oddoddo#
+#ccokocc#
+.#ccccc#
+..#####.......##
+.#ooooo##....#oo#
+.#occcooo#....#o#
+.#occcoood#..#dd#
+.#occcoooo#.#oo#
+.#o#co#ooo##oo#
+.############
+"""
+run1 = """
+..#..#
+.#o##o#........##
+.#oooo#.......#o#
+#oooooo######.#o#
+#o#ooodoodood##o#
+#kooooooooooooo#
+#ccoooooooooooo#
+.###ooccccccooo#
+...#oo#####.#oo#
+..#oo#......#oo#
+..###........##
+"""
+run2 = """
+..#..#
+.#o##o#.........##
+.#oooo#........#o#
+#oooooo#######.#o#
+#o#ooodoodoodo##o#
+#koooooooooooooo#
+#ccooooooooooooo#
+.###oocccccccooo#
+.#ooo#.....#.##oo#
+#ooo#..........#oo#
+.###............##
+"""
+run3 = """
+..#..#
+.#o##o#.......##
+.#oooo#......#oo#
+#oooooo#####.#o#
+#o#ooodoodod##o#
+#kooooooooooooo#
+#ccoooooooooooo#
+.###ooccccccoo#
+....#oo##ooo#
+....#ooo#oo#
+.....###.##
+"""
+nap1 = """
+.#.....#
+#o#...#o#
+#ko###ok#
+#ooodooo#####
+#ooooooooodoo#
+#oddodd#oooodo#
+#ccokocc#ooooo#
+.#ccccc#ccoooo#
+.############o##
+...#oooooooooo#
+....##########
+"""
+nap2 = """
+.#.....#
+#o#...#o#
+#ko###ok#####
+#ooodooo#oodoo#
+#oooooooooodood#
+#oddoddoooooooo#
+#ccokocc#ooooood#
+.#ccccc#ooooooo#
+.####oooooooood#
+.#oooooooodoo##
+..###########
+"""
+z = """
+######
+#zzzz#
+##zz#
+#zz##
+#zzzz#
+######
+"""
+z-big = """
+#######
+#zzzzz#
+####zz#
+.##zz##
+##zz####
+#zzzzz#
+#######
+"""
+hand = """
+.....###
+....#ooo#
+.##.#oko#.##
+#oo##oko##oo#
+#oko#ooo#oko#
+#oko#ooo#oko#
+.#oo#ooo#oo#
+..#ooooooo#
+.#oookkkooo#
+.#ookkkkkoo#
+.#ookkkkkoo#
+..#ooooooo#
+..#ccccccc#
+..#ccccccc#
+...#######
+"""
+open = """
+...###...###
+..#ooo#.#ooo#
+..#oko#.#oko#
+.##oko#.#oko##
+#oo#ooo#ooo#oo#
+#oko#ooooo#oko#
+#okoooooooooko#
+.#ooookkkoooo#
+..#ookkkkkoo#
+..#ookkkkkoo#
+..#oookkkooo#
+...#ooooooo#
+...#ccccccc#
+....#######
+"""
+fist = """
+...###.###
+.##ooo#ooo##
+#oo#oo#oo#oo#
+#oo#oo#oo#oo#
+#ooooooooooo#
+#oooookooooo#
+.#oookkkooo#
+.#ookkkkkoo#
+..#ooooooo#
+..#ccccccc#
+...#######
+"""
+beam = """
+..###
+.#www#
+#ww#ww#
+#wwwww#
+.##w##
+#wwwww#
+.##w##
+..#w#
+#wwwww#
+.##w##
+..#w#
+#wwwww#
+.##w##
+..#w#
+.##w##
+#wwwww#
+#ww#ww#
+#w#.#w#
+##...##
+"""
+yarn1 = """
+.......###
+.....##aaa##
+...##eaaaaaa##
+..#aeaeeeeeeaa#
+..#aeaaaaaaaaa#
+.#aaeaaaaaaaaee#
+.#aeaaeeeeeeeaa#
+#aaeaaaaaaaaaaae#
+#aaeaaaaaaaaaeea#
+#aaeaaeaaaeeeaaa#
+.#aeaaaeeeaaaaa#
+.#aaeaaaaaaaaae#
+..#aeaaaaaaeee#
+..#aeaeeeeeaaa#
+...##eaaaaaa##.ee..e
+.....##aaa##.ee..ee
+.......###...##..##
+"""
+yarn2 = """
+.......###
+.....##aee##
+...##aaeeaaa##
+..#aaaeaaeeaaa#
+..#aaeaaaaeeaa#
+.#aaeaaeaaaaeee#
+.#aaeaaeeaaaaaa#
+#aaeaaaaaeeeaaaa#
+#aaeaaeaaaaeeeee#
+#aaeaaeeaaaaaaaa#
+.#eaaaaaeeeaaaa#
+.#eaeaaaaaeeeee#
+..#aaeeaaaaaaa#
+..#aaaaeeeaaaa#
+...##aaaaaee##ee..ee
+.....##aaa##.e..ee
+.......###...#..##
+"""
+yarn3 = """
+.......###
+.....##aaa##
+...##aaaaaee##
+..#aaaaeeeaaaa#
+..#aaeeaaaaeaa#
+.#aaeaaaaeaaeaa#
+.#aeaaaaaeaaeea#
+#aeaaaeaaeaaaeaa#
+#eeaaaeaaaeaaaea#
+#eaeaaaeaaeeaaae#
+.#aaeaaeeaaeeaa#
+.#aaeaaaeeaaaee#
+..#aaeaaaeeaaa#
+..#aaaeaaaaeaa#
+...##aaeeaaa#ee..ee
+.....##aee##...ee..e
+.......###.....##..#
+"""
+yarn4 = """
+.......###
+.....##aaa##
+...##aaaaaaa##
+..#aaaeeeeeaaa#
+..#eeeaaaaaeee#
+.#eaaaaaaaaaaae#
+.#aeaaaeaaeaaea#
+#aaeaaeaaaeaaeaa#
+#aaeaaeaaaeaaeaa#
+#aaeaaeaaaeaaeaa#
+.#aeaaaeaaeaaea#
+.#aaeaaeaaeaaea#
+..#aeaaeaaeaaa#
+..#aeaaaeaaeaa#
+...##eaaeaae#e..ee
+.....##aae##..ee..ee
+.......###....##..##
+"""
+yarn5 = """
+.......###
+.....##aaa##
+...##eeaaaaa##
+..#aaaaeeeaaaa#
+..#aaeaaaaeeaa#
+.#aaeaaaaaaaeaa#
+.#aaeaaeeaaaaea#
+#aaeaaaeaaeeaaea#
+#aaeaaeaaaeaaaee#
+#aaeaaeaaeaaaeae#
+.#eaaeeaaeaaeea#
+.#eaaeaaeeaaeaa#
+..#aaeaaeaaeaa#
+..#aaeaaeaaeaa#
+...##eaaeaae##.ee..e
+.....##aea##.ee..ee
+.......###...##..##
+"""
+yarn6 = """
+.......###
+.....##eea##
+...##aaaeeaa##
+..#aaaaeeaeaaa#
+..#aaeeaaaaeaa#
+.#aaeaaaaaaaeaa#
+.#aeaaaaeeaaeaa#
+#aeaaaeeaaaaaeaa#
+#eeaaeeaaaaaaeaa#
+#eaaeeaaaeeeaeaa#
+.#aaeaaeeaaaaae#
+.#aeaaeeaaaaeae#
+..#aaaeaaaeeaa#
+..#aaeaaaeeaaa#
+...##eaaeaaa##ee..ee
+.....##eaa##.e..ee
+.......###...#..##
+"""

@@ -548,6 +548,7 @@ pub static KNOBS: &[Knob] = &[
     flag("appearance.dark", || tr!("setting-appearance-dark"), true, || tr!("setting-appearance-dark-about")),
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     number("appearance.text_scale", || tr!("setting-appearance-text-scale"), 1.0, 0.8, 1.6, Unit::Times, || tr!("setting-appearance-text-scale-about")),
+    text("appearance.cursor_theme", || tr!("setting-appearance-cursor-theme"), "", || tr!("setting-appearance-cursor-theme-about")),
     number("appearance.cursor_size", || tr!("setting-appearance-cursor-size"), 24.0, 16.0, 96.0, Unit::Pixels, || tr!("setting-appearance-cursor-size-about")),
     choice("appearance.motion", || tr!("setting-appearance-motion"), MotionLevel::NAMES, MotionLevel::Full.name(), || tr!("setting-appearance-motion-about")),
     choice("dock.backdrop", || tr!("setting-dock-backdrop"), &["light", "outline"], "light", || tr!("setting-dock-backdrop-about")),

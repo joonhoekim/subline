@@ -1199,6 +1199,42 @@ fn every_list_the_file_holds_reads_back_as_written() {
         |t, v| categories::edit(t, v),
         |s| s.home_categories.clone(),
     );
+    let mouse = |name: &str,
+                 speed: Option<f64>,
+                 cursor: Option<&str>,
+                 buttons: &[(mice::MouseButton, &str)]| mice::Mouse {
+        values: speed
+            .map(|v| ("mouse.speed", Value::Number(v)))
+            .into_iter()
+            .collect(),
+        cursor: cursor.map(str::to_owned),
+        buttons: buttons
+            .iter()
+            .map(|(b, press)| (*b, mice::Press::parse(press).unwrap()))
+            .collect(),
+        ..mice::Mouse::new(name)
+    };
+    reads_back(
+        "mouse.devices",
+        &[
+            vec![
+                mouse("G \"Pro\"", Some(-0.25), None, &[]),
+                mouse(
+                    "작은 마우스",
+                    None,
+                    Some("cat"),
+                    &[
+                        (mice::MouseButton::Side, "spawn:foot"),
+                        (mice::MouseButton::Extra, "click:middle"),
+                    ],
+                ),
+            ],
+            vec![mouse("b", Some(1.0), None, &[])],
+            vec![],
+        ],
+        |t, v| mice::edit(t, v),
+        |s| s.mice.clone(),
+    );
     reads_back(
         "background.image",
         &["/a.png".to_owned(), "~/b c.jpg".to_owned(), String::new()],

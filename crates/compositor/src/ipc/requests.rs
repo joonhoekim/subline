@@ -289,6 +289,8 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::PointerMotion { dx, dy } => {
+                // As a mouse of no name.
+                self.cursor_of_mouse("");
                 let time = smithay::backend::input::InputTime::from_micros(self.input_now());
                 self.power_input();
                 self.pointer_by((dx, dy).into(), (dx, dy).into(), time);

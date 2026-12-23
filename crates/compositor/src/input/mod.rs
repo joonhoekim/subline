@@ -6,6 +6,7 @@ mod devices;
 mod edge_continue;
 mod keyboard;
 mod lag;
+mod mouse;
 mod pointer;
 mod switch;
 mod synthetic;
@@ -57,6 +58,8 @@ pub struct Input {
     pub touchpad: PadGestures,
     pub edge_continue: EdgeContinues,
     pub lag: Lag,
+    /// Mouse buttons down that do what the settings give them.
+    pub mouse_held: Vec<mouse::Held>,
 }
 
 /// Whether the event says the person is there: a press, a touch, the pointer moving. Lifts and
@@ -202,12 +205,17 @@ impl Subline {
         }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(event, off),
-            InputEvent::PointerMotionAbsolute { event } => self.pointer_motion_absolute::<I>(event),
+            InputEvent::PointerMotionAbsolute { event } => {
+                self.mouse_moves(&devices::mouse_name(&event.device()));
+                self.pointer_motion_absolute::<I>(event);
+            }
             InputEvent::PointerMotion { event } => {
+                self.mouse_moves(&devices::mouse_name(&event.device()));
                 self.pointer_by(event.delta(), event.delta_unaccel(), event.time())
             }
             InputEvent::PointerButton { event } => {
-                self.pointer_button(event.button_code(), event.state(), event.time())
+                let mouse = devices::mouse_name(&event.device());
+                self.mouse_button(&mouse, event.button_code(), event.state(), event.time());
             }
             InputEvent::PointerAxis { event } => self.pointer_axis_event::<I>(event),
             InputEvent::TouchDown { event } => self.touch_down::<I>(event),

@@ -1,0 +1,618 @@
+# The plain set in dots, which other themes in dots start from with colours of their own:
+# # is the outline, w the face, s its shade, a the mark on it, g and r its gold and red.
+version = 1
+name = "Pixel"
+
+[palette]
+"#" = "#1d1a26"
+w = "#ffffff"
+s = "#c3c6d4"
+a = "#3d7be0"
+g = "#e8b64c"
+r = "#e0483e"
+
+[default]
+hotspot = [0, 0]
+frames = "arrow"
+
+[pointer]
+hotspot = [5, 1]
+frames = "hand"
+
+[text]
+hotspot = [3, 8]
+frames = "beam"
+
+[vertical-text]
+hotspot = [8, 3]
+frames = "beam-flat"
+
+[wait]
+hotspot = [8, 8]
+frames = ["glass0@2,0", "glass1@2,0", "glass2@2,0", "glass3@2,0", "glass4@2,0", "glass5@2,0", "glass-side@0,2"]
+frame_ms = [300, 300, 300, 300, 300, 500, 160]
+
+[progress]
+hotspot = [0, 0]
+frames = ["arrow + sand0@11,12", "arrow + sand1@11,12", "arrow + sand2@11,12", "arrow + sand3@11,12", "arrow + sand-side@11,12"]
+frame_ms = [400, 400, 400, 400, 160]
+
+[help]
+hotspot = [0, 0]
+frames = "arrow + question@11,10"
+
+[context-menu]
+hotspot = [0, 0]
+frames = "arrow + menu@11,11"
+
+[copy]
+hotspot = [0, 0]
+frames = "arrow + plus@11,11"
+
+[alias]
+hotspot = [0, 0]
+frames = "arrow + link@11,11"
+
+[not-allowed]
+hotspot = [8, 8]
+frames = "no"
+
+[no-drop]
+hotspot = [0, 0]
+frames = "arrow + no-small@10,9"
+
+[grab]
+hotspot = [7, 8]
+frames = "open"
+
+[grabbing]
+hotspot = [7, 6]
+frames = "fist"
+
+[crosshair]
+hotspot = [8, 8]
+frames = "cross"
+
+[cell]
+hotspot = [7, 7]
+frames = "cell"
+
+[ew-resize]
+hotspot = [7, 4]
+frames = "ew"
+
+[ns-resize]
+hotspot = [4, 7]
+frames = "ns"
+
+[nwse-resize]
+hotspot = [6, 6]
+frames = "nwse"
+
+[nesw-resize]
+hotspot = [6, 6]
+frames = "nesw"
+
+[all-resize]
+hotspot = [9, 9]
+frames = "all"
+
+[zoom-in]
+hotspot = [7, 7]
+frames = "zoom-in"
+
+[zoom-out]
+hotspot = [7, 7]
+frames = "zoom-out"
+
+[art]
+arrow = """
+#
+##
+#w#
+#ww#
+#www#
+#wwww#
+#wwwww#
+#wwwwww#
+#wwwwwww#
+#wwwwwwww#
+#wwwwwwwww#
+#wwwwww####
+#wwwsww#
+#ww##sww#
+#w#..#sw#
+##....#sw#
+#.....#sw#
+##
+"""
+hand = """
+.....##
+....#ww#
+....#ww#
+....#ww#
+....#ww###
+....#ww#ww##
+....#ww#ww#w#
+.##.#ww#ww#ws#
+#ww##wwwwwwws#
+#www#wwwwwwws#
+.#wwwwwwwwwws#
+..#wwwwwwwwws#
+..#wwwwwwwws#
+...#wwwwwwws#
+....#wwwwws#
+....#ssssss#
+.....######
+"""
+open = """
+......##
+...##w#w##
+..#ww#w#ww#
+..#ww#w#ww##
+...#ww#ww#w#
+...#ww#ww#ww#
+.##.#wwwww#w#
+#ww##wwwwwww#
+#www#wwwwwws#
+.#wwwwwwwwws#
+..#wwwwwwwws#
+...#wwwwwws#
+....#wwwwws#
+....#sssss#
+.....#####
+"""
+fist = """
+...##.##.##
+..#ww#ww#ww##
+..#ww#ww#ww#w#
+.##wwwwwwwwww#
+#w#wwwwwwwwws#
+#wwwwwwwwwwws#
+.#wwwwwwwwwws#
+..#wwwwwwwws#
+...#wwwwwwws#
+....#wwwwws#
+....#sssss#
+.....#####
+"""
+beam = """
+###.###
+#ww#ww#
+###w###
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+..#w#
+###w###
+#ww#ww#
+###.###
+"""
+beam-flat = """
+###............###
+#w#............#w#
+#w##############w#
+#wwwwwwwwwwwwwwww#
+#w##############w#
+#w#............#w#
+###............###
+"""
+cross = """
+.......#w#
+.......#w#
+.......#w#
+.......#w#
+.......#w#
+.......#w#
+........#
+######.....######
+wwwwww#.a.#wwwwww
+######.....######
+........#
+.......#w#
+.......#w#
+.......#w#
+.......#w#
+.......#w#
+.......#w#
+"""
+cell = """
+......###
+.....#www#
+.....#www#
+.....#www#
+.....#www#
+.#####www#####
+#wwwwwwwwwwwww#
+#wwwwwwwwwwwww#
+#wwwwwwwwwwwww#
+.#####www#####
+.....#www#
+.....#www#
+.....#www#
+.....#www#
+......###
+"""
+ew = """
+....#.....#
+...##.....##
+..#w#.....#w#
+.#ww#######ww#
+#wwwwwwwwwwwww#
+.#ww#######ww#
+..#s#.....#s#
+...##.....##
+....#.....#
+"""
+ns = """
+....#
+...#w#
+..#www#
+.#swwww#
+####w####
+...#w#
+...#w#
+...#w#
+...#w#
+...#w#
+####w####
+.#swwww#
+..#www#
+...#w#
+....#
+"""
+nwse = """
+########
+#wwwww#
+#wwww#
+#www#
+#wwww#
+#ww#ww#....#
+#w#.#ww#..##
+##...#ww##w#
+#.....#wwww#
+.......#www#
+......#wwww#
+.....#wwwww#
+....########
+"""
+nesw = """
+....########
+.....#wwwww#
+......#wwww#
+.......#www#
+......#wwww#
+#....#ww#ww#
+##..#ww#.#w#
+#w##ww#...##
+#wwww#.....#
+#www#
+#wwww#
+#wwwww#
+########
+"""
+all = """
+.........#
+........#w#
+.......#www#
+......#wwwww#
+.......##w##
+........#w#
+...#....#w#....#
+..#w#...#w#...#w#
+.#ww#####w#####ww#
+#wwwwwwwwwwwwwwwww#
+.#ww#####w#####ww#
+..#w#...#w#...#w#
+...#....#w#....#
+........#w#
+.......##w##
+......#wwwww#
+.......#www#
+........#w#
+.........#
+"""
+no = """
+......#####
+....##rrrrr##
+...#rrrrrrrrr#
+..#rrrrrrrrrrr#
+.#rrrr#####rrrr#
+.#rrrrr#...#rrr#
+#rrr#rrr#...#rrr#
+#rrr##rrr#..#rrr#
+#rrr#.#rrr#.#rrr#
+#rrr#..#rrr##rrr#
+#rrr#...#rrr#rrr#
+.#rrr#...#rrrrr#
+.#rrrr#####rrrr#
+..#rrrrrrrrrrr#
+...#rrrrrrrrr#
+....##rrrrr##
+......#####
+"""
+no-small = """
+...#####
+..#rrrrr#
+.#rrrrrrr#
+#rrrr##rrr#
+#rrrrr##rr#
+#rr#rrr#rr#
+#rr##rrrrr#
+#rrr##rrrr#
+.#rrrrrrr#
+..#rrrrr#
+...#####
+"""
+plus = """
+..###
+..#a#
+###a###
+#aaaaa#
+###a###
+..#a#
+..###
+"""
+minus = """
+#######
+#aaaaa#
+#######
+"""
+question = """
+.#####
+#aaaaa#
+#a###aa#
+.#..#aa#
+...#aa#
+...#a#
+...###
+...#a#
+...###
+"""
+link = """
+..######
+..#aaaa#
+..###aa#
+.##aaaa#
+#aa#a#a#
+#a#.###
+#aa#
+.##
+"""
+menu = """
+#########
+#wwwwwww#
+#waaaaaw#
+#wwwwwww#
+#wsssssw#
+#wwwwwww#
+#wsssssw#
+#wwwwwww#
+#########
+"""
+zoom-in = """
+.....#####
+....#sssss#
+...#sssssss#
+..#sswwwwwss#
+.#sswwwwwwwss#
+#sswwwwawwwwss#
+#sswwwwawwwwss#
+#sswwaaaaawwss#
+#sswwwwawwwwss#
+#sswwwwawwwwss#
+.#sswwwwwwwss#
+..#sswwwwwssgg#
+...#sssssssgggg#
+....#sssss#ggggg#
+.....#####.#ggggg#
+............#ggggg#
+.............#ggggg#
+..............#gggg#
+...............#gg#
+................##
+"""
+zoom-out = """
+.....#####
+....#sssss#
+...#sssssss#
+..#sswwwwwss#
+.#sswwwwwwwss#
+#sswwwwwwwwwss#
+#sswwwwwwwwwss#
+#sswwaaaaawwss#
+#sswwwwwwwwwss#
+#sswwwwwwwwwss#
+.#sswwwwwwwss#
+..#sswwwwwssgg#
+...#sssssssgggg#
+....#sssss#ggggg#
+.....#####.#ggggg#
+............#ggggg#
+.............#ggggg#
+..............#gggg#
+...............#gg#
+................##
+"""
+glass0 = """
+#############
+#ggggggggggg#
+#############
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+..#aaaaaaa#
+...#aaaaa#
+....#waw#
+...#wwaww#
+..#wwwawww#
+.#wwwwawwww#
+.#wwwwawwww#
+.#wwwwawwww#
+#############
+#ggggggggggg#
+#############
+"""
+glass1 = """
+#############
+#ggggggggggg#
+#############
+.#wwwwwwwww#
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+..#aaaaaaa#
+...#aaaaa#
+....#waw#
+...#wwaww#
+..#wwwawww#
+.#wwwwawwww#
+.#wwwwawwww#
+.#aaaaaaaaa#
+#############
+#ggggggggggg#
+#############
+"""
+glass2 = """
+#############
+#ggggggggggg#
+#############
+.#wwwwwwwww#
+.#wwwwwwwww#
+.#aaaaaaaaa#
+..#aaaaaaa#
+...#aaaaa#
+....#waw#
+...#wwaww#
+..#wwwawww#
+.#wwwwawwww#
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+#############
+#ggggggggggg#
+#############
+"""
+glass3 = """
+#############
+#ggggggggggg#
+#############
+.#wwwwwwwww#
+.#wwwwwwwww#
+.#wwwwwwwww#
+..#aaaaaaa#
+...#aaaaa#
+....#waw#
+...#wwaww#
+..#wwwawww#
+.#waaaaaaaw#
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+#############
+#ggggggggggg#
+#############
+"""
+glass4 = """
+#############
+#ggggggggggg#
+#############
+.#wwwwwwwww#
+.#wwwwwwwww#
+.#wwwwwwwww#
+..#wwwwwww#
+...#aaaaa#
+....#waw#
+...#wwaww#
+..#waaaaaw#
+.#waaaaaaaw#
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+#############
+#ggggggggggg#
+#############
+"""
+glass5 = """
+#############
+#ggggggggggg#
+#############
+.#wwwwwwwww#
+.#wwwwwwwww#
+.#wwwwwwwww#
+..#wwwwwww#
+...#wwwww#
+....#www#
+...#waaaw#
+..#waaaaaw#
+.#waaaaaaaw#
+.#aaaaaaaaa#
+.#aaaaaaaaa#
+#############
+#ggggggggggg#
+#############
+"""
+glass-side = """
+###...........###
+#g####.....####g#
+#g#aaw#...#www#g#
+#g#aaaw#.#wwww#g#
+#g#aaaaw#wwwww#g#
+#g#aaaaawwwwww#g#
+#g#aaaaawwwwww#g#
+#g#aaaaawwwwww#g#
+#g#aaaaw#wwwww#g#
+#g#aaaw#.#wwww#g#
+#g#aaw#...#www#g#
+#g####.....####g#
+###...........###
+"""
+sand0 = """
+#######
+.#aaa#
+.#aaa#
+..#a#
+.#www#
+.#www#
+#######
+"""
+sand1 = """
+#######
+.#www#
+.#aaa#
+..#a#
+.#www#
+.#aaa#
+#######
+"""
+sand2 = """
+#######
+.#www#
+.#www#
+..#a#
+.#aaa#
+.#aaa#
+#######
+"""
+sand3 = """
+#######
+.#www#
+.#www#
+..#w#
+.#aaa#
+.#aaa#
+#######
+"""
+sand-side = """
+#.....#
+###.###
+#aa#ww#
+#aawww#
+#aa#ww#
+###.###
+#.....#
+"""
