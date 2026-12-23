@@ -434,8 +434,8 @@ struct AppRow {
 }
 
 impl Row for AppRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

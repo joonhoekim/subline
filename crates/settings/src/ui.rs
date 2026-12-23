@@ -260,12 +260,12 @@ impl Ui {
 
 /// A row and the parts of it that refreshes change.
 pub trait Row {
-    fn row(&self) -> &adw::ActionRow;
+    fn row(&self) -> &adw::PreferencesRow;
 }
 
 impl Row for adw::ActionRow {
-    fn row(&self) -> &adw::ActionRow {
-        self
+    fn row(&self) -> &adw::PreferencesRow {
+        self.upcast_ref()
     }
 }
 

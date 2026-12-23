@@ -19,8 +19,8 @@ struct HiddenRow {
 }
 
 impl Row for HiddenRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

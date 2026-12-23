@@ -93,8 +93,8 @@ struct PinRow {
 }
 
 impl Row for PinRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

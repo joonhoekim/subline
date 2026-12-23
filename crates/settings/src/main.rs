@@ -13,6 +13,7 @@ mod bluetooth;
 mod bus;
 mod categories;
 mod commands;
+mod cursors;
 mod datetime;
 mod display_page;
 mod displays;
@@ -32,6 +33,7 @@ mod knobs;
 mod launchers;
 mod locale;
 mod looks;
+mod mice;
 mod osk;
 mod pages;
 mod passwd;
@@ -88,6 +90,8 @@ button.keycap.mine { background-color: alpha(@accent_bg_color, 0.3); }
 button.touch { min-width: 40px; min-height: 40px; }
 spinbutton > button { min-width: 40px; min-height: 40px; }
 .navigation-sidebar > row { min-height: 44px; }
+.cursor-card { padding: 12px; }
+flowboxchild.card:selected { background-color: alpha(@accent_bg_color, 0.25); outline: 2px solid @accent_bg_color; }
 row.found { background-color: alpha(@accent_bg_color, 0.25); }
 row.expander:checked row.expander:not(:checked) image.expander-row-arrow { color: inherit; opacity: var(--dim-opacity); }
 row.expander:checked row.expander:not(:checked) image.expander-row-arrow:dir(ltr) { -gtk-icon-transform: rotate(0.5turn); }

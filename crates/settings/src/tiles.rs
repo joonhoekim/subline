@@ -116,8 +116,8 @@ struct TileRow {
 }
 
 impl Row for TileRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

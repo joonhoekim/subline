@@ -41,8 +41,8 @@ struct NetRow {
 }
 
 impl Row for NetRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

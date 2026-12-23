@@ -90,8 +90,8 @@ struct QueueRow {
 }
 
 impl Row for QueueRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

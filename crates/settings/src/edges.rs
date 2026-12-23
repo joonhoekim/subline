@@ -46,7 +46,7 @@ fn command_of(app: &gtk::gio::AppInfo) -> Option<String> {
 }
 
 /// What a zone bound to `value` is said to do.
-fn label(value: &str, apps: &[installed::App]) -> String {
+pub fn label(value: &str, apps: &[installed::App]) -> String {
     match Bound::parse(value) {
         Some(Bound::Unbind) => tr!("choice-none"),
         Some(Bound::Spawn(command)) => match apps
@@ -254,11 +254,19 @@ async fn ask_command(ui: &Ui, heading: &str, about: &str, was: &str) -> Option<S
 
 /// Asks what the zone of `knob` is to do and writes it.
 async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
-    let apps = installed::list();
     let now = file.settings().text(knob.key).to_owned();
+    if let Some(value) = pick_action(&ui, knob.title(), &now).await {
+        file.set(knob.key, Some(Value::Text(subline_config::intern(&value))));
+    }
+}
+
+/// Asks what is to be done in place of `now`, as written for a binding; none when closed or the
+/// same is picked.
+pub async fn pick_action(ui: &Ui, title: String, now: &str) -> Option<String> {
+    let apps = installed::list();
     let (picks, mut choice) = picks(&apps);
-    choice.title = knob.title();
-    choice.current = match Bound::parse(&now) {
+    choice.title = title;
+    choice.current = match Bound::parse(now) {
         Some(Bound::Spawn(_))
             if !apps
                 .iter()
@@ -272,11 +280,9 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
         }
         _ => picks
             .iter()
-            .position(|p| matches!(p, Pick::Value(v) if *v == now)),
+            .position(|p| matches!(p, Pick::Value(v) if v == now)),
     };
-    let Some(picked) = ui.choose(choice).await.and_then(|i| picks.get(i)) else {
-        return;
-    };
+    let picked = ui.choose(choice).await.and_then(|i| picks.get(i))?;
     let value = match picked {
         Pick::Value(value) => Some(value.clone()),
         Pick::App => {
@@ -328,7 +334,7 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
                 placeholder: tr!("edge-find"),
                 rows,
                 filter: widgets::fuzzy_filter(titles.to_vec()),
-                current: drawer_pick(&now, is_app),
+                current: drawer_pick(now, is_app),
                 sections: Vec::new(),
                 found_only_from: None,
             };
@@ -348,10 +354,10 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
                         .map(|c| Bound::Drawer(Opens::Spawn(c)).to_string())
                 }
                 Some(DrawerPick::Command) => ask_command(
-                    &ui,
+                    ui,
                     &tr!("edge-drawer-command"),
                     &tr!("edge-drawer-command-about"),
-                    &drawer_typed_from(&now),
+                    &drawer_typed_from(now),
                 )
                 .await
                 .map(|c| drawer_typed(&c)),
@@ -359,7 +365,7 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
             }
         }
         Pick::Command => ask_command(
-            &ui,
+            ui,
             &tr!("edge-pick-command"),
             &tr!("edge-command-about"),
             now.strip_prefix("spawn:").unwrap_or_default(),
@@ -367,9 +373,7 @@ async fn pick(ui: Ui, file: Shared, knob: &'static Knob) {
         .await
         .map(|c| format!("spawn:{c}")),
     };
-    if let Some(value) = value.filter(|v| *v != now) {
-        file.set(knob.key, Some(Value::Text(subline_config::intern(&value))));
-    }
+    value.filter(|v| v != now)
 }
 
 /// One zone: its name, what it does now, and a tap to pick something else.

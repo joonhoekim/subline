@@ -31,8 +31,8 @@ struct LauncherRow {
 }
 
 impl Row for LauncherRow {
-    fn row(&self) -> &adw::ActionRow {
-        &self.row
+    fn row(&self) -> &adw::PreferencesRow {
+        self.row.upcast_ref()
     }
 }
 

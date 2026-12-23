@@ -7,9 +7,9 @@ use adw::prelude::*;
 use subline_i18n::tr;
 
 use crate::{
-    about, apps, bluetooth, datetime, display_page, displays, edges, file::Shared, gestures,
-    grid_page, home_page, keyboard, keys, knobs, locale, osk, pinned, pip, power, printers,
-    shaders, sound, tour, ui::Ui, users, wifi,
+    about, apps, bluetooth, cursors, datetime, display_page, displays, edges, file::Shared,
+    gestures, grid_page, home_page, keyboard, keys, knobs, locale, mice, osk, pinned, pip, power,
+    printers, shaders, sound, tour, ui::Ui, users, wifi,
 };
 
 /// Knobs under a title. A page built of more than knob rows may show a knob its own way: the
@@ -436,7 +436,19 @@ pub static PAGES: &[Page] = &[
                 ],
             },
         ],
-        build: knobs::page,
+        build: mice::page,
+    },
+    Page {
+        id: "cursor",
+        section: Section::Input,
+        title: || tr!("page-cursor"),
+        icon: "find-location-symbolic",
+        words: || tr!("page-cursor-words"),
+        groups: &[Group {
+            title: || tr!("cursor-themes"),
+            keys: &["appearance.cursor_theme"],
+        }],
+        build: cursors::page,
     },
     Page {
         id: "pen",
