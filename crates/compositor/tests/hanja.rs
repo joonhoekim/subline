@@ -22,6 +22,7 @@ const HOME: u32 = 102;
 const RIGHT: u32 = 106;
 const DOWN: u32 = 108;
 const PAGE_DOWN: u32 = 109;
+const RIGHT_CTRL: u32 = 97;
 const HANJA: u32 = 123;
 const SUPER: u32 = 125;
 
@@ -282,4 +283,23 @@ fn what_is_typed_right_after_a_choice_comes_after_it() {
     c.key(19);
     c.key(SPACE);
     committed(&w, "대한민大韓民國ㄱ");
+}
+
+#[test]
+fn right_ctrl_is_the_hanja_key_where_the_setting_says_so() {
+    let (c, w) = typing(Typing::Silent);
+    compose(&c, &w, &HAN, "한");
+    c.key(RIGHT_CTRL);
+    c.wait_still();
+    assert!(c.state().hanja.is_none(), "a Ctrl by default");
+    c.configure("version = 1\n[keyboard]\nrctrl_hanja = true\n");
+    c.key(RIGHT_CTRL);
+    list(&c);
+    c.key(RIGHT_CTRL);
+    wait_for("closed", || c.state().hanja.is_none().then_some(()));
+    // The number while the key is still down: it is not Ctrl+1.
+    let chosen = open(&c).rows[0].text.clone();
+    c.key(ESC);
+    c.keys(&[RIGHT_CTRL, 2]);
+    committed(&w, &chosen);
 }

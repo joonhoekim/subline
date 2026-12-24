@@ -28,8 +28,9 @@ pub struct Keys {
     pub device_repeat: Option<(super::device_keys::DeviceKey, u64)>,
     pub mod_key: ModKey,
     pub bindings: Vec<crate::action::Binding>,
-    /// The xkb layout, variant and options the keymap was last made with.
-    xkb: [&'static str; 3],
+    /// The xkb layout, variant and options the keymap was last made with, and whether right Ctrl
+    /// is the Hanja key.
+    xkb: ([&'static str; 3], bool),
 }
 
 impl Default for Keys {
@@ -41,7 +42,7 @@ impl Default for Keys {
             device_repeat: None,
             mod_key: ModKey::Super,
             bindings: crate::action::bindings(&[]).0,
-            xkb: XKB_START,
+            xkb: (XKB_START, false),
         }
     }
 }
@@ -88,6 +89,9 @@ pub struct KeyRepeat {
 /// The keymap the seat's keyboard starts with: `keyboard.xkb_*`'s defaults.
 pub const XKB_START: [&str; 3] = ["", "", "korean:ralt_hangul"];
 
+/// What `keyboard.rctrl_hanja` adds to the options.
+const RCTRL_HANJA: &str = "korean:rctrl_hanja";
+
 fn repeats(sym: Keysym) -> bool {
     !matches!(
         sym,
@@ -114,29 +118,37 @@ impl Subline {
         self.key_input(event.key_code(), event.state(), event.time(), true);
     }
 
-    /// A new keymap from `keyboard.xkb_*` when they changed; one xkb cannot make leaves the old.
+    /// A new keymap from `keyboard.xkb_*` and `keyboard.rctrl_hanja` when they changed; one xkb cannot make leaves the old.
     pub fn keyboard_layout_apply(&mut self) {
         let s = &self.settings;
-        let xkb = [
+        let names = [
             s.text("keyboard.xkb_layout"),
             s.text("keyboard.xkb_variant"),
             s.text("keyboard.xkb_options"),
         ];
+        let xkb = (names, s.flag("keyboard.rctrl_hanja"));
         if xkb == self.input.keys.xkb {
             return;
         }
-        let [layout, variant, options] = xkb;
+        let ([layout, variant, options], hanja) = xkb;
+        let hanja = hanja.then_some(RCTRL_HANJA);
+        let options = [options]
+            .into_iter()
+            .filter(|o| !o.is_empty())
+            .chain(hanja)
+            .collect::<Vec<_>>()
+            .join(",");
         let config = smithay::input::keyboard::XkbConfig {
             layout,
             variant,
-            options: (!options.is_empty()).then(|| options.to_owned()),
+            options: (!options.is_empty()).then(|| options.clone()),
             ..Default::default()
         };
         let keyboard = self.keyboard();
         match keyboard.set_xkb_config(self, config) {
             Ok(()) => {
                 tracing::info!(layout, variant, options, "keymap");
-                self.osk_follow_keymap(layout, variant, options);
+                self.osk_follow_keymap(layout, variant, &options);
                 self.home
                     .set_layouts(crate::typed::Layouts::of(layout, variant));
                 self.input.keys.xkb = xkb;

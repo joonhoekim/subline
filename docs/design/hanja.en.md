@@ -15,7 +15,7 @@ What it does not do:
 
 - Press the Hanja key after typing Hangul. Pressing once more closes it.
 - On a keyboard without that key it is `Mod+Shift+.` (the `hanja` action), and on the on-screen keyboard the "Convert to Hanja" row of the menu a long press on the language key opens. That row shows only while there is something to convert.
-- To use right Ctrl as the Hanja key, add `korean:rctrl_hanja` to `keyboard.xkb_options`. Right Ctrl is then no longer Ctrl, so this is not the default.
+- To use right Ctrl as the Hanja key, turn on "Right Ctrl Is the Hanja Key" (`keyboard.rctrl_hanja`) on the settings app's keyboard page. It is the same as adding the xkb option `korean:rctrl_hanja`. Right Ctrl is then no longer Ctrl, so it is off by default.
 - While an external input method owns text input ([Input ownership](input.en.md)), or the app takes no text, the Hanja key goes there. In a password field nothing opens.
 
 ## What it converts

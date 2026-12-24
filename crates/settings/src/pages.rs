@@ -282,6 +282,7 @@ pub static PAGES: &[Page] = &[
                     "keyboard.xkb_layout",
                     "keyboard.xkb_variant",
                     "keyboard.xkb_options",
+                    "keyboard.rctrl_hanja",
                 ],
             },
             Group {

@@ -89,7 +89,7 @@ When keyboard focus changes, pointer focus (the last `wl_pointer.enter` surface)
 
 ### Layout
 
-- The keymap is built from `keyboard.xkb_layout`, `keyboard.xkb_variant` and `keyboard.xkb_options` (exactly as setxkbmap takes them). The default of the options is `korean:ralt_hangul` (the right Alt is 한/영, the Korean/English toggle), and to keep the 한/영 key when changing the options, this is left in.
+- The keymap is built from `keyboard.xkb_layout`, `keyboard.xkb_variant` and `keyboard.xkb_options` (exactly as setxkbmap takes them). The default of the options is `korean:ralt_hangul` (the right Alt is 한/영, the Korean/English toggle), and to keep the 한/영 key when changing the options, this is left in. `keyboard.rctrl_hanja` adds `korean:rctrl_hanja` to the options (right Ctrl is the [Hanja key](hanja.en.md)).
 - When the config file changes, a new keymap is built on the spot and announced to apps. If the values are ones xkb cannot build, a warning is left and the previous keymap is kept.
 - Shell shortcuts are looked up by the keymap's characters. For a layout without Latin letters, it is the Latin letter of that key position.
 - The built-in Hangul composes by key position regardless of the keymap, so it is Dubeolsik in any layout. How the on-screen keyboard follows the layout is in [On-screen keyboard](osk.en.md).

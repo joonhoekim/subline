@@ -522,6 +522,7 @@ pub static KNOBS: &[Knob] = &[
     text("keyboard.xkb_layout", || tr!("setting-keyboard-xkb-layout"), "", || tr!("setting-keyboard-xkb-layout-about")),
     text("keyboard.xkb_variant", || tr!("setting-keyboard-xkb-variant"), "", || tr!("setting-keyboard-xkb-variant-about")),
     text("keyboard.xkb_options", || tr!("setting-keyboard-xkb-options"), "korean:ralt_hangul", || tr!("setting-keyboard-xkb-options-about")),
+    flag("keyboard.rctrl_hanja", || tr!("setting-keyboard-rctrl-hanja"), false, || tr!("setting-keyboard-rctrl-hanja-about")),
     number("keyboard.repeat_delay_ms", || tr!("setting-keyboard-repeat-delay-ms"), 500.0, 150.0, 2000.0, Unit::Ms, || tr!("setting-keyboard-repeat-delay-ms-about")),
     number("keyboard.repeat_rate", || tr!("setting-keyboard-repeat-rate"), 30.0, 5.0, 60.0, Unit::RepeatsPerSecond, || tr!("setting-keyboard-repeat-rate-about")),
     number("clipboard.history", || tr!("setting-clipboard-history"), 50.0, 0.0, 500.0, Unit::Count, || tr!("setting-clipboard-history-about")),
