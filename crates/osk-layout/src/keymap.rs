@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Linux evdev key codes (xkb adds 8).
 pub mod code {
@@ -82,6 +82,8 @@ pub struct Keymap {
     level3: Option<u32>,
     /// The press that types each text, the fewest modifiers first.
     strokes: HashMap<String, Stroke>,
+    /// The dead keys, by code and level.
+    dead: BTreeSet<(u32, usize)>,
 }
 
 /// Characters some keymaps give for what is written with several; apps take them apart with the
@@ -120,6 +122,7 @@ impl Keymap {
                 .collect(),
             level3,
             strokes: HashMap::from([(" ".to_owned(), Stroke::plain(code::SPACE))]),
+            dead: BTreeSet::new(),
         };
         let reached = if level3.is_some() { LEVELS } else { 2 };
         for level in 0..reached {
@@ -145,6 +148,16 @@ impl Keymap {
                 .map(move |(i, (p, s))| (first + i as u32, [Some(p), Some(s), None, None]))
         });
         Self::new("English", keys, None)
+    }
+
+    /// With these keys, by code and level, dead: what they show goes on the next letter.
+    pub fn with_dead(mut self, dead: BTreeSet<(u32, usize)>) -> Self {
+        self.dead = dead;
+        self
+    }
+
+    pub fn is_dead(&self, code: u32, level: usize) -> bool {
+        self.dead.contains(&(code, level))
     }
 
     pub fn name(&self) -> &str {

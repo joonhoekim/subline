@@ -291,7 +291,7 @@ impl<'a> View<'a> {
 
     fn face(&self, face: &Face, width: f64) -> Cell {
         let action = match &face.gives {
-            Gives::Text(text) => self.typed(text),
+            Gives::Text(text) | Gives::Dead(text) => self.typed(text),
             Gives::Us(c) => Action::Type(Typed {
                 gives: Gives::Us(*c),
                 stroke: us_key(*c).map(|(code, shift)| Stroke {
@@ -410,6 +410,27 @@ impl<'a> View<'a> {
             return Cell::new(action_label(&action), action, width);
         };
         let mut cell = self.text_cell(&text, width);
+        if keymap.is_dead(code, shift as usize) {
+            cell.action = Some(Action::Type(Typed {
+                gives: Gives::Dead(text),
+                stroke: Some(Stroke {
+                    code,
+                    shift,
+                    level3: false,
+                }),
+            }));
+        }
+        if let Some(name) = self
+            .letters
+            .name_of(code, shift)
+            .filter(|_| !self.keys_only)
+        {
+            cell.label = self.shows(name);
+            if let (Some(us), Some(Action::Type(typed))) = (us_char(code, shift), &mut cell.action)
+            {
+                typed.gives = Gives::Us(us);
+            }
+        }
         let (near, far) = (2 + shift as usize, 3 - shift as usize);
         for text in [near, far].into_iter().filter_map(here) {
             let known = [here(0), here(1)].contains(&Some(text))

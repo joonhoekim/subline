@@ -5,7 +5,12 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, input_method::InputMethod, wait_for};
+use common::{
+    Compositor,
+    client::{Ask, ContentHint, ContentPurpose, Moment, TestWindow},
+    input_method::InputMethod,
+    wait_for,
+};
 
 const G: u32 = 34;
 const A: u32 = 30;
@@ -30,7 +35,7 @@ fn active(compositor: &Compositor) -> InputMethod {
         im.log.active.load(Ordering::Relaxed).then_some(())
     });
     wait_for("the grab's keymap", || {
-        im.log.keymap.load(Ordering::Relaxed).then_some(())
+        (im.log.keymaps.load(Ordering::Relaxed) > 0).then_some(())
     });
     im
 }
@@ -215,4 +220,77 @@ fn the_osk_types_keys_into_the_input_method() {
         "",
         "the OSK left composing to the input method"
     );
+}
+
+#[test]
+fn a_new_keymap_goes_to_the_grab() {
+    let (compositor, _w) = typing("version = 1\n");
+    let im = active(&compositor);
+    let before = im.log.keymaps.load(Ordering::Relaxed);
+    compositor.configure("version = 1\n[keyboard]\nlanguages = \"ko, ru\"\n");
+    wait_for("the keymap with Russian", || {
+        (im.log.keymaps.load(Ordering::Relaxed) > before).then_some(())
+    });
+}
+
+/// The window is found to have a password under the click only after the key is there.
+#[test]
+fn a_password_clicked_into_is_not_the_input_methods() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    w.ask_now(Ask::Field(
+        Moment::Pressed,
+        (ContentHint::None, ContentPurpose::Password),
+    ));
+    compositor.pointer_to((0.5, 0.4));
+    compositor.click();
+    compositor.key(G);
+    compositor.key(A);
+    wait_for("both in the app", || {
+        (*w.text.typed.lock().unwrap() == "ga").then_some(())
+    });
+    wait_for("the input method let go", || {
+        (!im.log.active.load(Ordering::Relaxed)).then_some(())
+    });
+    assert!(im.log.keys.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_keys_are_its_again_a_while_after_a_click_the_app_says_nothing_of() {
+    let (compositor, _w) = typing("version = 1\n");
+    let im = active(&compositor);
+    compositor.pointer_to((0.5, 0.4));
+    compositor.click();
+    wait_for("a key in the grab", || {
+        compositor.key(G);
+        im.log
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(G, true))
+            .then_some(())
+    });
+}
+
+#[test]
+fn text_for_the_field_before_is_dropped() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    let before = im.log.dones.load(Ordering::Relaxed);
+    w.ask_now(Ask::Enable);
+    wait_for("the new field", || {
+        (im.log.dones.load(Ordering::Relaxed) > before).then_some(())
+    });
+    compositor.wait_still();
+    im.text_for(Some(before), Some("늦음"), None);
+    im.text(Some("지금"), None);
+    wait_for("the text for the field now", || {
+        w.text
+            .committed
+            .lock()
+            .unwrap()
+            .ends_with("지금")
+            .then_some(())
+    });
+    assert_eq!(*w.text.committed.lock().unwrap(), "지금");
 }

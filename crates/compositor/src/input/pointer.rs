@@ -299,6 +299,7 @@ impl Subline {
             self.focus_at(at);
             // The button goes where the click lands, whatever the pointer last entered.
             self.pointer_retarget();
+            self.field_untold();
         }
         pointer.button(
             self,

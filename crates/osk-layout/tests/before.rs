@@ -10,7 +10,7 @@ use subline_osk_layout::{
 fn typed(key: &Key) -> String {
     match &key.action {
         Action::Type(typed) => match &typed.gives {
-            Gives::Text(text) => format!("types {text}"),
+            Gives::Text(text) | Gives::Dead(text) => format!("types {text}"),
             Gives::Us(c) => format!("types {c}"),
         },
         other => format!("{other:?}"),

@@ -58,4 +58,18 @@ impl MethodId {
             Self::Engine(_) => None,
         }
     }
+
+    /// What `key` alone comes to, to be shown on it: none where the layout's own letter says it,
+    /// as in Vietnamese.
+    pub fn face(self, key: Key) -> Option<String> {
+        match self {
+            Self::Hangul | Self::Table(_) => {}
+            Self::Telex | Self::Vni | Self::Engine(_) => return None,
+        }
+        let mut method = self.start()?;
+        let step = method.key(key);
+        let made = step.commit + &step.preedit;
+        (step.taken && !made.is_empty() && key.text.is_none_or(|c| !made.chars().eq([c])))
+            .then_some(made)
+    }
 }

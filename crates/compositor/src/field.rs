@@ -2,7 +2,10 @@
 //! instead of an app's text input. The greeter's password is typed into a `Secret`, as the
 //! lock's: it is never a `String`, copied or pasted into.
 
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    sync::Arc,
+};
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
@@ -47,6 +50,8 @@ pub struct Field {
     submitted: bool,
     /// All of `text` is selected (Ctrl+A): what is typed next replaces it.
     pub selected: bool,
+    /// Tells this field from another after it.
+    place: Arc<()>,
 }
 
 #[derive(Debug)]
@@ -76,6 +81,7 @@ impl Field {
             preedit: String::new(),
             submitted: false,
             selected: false,
+            place: Arc::new(()),
         }
     }
 
@@ -175,7 +181,7 @@ impl Subline {
         self.languages.composes() && !self.languages_secret()
     }
 
-    /// The field takes every key: there is no app behind it.
+    /// The field takes every key the composition leaves: there is no app behind it.
     pub fn field_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
         let latin = self.languages.latin_char(evdev);
         let ctrl = |c: char| mods.ctrl && !mods.alt && latin == Some(c);
@@ -192,9 +198,6 @@ impl Subline {
         }
         if ctrl('v') {
             self.field_paste();
-            return;
-        }
-        if self.compose_key(evdev, mods, sym) {
             return;
         }
         let Some(field) = &mut self.field else { return };
@@ -267,9 +270,10 @@ impl Subline {
 
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
-        if self.field.as_ref().is_none_or(|f| f.password().is_some()) {
+        let Some(field) = self.field.as_ref().filter(|f| f.password().is_none()) else {
             return;
-        }
+        };
+        let place = Arc::downgrade(&field.place);
         match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             Some(ShellSelection::Text(text)) => return self.field_insert(&text),
             Some(ShellSelection::Png(_)) => return,
@@ -290,8 +294,11 @@ impl Subline {
         if !requested {
             return;
         }
-        let tx = crate::state::to_loop(&self.loop_handle, |state, text: String| {
-            state.field_insert(&text);
+        let tx = crate::state::to_loop(&self.loop_handle, move |state, text: String| {
+            // Dropped with its field.
+            if place.strong_count() > 0 {
+                state.field_insert(&text);
+            }
         });
         std::thread::spawn(move || {
             let mut text = String::new();

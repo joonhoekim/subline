@@ -36,7 +36,13 @@ pub struct Hanja {
     /// tell its text. Forgotten at any other key, click or move of the focus.
     word: String,
     /// Chosen, and typed once the app has done the ⌫ sent before it.
-    waiting: Option<String>,
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
+    text: String,
+    /// The text input it is for (`TextInputs::epoch`).
+    epoch: u64,
 }
 
 /// GTK handles text input as it comes and keys after it: text sent right behind ⌫ would be what
@@ -195,10 +201,11 @@ impl Subline {
         self.hanja_close();
     }
 
-    /// The Hanja waiting for ⌫ to be done goes to the app now.
+    /// The Hanja waiting for ⌫ to be done goes to the app now, unless its place is gone.
     fn hanja_finish(&mut self) {
-        if let Some(text) = self.hanja.waiting.take() {
-            self.text_inputs.send(&text, "");
+        let waiting = self.hanja.waiting.take();
+        if let Some(waiting) = waiting.filter(|w| w.epoch == self.text_inputs.epoch()) {
+            self.text_inputs.send(&waiting.text, "");
         }
     }
 
@@ -352,7 +359,8 @@ impl Subline {
                     self.osk_send(code::BACKSPACE, KeyState::Pressed);
                     self.osk_send(code::BACKSPACE, KeyState::Released);
                 }
-                self.hanja.waiting = Some(text);
+                let epoch = self.text_inputs.epoch();
+                self.hanja.waiting = Some(Waiting { text, epoch });
                 let timer = Timer::from_duration(AFTER_BACKSPACE);
                 let _ = self.loop_handle.insert_source(timer, |_, _, state| {
                     state.hanja_finish();

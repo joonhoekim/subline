@@ -9,7 +9,8 @@ use smithay::{
             zwp_text_input_v3::{self, ChangeCause, ContentHint, ContentPurpose, ZwpTextInputV3},
         },
         wayland_server::{
-            Client, DataInit, DisplayHandle, New, Resource, backend::ClientId,
+            Client, DataInit, DisplayHandle, New, Resource,
+            backend::{ClientId, ObjectId},
             protocol::wl_surface::WlSurface,
         },
     },
@@ -17,7 +18,7 @@ use smithay::{
     wayland::{Dispatch2, GlobalDispatch2},
 };
 
-use crate::state::Subline;
+use crate::{input::FieldTold, state::Subline};
 
 pub struct TextInputGlobal;
 pub struct TextInputManagerData;
@@ -59,9 +60,74 @@ struct Instance {
 pub struct TextInputs {
     instances: Vec<Instance>,
     focus: Option<WlSurface>,
+    epoch: u64,
+}
+
+/// What the app says is typed into its field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    /// A password, a PIN, or what the app hides or calls sensitive.
+    Secret,
+    /// Whatever a terminal runs, a password's prompt among it, which it does not tell.
+    Terminal,
+    Text,
+}
+
+impl Content {
+    fn of(told: Option<(ContentHint, ContentPurpose)>) -> Self {
+        let Some((hint, purpose)) = told else {
+            return Self::Text;
+        };
+        if hint.intersects(ContentHint::SensitiveData | ContentHint::HiddenText) {
+            return Self::Secret;
+        }
+        match purpose {
+            ContentPurpose::Password | ContentPurpose::Pin => Self::Secret,
+            ContentPurpose::Terminal => Self::Terminal,
+            _ => Self::Text,
+        }
+    }
+}
+
+impl Instance {
+    /// As of a text input just made: neither enabling nor leaving keeps what was told before.
+    fn clear(&mut self) {
+        self.cursor = None;
+        self.surrounding = None;
+        self.content = None;
+    }
 }
 
 impl TextInputs {
+    /// Counts the text inputs' lifetimes: a new one begins as the app enables, disables or changes
+    /// its text input, or says that a secret is typed into it, and as the focus moves. What is to
+    /// be typed later is for the one it began in alone.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    pub fn renew(&mut self) {
+        self.epoch += 1;
+    }
+
+    pub fn content(&self) -> Option<Content> {
+        let (active, _) = self.active()?;
+        let i = self.instances.iter().find(|i| &i.object == active)?;
+        Some(Content::of(i.content))
+    }
+
+    /// What tells one lifetime of the active text input from the next, enabling anew aside.
+    fn life(&self) -> Option<(ObjectId, bool)> {
+        let (active, _) = self.active()?;
+        Some((active.id(), self.content() == Some(Content::Secret)))
+    }
+
+    fn focused(&self, object: &ZwpTextInputV3) -> bool {
+        self.focus
+            .as_ref()
+            .is_some_and(|f| object.id().same_client_as(&f.id()))
+    }
+
     /// The enabled text input of the focused surface, with its cursor rectangle (surface-local).
     pub fn active(&self) -> Option<(&ZwpTextInputV3, Option<Rectangle<i32, Logical>>)> {
         let focus = self.focus.as_ref()?;
@@ -104,6 +170,7 @@ impl TextInputs {
             {
                 i.object.leave(&old);
                 i.enabled = false;
+                i.clear();
             }
         }
         if let Some(new) = &surface {
@@ -116,6 +183,7 @@ impl TextInputs {
             }
         }
         self.focus = surface;
+        self.epoch += 1;
     }
 
     /// What the active text input said of its text, to tell an input method activated for it.
@@ -235,7 +303,7 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         _dhandle: &DisplayHandle,
         _data_init: &mut DataInit<'_, Subline>,
     ) {
-        let before = state.text_inputs.active().is_some();
+        let before = state.text_inputs.life();
         let Some(i) = state
             .text_inputs
             .instances
@@ -283,11 +351,7 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                 let pending = std::mem::take(&mut i.pending);
                 if let Some(enable) = pending.enable {
                     i.enabled = enable;
-                    if !enable {
-                        i.cursor = None;
-                        i.surrounding = None;
-                        i.content = None;
-                    }
+                    i.clear();
                 }
                 if let Some(cursor) = pending.cursor {
                     i.cursor = Some(cursor);
@@ -301,15 +365,21 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                 }
                 // Only the focused client's text input counts: another client enabling or
                 // disabling its own must not touch the keyboard or what is being composed.
-                let after = state.text_inputs.active().is_some();
-                if before != after {
-                    state.text_input_changed(before, after);
-                } else if after {
+                if state.text_inputs.focused(resource) {
+                    state.input.keys.field_told = FieldTold::Known;
+                }
+                let after = state.text_inputs.life();
+                let active = after.as_ref().is_some_and(|(id, _)| *id == resource.id());
+                let anew = active && pending.enable == Some(true);
+                if before != after || anew {
+                    let (was, now) = (before.is_some(), after.is_some());
+                    state.text_input_changed(was, now);
                     // Enabled again while enabled: its field was tapped, which calls back a
                     // keyboard put away.
-                    if pending.enable == Some(true) && state.osk.dismissed() {
+                    if was && anew && state.osk.dismissed() {
                         state.osk_wake();
                     }
+                } else if active {
                     if pending.cursor.is_some() {
                         state.relayout();
                     }
@@ -321,14 +391,14 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
     }
 
     fn destroyed(&self, state: &mut Subline, _client: ClientId, resource: &ZwpTextInputV3) {
-        let was = state.text_inputs.active().is_some();
+        let was = state.text_inputs.life();
         state
             .text_inputs
             .instances
             .retain(|i| &i.object != resource);
-        let now = state.text_inputs.active().is_some();
+        let now = state.text_inputs.life();
         if was != now {
-            state.text_input_changed(was, now);
+            state.text_input_changed(was.is_some(), now.is_some());
         }
     }
 }
@@ -360,15 +430,8 @@ impl Subline {
         })
     }
 
-    /// The app's field typed into now is a password, as its content type says.
+    /// The app's field typed into now is a password or the like, as its content type says.
     pub fn text_input_secret(&self) -> bool {
-        self.text_inputs.active().is_some_and(|(ti, _)| {
-            self.text_inputs
-                .state_of(ti)
-                .content
-                .is_some_and(|(hint, purpose)| {
-                    purpose == ContentPurpose::Password || hint.contains(ContentHint::SensitiveData)
-                })
-        })
+        self.text_inputs.content() == Some(Content::Secret)
     }
 }

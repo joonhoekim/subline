@@ -275,6 +275,8 @@ impl Subline {
         }
     }
 
+    /// The app's text input is another, or the same one anew: what was for the one before is
+    /// dropped.
     pub fn text_input_changed(&mut self, was: bool, now: bool) {
         if now && !was {
             self.osk.dismissed = false;
@@ -282,12 +284,11 @@ impl Subline {
                 self.osk.from_side = false;
             }
         }
-        if !now {
-            self.languages.drop_composed();
-        }
-        self.hanja_forget();
+        self.text_inputs.renew();
+        self.compose_drop();
         self.input_method_sync();
         self.osk_aim();
+        self.osk_board_settle();
         self.relayout();
     }
 
@@ -298,10 +299,12 @@ impl Subline {
     ) {
         if self.text_inputs.focus() != surface.as_ref() {
             self.compose_flush();
+            self.input.keys.repeat = None;
         }
         self.text_inputs.set_focus(surface);
         self.input_method_sync();
         self.osk_aim();
+        self.osk_board_settle();
     }
 
     /// Something to type into came or went: the keyboard follows, unless put away by hand.
@@ -330,7 +333,7 @@ impl Subline {
     /// here alone.
     fn osk_board_pick(&self) -> Arc<Letters> {
         let boards = &self.osk.boards[self.languages.at()];
-        let bare = self.languages_secret() && boards.letters.composed();
+        let bare = self.languages_secret() && boards.letters.shows_method();
         if bare { &boards.plain } else { &boards.letters }.clone()
     }
 

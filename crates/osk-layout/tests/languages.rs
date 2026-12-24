@@ -106,7 +106,7 @@ const ALPHABETS: &[(&str, &str)] = &[
 fn given(key: &Key) -> Option<String> {
     match &key.action {
         Action::Type(typed) => Some(match &typed.gives {
-            Gives::Text(text) => text.clone(),
+            Gives::Text(text) | Gives::Dead(text) => text.clone(),
             Gives::Us(c) => format!("us {c}"),
         }),
         _ => None,

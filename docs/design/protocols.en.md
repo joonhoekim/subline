@@ -136,10 +136,16 @@ These are the rules while a lock client (such as swaylock) locks the session. su
 - With a dmabuf buffer, subline draws straight into that buffer and reports after waiting for the GPU to finish drawing. There is no readback and no pixel conversion. dmabuf is advertised only on backends that have a render node.
 - With an shm buffer (`xrgb8888`, `argb8888`), subline draws and reads it back with the CPU. This works on every backend.
 
+## Text input
+
+- Apps get version 1 of text-input-v3.
+- Each `enable` from the app, the field closing and focus leaving begin a new field. What was composed in the one before, and text still to be inserted there, is dropped.
+- With the password and PIN of `content_purpose`, or sensitive data and hidden text of `content_hint`, nothing is composed and no preedit is sent ([Passwords](languages.en.md#passwords)).
+
 ## Input method
 
 - There is one per seat. One that attaches later, and one that attaches when `keyboard.input_method = "builtin"`, receive `unavailable`.
-- It is active when the focused app's text-input is enabled.
+- It is active when the focused app's text-input is enabled, except in password fields.
 - The keyboard grab receives keys after shell shortcuts.
 - The popup is placed below the cursor rectangle and drawn right in front of the window (the external input method in [On-screen keyboard](osk.en.md)).
 

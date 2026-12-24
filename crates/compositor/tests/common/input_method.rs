@@ -45,13 +45,16 @@ pub struct ImLog {
     pub dones: AtomicU32,
     /// (evdev code, pressed) through the keyboard grab.
     pub keys: Mutex<Vec<(u32, bool)>>,
-    pub keymap: AtomicBool,
+    /// Keymaps given to the grab.
+    pub keymaps: AtomicU32,
     /// The text cursor, popup-local, last told to the popup.
     pub rectangle: Mutex<Option<(i32, i32, i32, i32)>>,
 }
 
 enum Command {
+    /// For the state of that count of done events, else the last.
     Text {
+        state: Option<u32>,
         commit: Option<String>,
         preedit: Option<String>,
     },
@@ -92,7 +95,13 @@ impl InputMethod {
 
     /// Commits the text and preedit as one state (commit_string, set_preedit_string, commit).
     pub fn text(&self, commit: Option<&str>, preedit: Option<&str>) {
+        self.text_for(None, commit, preedit);
+    }
+
+    /// The same, answering the state it knew after `state` done events.
+    pub fn text_for(&self, state: Option<u32>, commit: Option<&str>, preedit: Option<&str>) {
         self.commands.lock().unwrap().push(Command::Text {
+            state,
             commit: commit.map(str::to_owned),
             preedit: preedit.map(str::to_owned),
         });
@@ -172,7 +181,11 @@ fn run(
         }
         for command in std::mem::take(&mut *commands.lock().unwrap()) {
             match command {
-                Command::Text { commit, preedit } => {
+                Command::Text {
+                    state,
+                    commit,
+                    preedit,
+                } => {
                     if let Some(text) = commit {
                         im.commit_string(text);
                     }
@@ -180,7 +193,7 @@ fn run(
                         let end = text.len() as i32;
                         im.set_preedit_string(text, end, end);
                     }
-                    im.commit(log.dones.load(Ordering::Relaxed));
+                    im.commit(state.unwrap_or_else(|| log.dones.load(Ordering::Relaxed)));
                 }
                 Command::Forward { code, pressed } => {
                     assert!(vk_ready, "the virtual keyboard has no keymap yet");
@@ -306,7 +319,7 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
                 let text = String::from_utf8_lossy(&text);
                 assert!(text.contains("xkb_keymap"), "a keymap");
                 state.keymap = Some((fd, size));
-                state.log.keymap.store(true, Ordering::Relaxed);
+                state.log.keymaps.fetch_add(1, Ordering::Relaxed);
             }
             zwp_input_method_keyboard_grab_v2::Event::Key {
                 key,

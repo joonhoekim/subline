@@ -68,7 +68,7 @@ The shell composes when what receives the text is a field of the shell's or an a
 2. **The current language's method.**
 3. **The receiver.** The rest goes to the app or the shell's field as the key it is.
 
-- While something is being composed, the arrows, Enter, Esc and ⌫ go to the method first too. In home search the first Enter inserts the converted text and the next Enter opens the app.
+- While something is being composed, the arrows, Enter, Esc and ⌫ go to the method first too. In a language with a conversion engine, the first Enter in home search inserts the converted text and the next Enter opens the app. Dubeolsik and the rule tables have nothing to choose, so one Enter inserts and opens.
 - The shell's shortcuts always come first. A key pressed with Ctrl, Alt or Super commits what was being composed and goes to the receiver. AltGr is not among these, because it is a key that chooses the layout's letters.
 
 ### Methods
@@ -89,7 +89,7 @@ The shell composes when what receives the text is a field of the shell's or an a
 ### Accents
 
 - When an app's text-input is enabled, the shell combines dead keys. From GTK 4.20 on, the app does not combine them and leaves it to the compositor.
-- While combining, the accent is shown as preedit, and if a key comes that does not combine, both are dropped (the same as libX11).
+- While combining, the accent is shown as preedit, and if a key comes that does not combine, both are dropped (the same as libX11). What ends a composition, such as a click, a language switch or the lock, types the accent by itself.
 - The table is the one of the current input language, not of the system's language: ´ and c make ç in Brazilian Portuguese and ć in other languages.
 - An app without text-input is sent the dead key as it is. Such an app combines it itself.
 - Layouts where one key makes two letters (the vowels of Khmer, لا of Arabic) work with the same table.

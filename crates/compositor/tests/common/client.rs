@@ -48,9 +48,12 @@ use wayland_protocols::wp::presentation_time::client::{
     wp_presentation::WpPresentation,
     wp_presentation_feedback::{self, WpPresentationFeedback},
 };
+pub use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3::{
+    ContentHint, ContentPurpose,
+};
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-    zwp_text_input_v3::{self, ChangeCause, ContentHint, ContentPurpose, ZwpTextInputV3},
+    zwp_text_input_v3::{self, ChangeCause, ZwpTextInputV3},
 };
 use wayland_protocols::wp::viewporter::client::{
     wp_viewport::WpViewport, wp_viewporter::WpViewporter,
@@ -76,6 +79,32 @@ pub struct TextLog {
     pub groups_told: AtomicU32,
     /// What the keys gave, read with the keymap and modifiers told.
     pub typed: std::sync::Mutex<String>,
+    /// Text and presses in the order they came.
+    pub heard: std::sync::Mutex<Vec<Heard>>,
+    /// The text input's commits, which its done events count.
+    pub states: AtomicU32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Heard {
+    /// Text, and the state of the text input it was sent for.
+    Commit(String, u32),
+    Preedit(String),
+    /// A button or a finger.
+    Press,
+}
+
+/// What a field says is typed into it.
+pub type Content = (ContentHint, ContentPurpose);
+
+/// When a window goes from its field to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    Now,
+    /// A button or a finger lands on it.
+    Pressed,
+    /// A key reaches it.
+    Key,
 }
 
 #[derive(Default)]
@@ -118,6 +147,8 @@ pub struct PointerLog {
 pub enum Ask {
     /// The text input enabled again, as a toolkit does when its focused field is tapped.
     Enable,
+    /// Its text input goes to another field of its own, at that moment.
+    Field(Moment, Content),
     /// Fullscreen, on the output of that name if one is given.
     Fullscreen(Option<String>),
     Unfullscreen,
@@ -420,6 +451,7 @@ struct State {
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
+    field_next: Option<(Moment, Content)>,
     typing: Option<Typing>,
     /// Its text when it last told it.
     told: String,
@@ -554,6 +586,7 @@ fn run(
         touch,
         text,
         text_input: None,
+        field_next: None,
         typing,
         told: String::new(),
         pending_text: Default::default(),
@@ -620,13 +653,17 @@ fn run(
             Some(Ask::Enable) => {
                 if let Some(input) = &state.text_input {
                     input.enable();
-                    input.commit();
+                    state.text_commit(input);
                 }
+            }
+            Some(Ask::Field(moment, content)) => {
+                state.field_next = Some((moment, content));
+                state.field_go(Moment::Now);
             }
             Some(Ask::Cursor(x, y, w, h)) => {
                 if let Some(input) = &state.text_input {
                     input.set_cursor_rectangle(x, y, w, h);
-                    input.commit();
+                    state.text_commit(input);
                 }
             }
             Some(Ask::Second(title)) => {
@@ -969,6 +1006,7 @@ impl TouchHandler for State {
         _: (f64, f64),
     ) {
         self.touch.downs.fetch_add(1, Ordering::Relaxed);
+        self.pressed();
         self.move_from(serial);
     }
     fn up(
@@ -1038,6 +1076,9 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
                 let pressed =
                     key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 state.text.keys.lock().unwrap().push((key, pressed));
+                if pressed {
+                    state.field_go(Moment::Key);
+                }
                 if let Some(xkb) = state.xkb.as_ref().filter(|_| pressed) {
                     let text = xkb.key_get_utf8((key + 8).into());
                     state.text.typed.lock().unwrap().push_str(&text);
@@ -1096,6 +1137,7 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
                 ..
             } => {
                 state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
+                state.pressed();
                 state.move_from(serial);
             }
             wl_pointer::Event::Enter {
@@ -1227,6 +1269,28 @@ impl wayland_client::Dispatch<ZwpTextInputManagerV3, TextInputData> for State {
 }
 
 impl State {
+    fn text_commit(&self, ti: &ZwpTextInputV3) {
+        self.text.states.fetch_add(1, Ordering::Relaxed);
+        ti.commit();
+    }
+
+    fn field_go(&mut self, at: Moment) {
+        let Some((_, (hint, purpose))) = self.field_next.take_if(|(moment, _)| *moment == at)
+        else {
+            return;
+        };
+        if let Some(ti) = &self.text_input {
+            ti.enable();
+            ti.set_content_type(hint, purpose);
+            self.text_commit(ti);
+        }
+    }
+
+    fn pressed(&mut self) {
+        self.text.heard.lock().unwrap().push(Heard::Press);
+        self.field_go(Moment::Pressed);
+    }
+
     fn text_tell(&mut self, ti: &ZwpTextInputV3) {
         match self.typing {
             Some(typing @ (Typing::Telling | Typing::Late)) => {
@@ -1260,7 +1324,7 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
             zwp_text_input_v3::Event::Enter { .. } => {
                 ti.enable();
                 state.text_tell(ti);
-                ti.commit();
+                state.text_commit(ti);
                 state.text.entered.store(true, Ordering::Relaxed);
             }
             zwp_text_input_v3::Event::PreeditString { text, .. } => {
@@ -1273,7 +1337,7 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
                 before_length,
                 after_length,
             } => state.pending_text.delete = Some((before_length, after_length)),
-            zwp_text_input_v3::Event::Done { .. } => {
+            zwp_text_input_v3::Event::Done { serial } => {
                 let PendingText {
                     commit,
                     preedit,
@@ -1288,10 +1352,19 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
                     }
                     committed.push_str(&commit);
                 }
+                {
+                    let mut heard = state.text.heard.lock().unwrap();
+                    if !commit.is_empty() {
+                        heard.push(Heard::Commit(commit, serial));
+                    }
+                    if !preedit.is_empty() {
+                        heard.push(Heard::Preedit(preedit.clone()));
+                    }
+                }
                 *state.text.preedit.lock().unwrap() = preedit;
                 if let Some(Typing::Telling | Typing::Late) = state.typing {
                     state.text_tell(ti);
-                    ti.commit();
+                    state.text_commit(ti);
                 }
             }
             _ => {}

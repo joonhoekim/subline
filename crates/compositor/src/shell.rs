@@ -162,6 +162,7 @@ impl Subline {
             self.whole_pan_reset();
             self.desk_mut().shell.whole = true;
         }
+        self.compose_view();
         self.overview_together();
         self.follow_release();
         self.empty_settle();

@@ -79,7 +79,7 @@ pub fn key_sized(
 pub fn types(action: &Action, c: char) -> bool {
     match action {
         Action::Type(typed) => match &typed.gives {
-            Gives::Text(text) => text.chars().eq([c]),
+            Gives::Text(text) | Gives::Dead(text) => text.chars().eq([c]),
             Gives::Us(there) => *there == c,
         },
         _ => false,

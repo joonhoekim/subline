@@ -95,7 +95,8 @@ impl Subline {
 
     pub(super) fn home_search_start(&mut self) {
         if self.home_search().is_none() {
-            self.field = Some(crate::field::Field::new(crate::field::Purpose::Search));
+            let search = crate::field::Field::new(crate::field::Purpose::Search);
+            self.field_to(Some(search));
             self.home.scroll.slide.target = 0.0;
         }
     }
@@ -122,6 +123,7 @@ impl Subline {
         let letter =
             subline_osk_layout::us_char(evdev, false).is_some_and(|c| c.is_ascii_alphabetic());
         if !(letter
+            || crate::languages::accent::begins(sym)
             || sym
                 .key_char()
                 .is_some_and(|c| !c.is_control() && !c.is_whitespace()))
@@ -203,8 +205,7 @@ impl Subline {
         if self.modal().is_some() || self.home_search().is_none() {
             return;
         }
-        self.compose_flush();
-        self.field = None;
+        self.field_to(None);
         self.home.scroll.slide.target = 0.0;
         self.osk_wake();
     }

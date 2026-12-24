@@ -203,7 +203,7 @@ fn remembered() -> (Option<String>, Option<String>) {
 impl Subline {
     pub fn greeter_start(&mut self) {
         self.greeter = Some(Greeter::new(&self.loop_handle));
-        self.field = Some(Field::new(Purpose::Password));
+        self.field_to(Some(Field::new(Purpose::Password)));
         self.languages_apply();
         self.osk_wake();
         self.look_follow();

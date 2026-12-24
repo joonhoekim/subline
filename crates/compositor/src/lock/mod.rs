@@ -271,6 +271,8 @@ impl Subline {
         self.ssh_menu_drop();
         // One lock may take over from another: what it kept stays.
         let language = self.languages_plain();
+        self.candidates_drop();
+        self.input.keys.repeat = None;
         self.lock.language.get_or_insert(language);
         self.lock.phase = Phase::Locked(Held {
             holder: Holder::Own,

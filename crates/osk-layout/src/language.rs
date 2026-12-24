@@ -26,6 +26,8 @@ pub enum Gives {
     Text(String),
     /// A key's place, as the US character on it: the input method makes a letter of it.
     Us(char),
+    /// A dead key, as the accent it shows: it goes on the letter typed next.
+    Dead(String),
 }
 
 /// One side of a letter key.
@@ -594,6 +596,8 @@ pub struct Letters {
     labels: BTreeMap<char, Slot>,
     /// The keymap's own letters, where only keys go and these are not on them.
     keys: Option<Arc<Letters>>,
+    /// What an input method makes of a key (its code and Shift) that types the keymap's text.
+    names: BTreeMap<(u32, bool), String>,
 }
 
 /// The id alone: a board is told apart by it often.
@@ -612,7 +616,7 @@ impl Letters {
             .filter_map(|slot| match slot {
                 Slot::Letter { plain, .. } => match plain.gives {
                     Gives::Us(c) => Some((c, slot.clone())),
-                    Gives::Text(_) => None,
+                    Gives::Text(_) | Gives::Dead(_) => None,
                 },
                 Slot::Flick(_) | Slot::CycleKana => None,
             })
@@ -626,6 +630,7 @@ impl Letters {
             keymap,
             labels,
             keys,
+            names: BTreeMap::new(),
         }
     }
 
@@ -650,6 +655,17 @@ impl Letters {
         self
     }
 
+    /// With what an input method makes of the keys, by code and Shift, shown on a board that
+    /// follows the keymap.
+    pub fn with_names(mut self, names: BTreeMap<(u32, bool), String>) -> Self {
+        self.names = names;
+        self
+    }
+
+    pub(crate) fn name_of(&self, code: u32, shift: bool) -> Option<&str> {
+        self.names.get(&(code, shift)).map(String::as_str)
+    }
+
     pub fn id(&self) -> &BoardId {
         &self.id
     }
@@ -670,6 +686,11 @@ impl Letters {
     /// Its letters go through an input method, and are not on the keymap.
     pub fn composed(&self) -> bool {
         self.keys.is_some()
+    }
+
+    /// It shows what an input method makes of the keys.
+    pub fn shows_method(&self) -> bool {
+        self.composed() || !self.names.is_empty()
     }
 
     /// The letters that show: where only keys go, the keymap's for a composed language.

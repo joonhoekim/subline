@@ -251,6 +251,13 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// Whoever's they are, they go: what they would be typed into did.
+    pub fn candidates_drop(&mut self) {
+        if self.candidates.replace(None).is_some() {
+            self.request_redraw();
+        }
+    }
+
     /// The seam to the engine: what the user did with its candidates.
     fn candidates_asked(&mut self, asked: Asked) {
         if let Some(open) = &mut self.candidates.open {

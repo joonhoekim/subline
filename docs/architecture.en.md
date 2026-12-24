@@ -35,8 +35,8 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & ime & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
-  settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & languages & ime & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  settings --> config & ipc & languages & ime & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
@@ -288,6 +288,7 @@ The fields that one group of modules uses are bundled into that module's struct 
 - **Key sounds**: one thread of the provider layer keeps one stream open to the sound server and mixes into it. It connects with libpulse's simple API, and opens `libpulse-simple.so.0` at run time so that the build needs nothing more (like libpam). The `pipewire` crate is not used because it needs libpipewire and bindgen at build time.
 - **Timers**: `Subline.countdowns` measures with time since boot and leaves wall-clock time in the file. The event loop's clock stops during sleep, so it is armed again after `PrepareForSleep(false)`. A file that could not be read is moved aside and not overwritten.
 - **Ongoing**: `ongoing.rs` makes recording, timers and progress notifications into one list. Only when there is a place where the time is visible does it schedule a redraw at the moment the visible text next changes.
+- **Input languages**: `Subline.languages` (`languages/`) has the list, the language now and what is being composed. `Subline::compose` (`languages/compose.rs`) is the one way from a key to text, shared by hardware keyboards and their repeat, the on-screen keyboard, the shell's fields and the lock screen. Accents are in `accent.rs`, the keymap with the layouts as groups in `keymap.rs`. The shell's field changes only through `field_to`, which first commits what was composed.
 - **Candidates**: `Subline.candidates` has the one set of candidates shown, given by Hanja (`hanja.rs`) or a conversion engine (`Provider`). Whether they are the list by the cursor (`list.rs`) or the strip over the on-screen keyboard (`strip.rs`) is decided in the one place `candidates_view`. The shell does not choose among an engine's candidates itself: it asks with `Asked` for the one pressed or for how many it needs, and replaces them whole when the answer comes. The list while a field of the shell's is typed in has to lie over the panels, so it is a surface of its own (`FieldCandidates`). Where to look: `candidates/`.
 - **Looks**: `subline-look` has the palette, the parts, the current look (`pal()`, `generation()`) and the file format. The `looks!` table in `builtin.rs` supplies the groups, display order and files for built-in looks. A built-in look is the same TOML as a user file and must list every color and part (a test breaks if one is missing). The compositor's `looks.rs` chooses and watches, and screen code only calls the parts in `parts/` and does not look at a look's values directly.
 

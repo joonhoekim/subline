@@ -85,6 +85,7 @@ impl Subline {
                 }
                 let under = self.surface_under(pos);
                 tracing::debug!(slot, x, y, app = under.is_some(), "touch to app");
+                self.field_untold();
                 touch.down(
                     self,
                     under,

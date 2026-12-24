@@ -27,7 +27,12 @@ use super::{
     notes,
     unlock::{Pulled, Stage},
 };
-use crate::{render::ShellElement, state::Subline, surfaces::Here};
+use crate::{
+    languages::{Press, accent},
+    render::ShellElement,
+    state::Subline,
+    surfaces::Here,
+};
 
 /// The bottom edge's pull, apart from the touchscreen's slots.
 const EDGE_SLOT: u32 = u32::MAX - 1;
@@ -504,6 +509,13 @@ impl Subline {
 
     fn lock_own_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
         self.lock_panel_touched();
+        // The first key of a password brings the panel up, an accent's too.
+        if accent::begins(sym) && !self.lock.unlock.is_open() {
+            self.lock_open();
+        }
+        if self.compose(&Press::of_key(evdev, mods, sym)) {
+            return self.request_redraw();
+        }
         match evdev {
             code::ESC => return self.lock_close(),
             code::ENTER => return self.lock_submit(),

@@ -55,6 +55,7 @@
 | 스크린샷, 창 스크린샷, 색 고르기([화면 캡처](capture.md)) | — | Print·Mod+Shift+S, Alt+Print·Mod+Shift+W, Mod+Shift+C |
 | 클립보드 기록([클립보드 기록](clipboard.md)) | — | Mod+V |
 | 특수문자와 이모지([특수문자와 이모지](symbols.md)) | — | Mod+. |
+| 다음 입력 언어([언어와 입력](languages.md#바꾸기)) | 상단 바의 언어 이름 탭 | Mod+Shift+Space |
 | 한자로 바꾸기([한자 변환](hanja.md)) | — | 한자 키, Mod+Shift+. |
 | 전원 메뉴([전원](power.md)) | control center의 전원 단추 | Mod+Esc |
 | 화면 셰이더 켜고 끄기([화면 셰이더](shaders.md)) | — | Ctrl+Alt+Shift+Esc(고정) |

@@ -4,7 +4,7 @@ mod common;
 
 use std::{path::Path, sync::atomic::Ordering};
 
-use common::{Compositor, client::TestWindow, keys, wait_for};
+use common::{Compositor, client::TestWindow, keys, shell::TestLock, wait_for};
 use subline_ipc::{Action, Request, ShellState, View};
 
 const CAPS: u32 = 58;
@@ -323,6 +323,10 @@ fn the_top_bar_shows_the_language_where_there_are_several() {
     wait_for("the OSD", || {
         (c.state().osd.as_deref() == Some("language")).then_some(())
     });
+    if std::env::var_os("SUBLINE_CHECK_SHOTS").is_some() {
+        // It has faded in by then, and stays longer.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
     c.keep("osd-language");
     assert_eq!(
         marks(&c.state()),
@@ -363,6 +367,27 @@ fn behind_the_lock_the_language_key_goes_through_the_layouts() {
     assert_eq!(c.state().language, "ko", "as before the lock");
     c.key(HANGUL);
     now(&c, "ru");
+}
+
+#[test]
+fn behind_a_clients_lock_the_language_key_is_the_shells() {
+    let c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .languages("ko, ru")
+        .start();
+    let lock = TestLock::lock(&c.wayland, 0xff00ff00);
+    wait_for("the lock has the keys", || {
+        lock.input
+            .keyboard_entered
+            .load(Ordering::Relaxed)
+            .then_some(())
+    });
+    c.key(HANGUL);
+    now(&c, "ru");
+    c.key(G);
+    wait_for("the letter's key", || {
+        (*lock.input.keys.lock().unwrap() == [(G, true), (G, false)]).then_some(())
+    });
 }
 
 #[test]

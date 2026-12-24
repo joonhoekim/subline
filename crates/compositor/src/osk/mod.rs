@@ -8,7 +8,7 @@ use std::{
 
 use smithay::{
     backend::input::{InputTime, KeyState},
-    input::keyboard::{Keycode, Keysym, ModifiersState},
+    input::keyboard::Keycode,
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -78,7 +78,7 @@ fn key_id(key: &Key) -> Option<KeyId> {
         (Action::Type(_), Some(c), None) => Some(KeyId::Char(c)),
         (Action::Type(typed), ..) => match &typed.gives {
             Gives::Us(c) => Some(KeyId::Char(*c)),
-            Gives::Text(text) => text.chars().next().map(KeyId::Char),
+            Gives::Text(text) | Gives::Dead(text) => text.chars().next().map(KeyId::Char),
         },
         (action, ..) => subline_osk_layout::action_word(action).map(KeyId::Word),
     }
@@ -105,7 +105,6 @@ const MARGIN: i32 = SPACE_M;
 const FONT: f32 = 20.0;
 /// 한/영, sent to an outside input method.
 const KEY_HANGEUL: Stroke = Stroke::plain(122);
-const KEY_HANJA: u32 = 123;
 /// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
 const WORD_FONT: f32 = 14.0;
 /// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.

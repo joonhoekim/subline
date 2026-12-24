@@ -5,13 +5,19 @@ use std::sync::Arc;
 
 use smithay::input::keyboard::{Keysym, KeysymHandle, Layout, xkb};
 use subline_config::RightAltLanguage;
+use subline_ipc::View;
 use subline_languages::{Env, Key, Method, Source, Step, Xkb};
 use subline_osk_layout::Keymap;
 
 use crate::{osd::OsdKind, state::Subline};
 
+pub mod accent;
+mod compose;
 pub mod keymap;
 
+pub use compose::Press;
+
+use accent::{Accent, Tables};
 use keymap::Replaced;
 
 const KEY_HANGEUL: u32 = 122;
@@ -24,10 +30,16 @@ pub struct Languages {
     before: usize,
     /// What the language now composes with, if anything.
     method: Option<Box<dyn Method>>,
+    accent: Accent,
+    /// The view at hand: an app's word does not wait behind home.
+    view: View,
+    tables: Tables,
     /// The list's layouts, each once: the keymap's groups.
     layouts: Vec<Xkb>,
     /// What each types.
     keymaps: Vec<Arc<Keymap>>,
+    /// The seat's, once one was made.
+    map: Option<xkb::Keymap>,
     /// The group the keymap was last seen locked in.
     group: usize,
     /// The keyboard has a key at hand: its keymap is turned once it is done with it.
@@ -87,8 +99,12 @@ impl Default for Languages {
             now: 0,
             before: 0,
             method: None,
+            accent: Accent::default(),
+            view: View::Cell,
+            tables: Tables::default(),
             layouts: layouts.clone(),
             keymaps: vec![Arc::new(Keymap::us())],
+            map: None,
             group: 0,
             in_key: false,
             asked: None,
@@ -256,6 +272,12 @@ impl Languages {
     fn turn(&mut self, to: usize) {
         self.now = to;
         self.method = started(self.now());
+        self.accent = self.tables.accent(self.now().compose());
+    }
+
+    /// Something is being composed, a word or an accent.
+    pub fn is_open(&self) -> bool {
+        !self.composed().is_empty() || self.accent.is_open()
     }
 
     /// Whether it composes at all.
@@ -287,6 +309,7 @@ impl Languages {
     /// What is being composed is not typed after all.
     pub fn drop_composed(&mut self) {
         self.flush();
+        self.accent.finish();
     }
 }
 
@@ -369,6 +392,7 @@ impl Subline {
         languages.keymaps = (0..layouts.len() as u32)
             .map(|group| Arc::new(keymap::typed_by(&map, group)))
             .collect();
+        languages.map = Some(map.clone());
         languages.layouts = layouts;
         languages.sources = sources;
         languages.made = made;
@@ -414,9 +438,14 @@ impl Subline {
         self.input_method_keymap();
     }
 
-    /// The shell is typed a password: nothing composes.
+    /// A password is typed, behind the lock, in the shell's field or in the app's: no method and no
+    /// input method hears a key, and nothing shows as it is composed.
     pub fn languages_secret(&self) -> bool {
-        self.lock.locked() || self.field.as_ref().is_some_and(|f| f.secret())
+        self.lock.locked()
+            || match &self.field {
+                Some(field) => field.secret(),
+                None => self.text_input_secret(),
+            }
     }
 
     /// Only layouts are gone through: where a password is typed, and where an outside input method

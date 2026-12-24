@@ -24,6 +24,30 @@ fn board_names(source: &subline_languages::Source) -> Vec<String> {
     names
 }
 
+/// What the method of `source` makes of the keys of its layout, by code and Shift.
+fn method_faces(
+    source: &subline_languages::Source,
+    keymap: &Keymap,
+) -> BTreeMap<(u32, bool), String> {
+    let mut faces = BTreeMap::new();
+    let Some(method) = source.method else {
+        return faces;
+    };
+    for code in 1..=255 {
+        for shift in [false, true] {
+            let mut typed = keymap.text(code, usize::from(shift)).unwrap_or("").chars();
+            let key = subline_languages::Key {
+                us: us_char(code, shift),
+                text: typed.next().filter(|_| typed.next().is_none()),
+            };
+            if let Some(face) = method.face(key) {
+                faces.insert((code, shift), face);
+            }
+        }
+    }
+    faces
+}
+
 impl Subline {
     /// The boards of the input languages: each from its file, else from its layout.
     pub fn osk_boards_make(&mut self) {
@@ -36,12 +60,16 @@ impl Subline {
             let plain = Letters::of_keymap(keymap.clone()).named(&title);
             // Letters a method makes are no use without one that runs.
             let composes = source.method.is_some_and(|m| m.start().is_some());
+            let faces = method_faces(source, &keymap);
             let letters = board_names(source).into_iter().find_map(|name| {
                 let own = self.osk_language_read(&mut before, &name);
                 let language = own.or_else(|| Language::built_in(&name))?;
-                let letters = Letters::new(BoardId::Language(name), language, keymap.clone());
+                let letters = Letters::new(BoardId::Language(name), language, keymap.clone())
+                    .with_names(faces.clone());
                 (composes || !letters.composed()).then_some(letters)
             });
+            let letters = letters
+                .or_else(|| (!faces.is_empty()).then(|| plain.clone().with_names(faces.clone())));
             let kept = |letters: Letters| {
                 let old = self.osk.boards.iter().flat_map(|b| [&b.letters, &b.plain]);
                 let new = boards.iter().flat_map(|b| [&b.letters, &b.plain]);
@@ -109,14 +137,6 @@ impl Subline {
         shading.presses.push_front(((x as f32, y as f32), now));
         shading.presses.truncate(crate::osk::shader::PRESSES);
         shading.last_touch = Some(now);
-    }
-
-    /// Typing a password: behind the lock, in the shell's secret field, or in an app's field whose
-    /// content type says so.
-    pub fn osk_secret(&self) -> bool {
-        self.lock.locked()
-            || self.field.as_ref().is_some_and(|f| f.secret())
-            || self.text_input_secret()
     }
 
     /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of

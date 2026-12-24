@@ -549,7 +549,7 @@ impl Subline {
             Part::Password => (Purpose::WifiPassword, open.password.clone()),
             _ => (Purpose::WifiName, open.name.clone()),
         };
-        self.field = Some(Field::holding(purpose, text));
+        self.field_to(Some(Field::holding(purpose, text)));
         self.osk_wake();
         self.request_redraw();
     }
@@ -568,7 +568,7 @@ impl Subline {
             .as_ref()
             .is_some_and(|f| matches!(f.purpose, Purpose::WifiName | Purpose::WifiPassword))
         {
-            self.field = None;
+            self.field_to(None);
         }
         if let Some(language) = language {
             self.languages_back(&language);

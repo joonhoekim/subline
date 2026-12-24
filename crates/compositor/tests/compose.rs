@@ -1,0 +1,391 @@
+//! The way from a key to text: accents, the methods without a dictionary, and what becomes of a word
+//! being composed as the place typed into changes, is a password's, or is behind a lock.
+
+mod common;
+
+use std::{path::Path, sync::atomic::Ordering};
+
+use common::{
+    Compositor,
+    client::{Ask, ContentHint, ContentPurpose, Heard, Moment, TestWindow},
+    keys, wait_for,
+};
+use subline_ipc::{Action, Request, Response, View};
+
+const ESC: u32 = 1;
+const BACKSPACE: u32 = 14;
+const ENTER: u32 = 28;
+const SPACE: u32 = 57;
+const RIGHT_ALT: u32 = 100;
+const HANGUL: u32 = 122;
+const HANJA: u32 = 123;
+const A: u32 = 30;
+const B: u32 = 48;
+const C: u32 = 46;
+const E: u32 = 18;
+const G: u32 = 34;
+const I: u32 = 23;
+const N: u32 = 49;
+const R: u32 = 19;
+const S: u32 = 31;
+const T: u32 = 20;
+const X: u32 = 45;
+/// The dead acute accent of a German and of a Brazilian layout.
+const ACUTE_DE: u32 = 13;
+const ACUTE_BR: u32 = 26;
+/// tiếng in Telex.
+const TIENG: [u32; 7] = [T, I, E, E, N, G, S];
+/// 한.
+const HAN: [u32; 3] = [G, 37, S];
+
+fn typing(languages: &'static str) -> (Compositor, TestWindow) {
+    let c = Compositor::new("1280x800")
+        .args(&["--physical-keyboard"])
+        .languages(languages)
+        .start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    c.wait_still();
+    (c, w)
+}
+
+fn types(c: &Compositor, codes: &[u32]) {
+    for &code in codes {
+        c.key(code);
+    }
+}
+
+fn preedit(w: &TestWindow, want: &str) {
+    let mut now = String::new();
+    wait_for(&format!("{want:?} being composed"), || {
+        now.clone_from(&w.text.preedit.lock().unwrap());
+        (now == want).then_some(())
+    });
+}
+
+fn committed(w: &TestWindow, want: &str) {
+    wait_for(&format!("{want:?} typed"), || {
+        (*w.text.committed.lock().unwrap() == want).then_some(())
+    });
+}
+
+/// What the app read from the keys themselves.
+fn keyed(w: &TestWindow, want: &str) {
+    wait_for(&format!("{want:?} by keys"), || {
+        (*w.text.typed.lock().unwrap() == want).then_some(())
+    });
+}
+
+fn composed_nothing(w: &TestWindow) {
+    let heard = w.text.heard.lock().unwrap();
+    let shown = heard.iter().find(|h| matches!(h, Heard::Preedit(_)));
+    assert_eq!(shown, None);
+}
+
+#[test]
+fn an_accent_goes_on_the_letter_after_it() {
+    let (c, w) = typing("de");
+    c.key(ACUTE_DE);
+    preedit(&w, "´");
+    c.key(E);
+    committed(&w, "é");
+    preedit(&w, "");
+    // No letter has it: neither is typed.
+    c.key(ACUTE_DE);
+    preedit(&w, "´");
+    c.key(X);
+    preedit(&w, "");
+    c.key(ACUTE_DE);
+    preedit(&w, "´");
+    c.key(BACKSPACE);
+    preedit(&w, "");
+    c.key(A);
+    keyed(&w, "a");
+    assert_eq!(*w.text.committed.lock().unwrap(), "é");
+}
+
+#[test]
+fn an_accent_ends_the_word_before_it() {
+    let (c, w) = typing("vi@de");
+    types(&c, &[T, I]);
+    preedit(&w, "ti");
+    c.key(ACUTE_DE);
+    preedit(&w, "´");
+    assert_eq!(*w.text.committed.lock().unwrap(), "ti");
+    c.key(E);
+    committed(&w, "tié");
+}
+
+#[test]
+fn an_accent_chosen_with_altgr_is_one_too() {
+    let (c, w) = typing("en@us(altgr-intl)");
+    c.keys(&[RIGHT_ALT, 40]);
+    preedit(&w, "´");
+    c.key(E);
+    committed(&w, "é");
+}
+
+#[test]
+fn the_table_is_the_languages_own() {
+    let (c, w) = typing("pt, de");
+    types(&c, &[ACUTE_BR, C]);
+    committed(&w, "ç");
+    c.action(Action::NextLanguage);
+    wait_for("German", || (c.state().language == "de").then_some(()));
+    types(&c, &[ACUTE_DE, C]);
+    committed(&w, "çć");
+}
+
+#[test]
+fn a_key_of_two_characters_types_both() {
+    let (c, w) = typing("ar");
+    c.key(B);
+    committed(&w, "\u{644}\u{627}");
+}
+
+#[test]
+fn an_app_without_a_text_input_gets_the_dead_key() {
+    let c = Compositor::new("1280x800").languages("de").start();
+    let w = c.open("test.plain", 0xff202020);
+    c.wait_still();
+    types(&c, &[ACUTE_DE, E]);
+    let keys = [ACUTE_DE, E].map(|k| [(k, true), (k, false)]).concat();
+    wait_for("both keys", || {
+        w.text.keys.lock().unwrap().ends_with(&keys).then_some(())
+    });
+}
+
+#[test]
+fn vietnamese_in_an_app() {
+    let (c, w) = typing("vi");
+    types(&c, &TIENG);
+    preedit(&w, "tiếng");
+    c.key(BACKSPACE);
+    preedit(&w, "tiến");
+    c.key(SPACE);
+    committed(&w, "tiến");
+    keyed(&w, " ");
+    preedit(&w, "");
+}
+
+#[test]
+fn vietnamese_in_homes_search() {
+    let c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .languages("vi@de")
+        .start();
+    let window = |title: &str| {
+        let spec = common::client::Spec {
+            title: Some(title.to_owned()),
+            ..Default::default()
+        };
+        let w = TestWindow::open_spec(&c.wayland, "test.titled", 0xff808080, spec);
+        c.wait_still();
+        w
+    };
+    let _windows = [window("tiến lên"), window("một hai")];
+    wait_for("the cell view", || {
+        (c.state().view == View::Cell).then_some(())
+    });
+    c.action(Action::Home);
+    wait_for("home", || (c.state().view == View::Home).then_some(()));
+    c.wait_still();
+    let found = |want: &[&str]| {
+        wait_for(&format!("{want:?}"), || {
+            let Response::HomeFound(rows) = c.send(Request::HomeFound) else {
+                panic!("home's rows");
+            };
+            let mut titles: Vec<_> = rows.iter().map(|r| r.title.as_str()).collect();
+            titles.sort_unstable();
+            (titles == want).then_some(())
+        })
+    };
+    types(&c, &TIENG);
+    found(&[]);
+    c.key(BACKSPACE);
+    found(&["tiến lên"]);
+    c.keep_still("vietnamese-home");
+    // Esc is the accent's first, then the search's.
+    c.key(ACUTE_DE);
+    c.key(ESC);
+    found(&["tiến lên"]);
+    c.key(ENTER);
+    wait_for("the window", || {
+        (c.state().view == View::Cell).then_some(())
+    });
+}
+
+#[test]
+fn a_secret_field_gets_the_layouts_letters_and_shows_nothing_composed() {
+    let (c, w) = typing("vi, de");
+    let plain = (ContentHint::None, ContentPurpose::Normal);
+    let (mut keys, mut text) = (String::new(), String::new());
+    for content in [
+        (ContentHint::None, ContentPurpose::Password),
+        (ContentHint::None, ContentPurpose::Pin),
+        (ContentHint::SensitiveData, ContentPurpose::Normal),
+        (ContentHint::HiddenText, ContentPurpose::Normal),
+    ] {
+        w.ask_now(Ask::Field(Moment::Now, content));
+        c.wait_still();
+        types(&c, &[A, S]);
+        keys += "as";
+        keyed(&w, &keys);
+        // To the other layout, for its accent.
+        c.key(HANGUL);
+        wait_for("German", || (c.state().language == "de").then_some(()));
+        types(&c, &[ACUTE_DE, E]);
+        text += "é";
+        committed(&w, &text);
+        w.ask_now(Ask::Field(Moment::Now, plain));
+        c.wait_still();
+        c.key(HANGUL);
+        wait_for("Vietnamese", || (c.state().language == "vi").then_some(()));
+    }
+    composed_nothing(&w);
+    types(&c, &[A, S]);
+    preedit(&w, "á");
+}
+
+#[test]
+fn a_password_with_an_accent_unlocks() {
+    let c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .envs(&[("SUBLINE_TEST_PASSWORD", Path::new("éa"))])
+        .languages("de")
+        .start();
+    c.action(Action::Lock);
+    wait_for("locked", || {
+        let s = c.state();
+        (s.locked && s.power.lock == "locked").then_some(())
+    });
+    types(&c, &[ACUTE_DE, E, A, ENTER]);
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
+}
+
+#[test]
+fn another_field_of_the_app_does_not_get_the_word() {
+    let (c, w) = typing("ko");
+    types(&c, &HAN);
+    preedit(&w, "한");
+    let plain = (ContentHint::None, ContentPurpose::Normal);
+    w.ask_now(Ask::Field(Moment::Now, plain));
+    c.wait_still();
+    types(&c, &[R, SPACE]);
+    committed(&w, "ㄱ");
+}
+
+#[test]
+fn a_click_comes_after_the_word_before_it() {
+    let (c, w) = typing("ko, de");
+    c.pointer_to((0.5, 0.4));
+    types(&c, &HAN);
+    preedit(&w, "한");
+    c.click();
+    committed(&w, "한");
+    let order = wait_for("the click", || {
+        let heard = w.text.heard.lock().unwrap().clone();
+        heard.contains(&Heard::Press).then_some(heard)
+    });
+    let place = |of: &dyn Fn(&Heard) -> bool| order.iter().position(of).unwrap();
+    assert!(
+        place(&|h| matches!(h, Heard::Commit(text, _) if text == "한"))
+            < place(&|h| *h == Heard::Press),
+        "{order:?}"
+    );
+    // An accent waiting is typed by itself.
+    c.key(HANGUL);
+    wait_for("German", || (c.state().language == "de").then_some(()));
+    c.key(ACUTE_DE);
+    preedit(&w, "´");
+    c.click();
+    committed(&w, "한´");
+}
+
+#[test]
+fn a_language_switch_ends_the_word() {
+    let (c, w) = typing("ko, en");
+    types(&c, &HAN);
+    preedit(&w, "한");
+    c.key(HANGUL);
+    committed(&w, "한");
+}
+
+#[test]
+fn the_lock_ends_the_word_where_it_was() {
+    let (c, w) = typing("ko");
+    types(&c, &HAN);
+    preedit(&w, "한");
+    c.action(Action::Lock);
+    wait_for("locked", || c.state().locked.then_some(()));
+    committed(&w, "한");
+}
+
+#[test]
+fn going_home_ends_the_word_where_it_was() {
+    let (c, w) = typing("ko");
+    types(&c, &HAN);
+    preedit(&w, "한");
+    c.action(Action::Home);
+    committed(&w, "한");
+}
+
+/// The app goes to another field as it hears ⌫, with the Hanja chosen still to come.
+#[test]
+fn hanja_does_not_come_to_another_field() {
+    let (c, w) = typing("ko");
+    // 한국, the first syllable typed already.
+    types(&c, &[G, 37, S, R, N, R]);
+    preedit(&w, "국");
+    c.key(HANJA);
+    wait_for("the list", || c.state().hanja);
+    let plain = (ContentHint::None, ContentPurpose::Normal);
+    w.ask_now(Ask::Field(Moment::Key, plain));
+    let field = w.text.states.load(Ordering::Relaxed) + 1;
+    c.key(ENTER);
+    wait_for("the other field", || {
+        (w.text.states.load(Ordering::Relaxed) == field).then_some(())
+    });
+    types(&c, &[R, SPACE]);
+    let heard = wait_for("what is typed there", || {
+        let heard = w.text.heard.lock().unwrap().clone();
+        let there = |h: &Heard| *h == Heard::Commit("ㄱ".into(), field);
+        heard.iter().any(there).then_some(heard)
+    });
+    for h in heard {
+        if let Heard::Commit(text, state) = h {
+            assert!(state < field || text == "ㄱ", "{text} in the other field");
+        }
+    }
+}
+
+/// The dead key on the 60% keyboard is as the hardware's, and the keys of a method without a board
+/// of its own show what it makes.
+#[test]
+fn the_on_screen_keyboard_goes_the_same_way() {
+    let c = Compositor::new("952x1520").languages("am, de, ta").start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("the keyboard", || c.state().osk.then_some(()));
+    c.wait_still();
+    c.keep("osk-am");
+    // s, then e.
+    c.tap(keys::at(2, 3.25));
+    preedit(&w, "ስ");
+    c.tap(keys::at(1, 4.0));
+    preedit(&w, "ሰ");
+    c.action(Action::NextLanguage);
+    committed(&w, "ሰ");
+    c.wait_still();
+    c.keep("osk-de");
+    c.tap(keys::at(0, 12.5));
+    preedit(&w, "´");
+    c.tap(keys::at(1, 4.0));
+    committed(&w, "ሰé");
+    c.action(Action::NextLanguage);
+    c.wait_still();
+    c.keep("osk-ta");
+    c.tap(keys::at(2, 7.25));
+    preedit(&w, "க");
+}

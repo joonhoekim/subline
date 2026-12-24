@@ -8,12 +8,13 @@ use std::time::Duration;
 use subline_config::{EdgeZone, ModKey};
 
 use subline_ipc::View;
+use subline_osk_layout::code;
 
 use crate::{
     action::{Action, Bound, lookup},
     edge_mode::EdgeModeKey,
     hanja::HanjaKey,
-    languages::is_language_key,
+    languages::{Press as KeyPress, accent, is_language_key},
     state::Subline,
 };
 
@@ -29,6 +30,7 @@ pub struct Keys {
     pub device_repeat: Option<(super::device_keys::DeviceKey, u64)>,
     pub mod_key: ModKey,
     pub bindings: Vec<crate::action::Binding>,
+    pub field_told: FieldTold,
 }
 
 impl Default for Keys {
@@ -40,6 +42,7 @@ impl Default for Keys {
             device_repeat: None,
             mod_key: ModKey::Super,
             bindings: crate::action::bindings(&[]).0,
+            field_told: FieldTold::Known,
         }
     }
 }
@@ -71,9 +74,23 @@ pub enum TextOwner {
     /// The language's own method (physical keys and the OSK), into the
     /// app's text input; keys it does not compose go on to the app.
     Builtin,
-    /// No one composes: the outside input method owns text input but is not taking keys now.
+    /// No one composes: the outside input method owns text input but is not taking keys now, or
+    /// may not have them yet (`FieldTold`).
     App,
 }
+
+/// After a click, a tap or Tab went to the app it is not known what is typed into now, a password
+/// perhaps, until the app tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FieldTold {
+    #[default]
+    Known,
+    /// Since that press, by number.
+    Awaited(u64),
+}
+
+/// An app may have nothing to tell.
+const FIELD_TOLD_WITHIN: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy)]
 pub struct KeyRepeat {
@@ -84,17 +101,18 @@ pub struct KeyRepeat {
 }
 
 fn repeats(sym: Keysym) -> bool {
-    !matches!(
-        sym,
-        Keysym::Return
-            | Keysym::KP_Enter
-            | Keysym::Escape
-            | Keysym::Tab
-            | Keysym::ISO_Left_Tab
-            | Keysym::Hangul
-            | Keysym::Zenkaku_Hankaku
-            | Keysym::Hangul_Hanja
-    )
+    !accent::begins(sym)
+        && !matches!(
+            sym,
+            Keysym::Return
+                | Keysym::KP_Enter
+                | Keysym::Escape
+                | Keysym::Tab
+                | Keysym::ISO_Left_Tab
+                | Keysym::Hangul
+                | Keysym::Zenkaku_Hankaku
+                | Keysym::Hangul_Hanja
+        )
 }
 
 impl Subline {
@@ -113,12 +131,32 @@ impl Subline {
     pub fn text_owner(&self) -> TextOwner {
         if self.field.is_some() {
             TextOwner::Field
-        } else if !self.input_method_external() {
+        } else if !self.input_method_external() || self.text_input_secret() {
             TextOwner::Builtin
-        } else if self.input_method.grabbing() {
+        } else if self.input_method.grabbing() && self.input.keys.field_told == FieldTold::Known {
             TextOwner::External
         } else {
             TextOwner::App
+        }
+    }
+
+    /// A click, a tap or Tab went to the app: engines and the outside input method hear nothing
+    /// until it tells what is typed into, or has had the time to.
+    pub fn field_untold(&mut self) {
+        if self.text_inputs.focus().is_none() {
+            return;
+        }
+        let since = self.input_now();
+        let awaited = FieldTold::Awaited(since);
+        let timer = Timer::from_duration(FIELD_TOLD_WITHIN);
+        let set = self.loop_handle.insert_source(timer, move |_, _, state| {
+            if state.input.keys.field_told == awaited {
+                state.input.keys.field_told = FieldTold::Known;
+            }
+            TimeoutAction::Drop
+        });
+        if set.is_ok() {
+            self.input.keys.field_told = awaited;
         }
     }
 
@@ -182,6 +220,9 @@ impl Subline {
             },
         );
         self.languages_key_end(action.is_none());
+        if pressed && action.is_none() && code == code::TAB + 8 {
+            self.field_untold();
+        }
         match action {
             Some(Some(Then::Bound(bound))) => self.perform_bound(bound),
             Some(Some(Then::Zone(zone))) => self.edge_zone_perform(zone),
@@ -296,9 +337,21 @@ impl Subline {
             None if self.app_shortcut_pressed(code, mods, unshifted, millis) => Press::Taken,
             Some(bound) => Press::Bound(bound),
             None if owner.is_layer() => Press::Forward,
-            None => self
-                .shell_key(mods, letter)
-                .unwrap_or_else(|| self.text_key(code, mods, sym, compose, millis)),
+            None => {
+                // What is being composed hears a key before the shell does: the arrows, Enter, Esc.
+                let mut from = match compose {
+                    true => From::Keyboard,
+                    false => From::Composed,
+                };
+                if compose && self.languages.is_open() {
+                    if self.compose(&KeyPress::of_key(code.saturating_sub(8), mods, sym)) {
+                        return Press::Typed;
+                    }
+                    from = From::Composed;
+                }
+                self.shell_key(mods, letter)
+                    .unwrap_or_else(|| self.text_key(code, mods, sym, from, millis))
+            }
         }
     }
 
@@ -368,17 +421,18 @@ impl Subline {
         if self.chooser.is_open() {
             return taken(self.chooser_key(sym));
         }
-        if self.join.is_open() && self.join_key(sym) {
-            return Some(Press::Taken);
-        }
         None
     }
 
-    /// The shell's own keys when no binding has the key: the open panel's, Esc putting home or
+    /// The shell's own keys when no binding has the key: the card that joins a Wi-Fi network's,
+    /// the open panel's, Esc putting home or
     /// the overview away, home's arrows and Enter, and an open overview menu's numbers.
     fn shell_key(&mut self, mods: &ModifiersState, sym: Keysym) -> Option<Press> {
         let plain_esc =
             sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift);
+        if self.join.is_open() && self.join_key(sym) {
+            return Some(Press::Taken);
+        }
         if self.panel_key(sym, *mods) || (plain_esc && self.home_escape()) {
             return Some(Press::Taken);
         }
@@ -398,31 +452,51 @@ impl Subline {
     }
 
     /// A key no one else took goes to who owns text input (`text_owner`): a shell field, a
-    /// search typed on home, the input method's grab, the built-in composition; else the app.
+    /// search typed on home, the input method's grab, the shell's own composition; else the app.
     fn text_key(
         &mut self,
         code: u32,
         mods: &ModifiersState,
         sym: Keysym,
-        compose: bool,
+        from: From,
         millis: u32,
     ) -> Press {
         let evdev = code.saturating_sub(8);
-        let owner = self.text_owner();
-        let field =
-            owner == TextOwner::Field || (compose && self.home_type_to_search(evdev, mods, sym));
-        if field {
-            if compose && self.greeter.is_some() && self.osk_shown().is_some() {
-                self.osk_put_away();
-            }
-            self.field_key(evdev, mods, sym);
-        } else if owner == TextOwner::External {
+        let asked = from == From::Composed;
+        let field = self.field.is_some() || (!asked && self.home_type_to_search(evdev, mods, sym));
+        if self.text_owner() == TextOwner::External {
             self.input_method_key(code, true, mods, millis);
             return Press::Grabbed;
-        } else if !(owner == TextOwner::Builtin && compose && self.compose_key(evdev, mods, sym)) {
+        }
+        if field && !asked && self.greeter.is_some() && self.osk_shown().is_some() {
+            self.osk_put_away();
+        }
+        if !asked && self.compose(&KeyPress::of_key(evdev, mods, sym)) {
+            return Press::Typed;
+        }
+        if !field {
             return Press::Forward;
         }
+        self.field_key(evdev, mods, sym);
         Press::Typed
+    }
+
+    /// A key held that the shell typed, again: whether it still is the shell's.
+    fn key_again(&mut self, repeat: &KeyRepeat) -> bool {
+        let evdev = repeat.code.saturating_sub(8);
+        let open = self.languages.is_open();
+        let press = KeyPress::of_key(evdev, &repeat.mods, repeat.sym);
+        if (open && self.compose(&press))
+            || self.home_key(repeat.sym, &repeat.mods)
+            || (!open && self.compose(&press))
+        {
+            return true;
+        }
+        if self.field.is_none() {
+            return false;
+        }
+        self.field_key(evdev, &repeat.mods, repeat.sym);
+        true
     }
 
     fn key_repeat_start(&mut self, code: u32, mods: &ModifiersState, sym: Keysym) {
@@ -445,16 +519,7 @@ impl Subline {
                 let Some(repeat) = state.input.keys.repeat.filter(|r| r.started == started) else {
                     return TimeoutAction::Drop;
                 };
-                let evdev = repeat.code.saturating_sub(8);
-                let taken = state.home_key(repeat.sym, &repeat.mods)
-                    || match state.field.is_some() {
-                        true => {
-                            state.field_key(evdev, &repeat.mods, repeat.sym);
-                            true
-                        }
-                        false => state.compose_key(evdev, &repeat.mods, repeat.sym),
-                    };
-                if !taken {
+                if !state.key_again(&repeat) {
                     state.input.keys.repeat = None;
                     if repeat.sym == Keysym::BackSpace && state.field.is_none() {
                         state.key_hand_to_app(repeat.code);
@@ -486,6 +551,14 @@ impl Subline {
         );
         self.flush_clients();
     }
+}
+
+/// Whether the composition is still to be asked about a key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum From {
+    Keyboard,
+    /// It was, or the key is one the on-screen keyboard sends once it has asked.
+    Composed,
 }
 
 /// Where a pressed key went, which decides where its release goes.

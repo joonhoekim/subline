@@ -227,8 +227,7 @@ impl Subline {
         if wanted.map_or(there.is_none_or(|p| !p.in_panel()), |w| there == Some(w)) {
             return;
         }
-        self.compose_flush();
-        self.field = wanted.map(crate::field::Field::new);
+        self.field_to(wanted.map(crate::field::Field::new));
         self.keyboard_focus_update();
         self.request_redraw();
     }

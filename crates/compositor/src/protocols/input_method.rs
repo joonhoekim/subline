@@ -63,12 +63,21 @@ struct BoundMethod {
     object: ZwpInputMethodV2,
     /// Done events sent.
     done: u32,
-    /// The text input it is active for.
-    active: Option<ZwpTextInputV3>,
+    active: Option<Active>,
     incoming: Incoming,
     grab: Option<ZwpInputMethodKeyboardGrabV2>,
     /// What the grab was last told of the modifiers.
     mods: Option<SerializedMods>,
+}
+
+/// What the input method composes for.
+#[derive(Debug)]
+struct Active {
+    text_input: ZwpTextInputV3,
+    /// The text input's lifetime (`TextInputs::epoch`).
+    epoch: u64,
+    /// The first of its done events that was about this: text for one before is not for here.
+    since: u32,
 }
 
 #[derive(Debug)]
@@ -146,14 +155,20 @@ impl Subline {
     /// Activates the input method for the active text input, or deactivates it, as who owns text
     /// input and the focus say.
     pub fn input_method_sync(&mut self) {
-        let target = match self.input_method_external() {
+        let target = match self.input_method_external() && !self.text_input_secret() {
             true => self.text_inputs.active().map(|(ti, _)| ti.clone()),
             false => None,
         };
+        let epoch = self.text_inputs.epoch();
         let Some(bound) = &mut self.input_method.bound else {
             return;
         };
-        if bound.active == target {
+        let same = match (&bound.active, &target) {
+            (Some(active), Some(ti)) => active.text_input == *ti && active.epoch == epoch,
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        if same {
             return;
         }
         if bound.active.take().is_some() {
@@ -175,7 +190,11 @@ impl Subline {
             }
             bound.object.done();
             bound.done = bound.done.wrapping_add(1);
-            bound.active = Some(ti);
+            bound.active = Some(Active {
+                text_input: ti,
+                epoch,
+                since: bound.done,
+            });
             self.input_popups_place();
         }
         self.request_redraw();
@@ -191,7 +210,7 @@ impl Subline {
             .input_method
             .bound
             .as_mut()
-            .filter(|b| b.active.as_ref() == Some(ti))
+            .filter(|b| b.active.as_ref().is_some_and(|a| a.text_input == *ti))
         else {
             return;
         };
@@ -412,7 +431,12 @@ impl Subline {
             return;
         };
         let incoming = std::mem::take(&mut bound.incoming);
-        if bound.active.is_none() {
+        let Some(active) = &bound.active else {
+            return;
+        };
+        // The count wraps: behind is less than half of it back.
+        if serial.wrapping_sub(active.since) > u32::MAX / 2 {
+            tracing::debug!("input method commit for a text input that is gone");
             return;
         }
         if serial != bound.done {

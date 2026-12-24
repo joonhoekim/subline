@@ -256,7 +256,11 @@ fn the_shortcut_opens_it_without_a_hanja_key() {
 #[test]
 fn a_password_is_not_looked_up_and_an_app_without_text_input_gets_the_key() {
     let (c, w) = typing(Typing::Password);
-    compose(&c, &w, &HAN, "한");
+    c.keys(&HAN);
+    wait_for("the layout's letters", || {
+        (*w.text.typed.lock().unwrap() == "gks").then_some(())
+    });
+    assert_eq!(*w.text.preedit.lock().unwrap(), "", "nothing composes");
     open_nothing(&c);
     drop(w);
     let plain = c.open("test.keys", 0xff202020);

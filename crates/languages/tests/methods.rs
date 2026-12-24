@@ -38,6 +38,26 @@ fn every_table_types_its_words() {
 }
 
 #[test]
+fn a_key_shows_what_its_method_makes_of_it() {
+    let face = |id, c| {
+        let text = Some(c);
+        method_id(id).face(Key { us: text, text })
+    };
+    assert_eq!(face("am:sera", 'h').as_deref(), Some("ህ"));
+    assert_eq!(face("ta:tamil99", 'h').as_deref(), Some("க"));
+    assert_eq!(face("ko", 'q').as_deref(), Some("ㅂ"));
+    assert_eq!(face("ko", '1'), None);
+    assert_eq!(face("vi:telex", 'w'), None, "the layout's w");
+}
+
+fn method_id(of: &str) -> MethodId {
+    let (code, name) = of.split_once(':').unwrap_or((of, ""));
+    let language = languages().iter().find(|l| l.code == code).unwrap();
+    let named = language.methods.iter().find(|m| m.name() == name);
+    *named.unwrap_or(&language.methods[0])
+}
+
+#[test]
 fn telex_types_as_unikey_does() {
     let words = words("vi-telex");
     assert_eq!(words.len(), 1307);

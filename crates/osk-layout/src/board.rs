@@ -283,7 +283,7 @@ pub fn action_label(action: &Action) -> String {
             .find(|(_, c, _)| c == code)
             .map_or_else(|| code.to_string(), |(_, _, label)| (*label).into()),
         Action::Type(typed) => match &typed.gives {
-            Gives::Text(text) => text.clone(),
+            Gives::Text(text) | Gives::Dead(text) => text.clone(),
             Gives::Us(c) => c.to_string(),
         },
     }

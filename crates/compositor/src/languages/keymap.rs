@@ -1,5 +1,7 @@
 //! The keymap of the session's languages: their layouts as its groups.
 
+use std::collections::BTreeSet;
+
 use smithay::input::keyboard::{Keycode, Keysym, xkb};
 use subline_languages::Xkb;
 use subline_osk_layout::{Keymap, LEVELS, code};
@@ -103,6 +105,7 @@ pub fn typed_by(map: &xkb::Keymap, group: u32) -> Keymap {
         let syms = map.key_get_syms_by_level(Keycode::new(code + 8), group, level);
         syms.first().copied()
     };
+    let mut dead = BTreeSet::new();
     let level3 = [RIGHT_ALT]
         .into_iter()
         .chain(1..=255)
@@ -125,6 +128,11 @@ pub fn typed_by(map: &xkb::Keymap, group: u32) -> Keymap {
         .filter_map(|code| {
             let plain = sym(code, 0).and_then(printable)?;
             let shift = sym(code, 1).and_then(printable).or(Some(plain));
+            for level in 0..2 {
+                if sym(code, level as u32).is_some_and(super::accent::begins) {
+                    dead.insert((code, level));
+                }
+            }
             let [third, fourth] = held.each_mut().map(|state| {
                 let sym = state.as_ref()?.key_get_one_sym(Keycode::new(code + 8));
                 printable(sym)
@@ -143,7 +151,21 @@ pub fn typed_by(map: &xkb::Keymap, group: u32) -> Keymap {
         .collect();
     let name = map.layout_get_name(group).to_owned();
     let name = name.split(" (").next().unwrap_or_default();
-    Keymap::new(name, keys, level3)
+    Keymap::new(name, keys, level3).with_dead(dead)
+}
+
+/// The symbol key `code` gives with Shift or without in the map's `group`.
+pub fn sym_of(map: &xkb::Keymap, group: u32, code: u32, shift: bool) -> Keysym {
+    let code = Keycode::new(code + 8);
+    let levels = map.num_levels_for_key(code, group);
+    let level = u32::from(shift).min(levels.saturating_sub(1));
+    let syms = map.key_get_syms_by_level(code, group, level);
+    syms.first().copied().unwrap_or(Keysym::NoSymbol)
+}
+
+/// What a key shows while an accent waits; nothing for the Compose key.
+pub fn accent_shown(sym: Keysym) -> Option<char> {
+    printable(sym)
 }
 
 fn printable(sym: Keysym) -> Option<char> {

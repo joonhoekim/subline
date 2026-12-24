@@ -241,6 +241,7 @@ tests = [
   "input_method",
   "language",
   "languages",
+  "compose",
   "key_sounds",
   "hanja",
 ]

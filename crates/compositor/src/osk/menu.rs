@@ -87,7 +87,7 @@ impl Item {
     /// Behind the lock and over a password there is no choice of language (nothing composes), nor
     /// the settings app. Hanja are offered while there are some.
     fn shown(self, s: &Subline) -> bool {
-        !s.osk_secret() && (self != Self::Hanja || s.hanja_ready())
+        !s.languages_secret() && (self != Self::Hanja || s.hanja_ready())
     }
 }
 
