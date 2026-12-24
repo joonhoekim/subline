@@ -265,6 +265,7 @@ impl Subline {
         );
         self.keyboard().change_repeat_info(rate, delay);
         self.languages_apply();
+        self.osk_boards_follow();
         if (0..self.grids.len()).any(|g| self.grids.get(g).grid() != self.settings.grid_size(g)) {
             self.seams_let_go_all();
         }

@@ -40,6 +40,8 @@ pub struct Candidates {
     caret: Option<TextCursor>,
     /// A test has the strip's room kept.
     strip_kept: bool,
+    /// The strip had its room when the keys were last laid out.
+    strip_was: bool,
 }
 
 struct Open {
@@ -263,12 +265,21 @@ impl Subline {
         if let Some(open) = &mut self.candidates.open {
             open.asked = Some(asked);
         }
+        self.engine_asked(asked);
     }
 
     /// Whether the strip's room is kept over the keys: as long as the language now has an engine,
     /// candidates or not, so that an app is not resized at each word.
     pub fn candidates_strip_wanted(&self) -> bool {
-        self.candidates.strip_kept
+        self.candidates.strip_kept || self.engine_converts()
+    }
+
+    /// The keys are laid out anew where the strip came or went.
+    pub fn candidates_strip_settle(&mut self) {
+        let wanted = self.candidates_strip_wanted();
+        if std::mem::replace(&mut self.candidates.strip_was, wanted) != wanted {
+            self.osk_rearranged();
+        }
     }
 
     /// Headless only: candidates without an engine.
@@ -276,7 +287,7 @@ impl Subline {
         match hook {
             CandidatesHook::Strip(kept) => {
                 self.candidates.strip_kept = kept;
-                self.osk_rearranged();
+                self.candidates_strip_settle();
             }
             CandidatesHook::Show { given, language } => {
                 let han = Han::of(&language).ok_or("a language without Chinese characters")?;
@@ -373,6 +384,11 @@ impl Subline {
             && let Some(asked) = open.wish()
         {
             self.candidates_asked(asked);
+            // An engine has answered by now.
+            let shape = self.candidates_shape();
+            if let (Some(open), Some(shape)) = (&mut self.candidates.open, shape) {
+                open.turned(shape);
+            }
         }
     }
 

@@ -163,6 +163,17 @@ pub fn binary() -> PathBuf {
     )
 }
 
+/// `subline-ime` beside `binary()`, where the compositor looks for it. Tests of this crate alone do
+/// not build it.
+pub fn with_ime() {
+    let ime = binary().with_file_name("subline-ime");
+    assert!(
+        ime.exists(),
+        "no {}: cargo build -p subline-ime",
+        ime.display()
+    );
+}
+
 /// The Wayland and IPC sockets a subline made in `dir`, once both are there.
 pub fn sockets(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let names: Vec<_> = fs::read_dir(dir)

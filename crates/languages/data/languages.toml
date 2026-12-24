@@ -9,6 +9,7 @@
 # layout     the xkb layout where none is written; `layouts` [], others it is typed with
 # methods    [] the first is the default: "hangul", "telex", "vni", "mozc", a rime schema of
 #            src/language.rs, or a file of data/methods
+# boards     [] on-screen boards for its methods besides those named after it, the default first
 # optional   [] methods for those who ask, the layout alone being the default
 # region     [] what differs for the regions (or @modifiers) `names` of a locale: layout, method,
 #            compose, and zones as below
@@ -160,6 +161,7 @@ script = "Jpan"
 layout = "jp"
 layouts = ["us"]
 methods = ["mozc"]
+boards = ["ja-flick", "ja"]
 zones = ["Asia/Tokyo"]
 compose = "ja_JP.UTF-8"
 

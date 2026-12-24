@@ -435,6 +435,9 @@ pub struct ShellState {
     /// The Hanja list, while it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hanja: Option<HanjaState>,
+    /// How the conversion engine of the input language is, where it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineStage>,
     /// A conversion engine's candidates, while there are any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidates: Option<CandidatesState>,
@@ -794,6 +797,19 @@ pub struct HanjaRow {
     pub chosen: bool,
     /// x, y, width, height in logical pixels from the display's corner.
     pub rect: [i32; 4],
+}
+
+/// A conversion engine; but for `Ready`, the language types its layout's letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EngineStage {
+    Off,
+    Starting,
+    Ready,
+    /// It is not installed, or was lost too often: until its language is chosen again.
+    Missing,
+    /// What was learned is being deleted.
+    Forgetting,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

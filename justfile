@@ -14,6 +14,7 @@ test name="":
         {{ nix }} cargo nextest run --workspace
         {{ nix }} cargo test --workspace --doc
     else
+        {{ nix }} cargo build -p subline-ime
         {{ nix }} cargo nextest run -p subline --test {{ name }}
     fi
 

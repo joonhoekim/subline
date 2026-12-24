@@ -13,11 +13,13 @@ use crate::{osd::OsdKind, state::Subline};
 
 pub mod accent;
 mod compose;
+mod engine;
 pub mod keymap;
 
 pub use compose::Press;
 
 use accent::{Accent, Tables};
+use engine::Engines;
 use keymap::Replaced;
 
 const KEY_HANGEUL: u32 = 122;
@@ -30,6 +32,7 @@ pub struct Languages {
     before: usize,
     /// What the language now composes with, if anything.
     method: Option<Box<dyn Method>>,
+    engines: Engines,
     accent: Accent,
     /// The view at hand: an app's word does not wait behind home.
     view: View,
@@ -99,6 +102,7 @@ impl Default for Languages {
             now: 0,
             before: 0,
             method: None,
+            engines: Engines::default(),
             accent: Accent::default(),
             view: View::Cell,
             tables: Tables::default(),
@@ -277,7 +281,7 @@ impl Languages {
 
     /// Something is being composed, a word or an accent.
     pub fn is_open(&self) -> bool {
-        !self.composed().is_empty() || self.accent.is_open()
+        !self.composed().is_empty() || self.accent.is_open() || self.engines.is_open()
     }
 
     /// Whether it composes at all.
@@ -409,6 +413,7 @@ impl Subline {
             self.keymap_set(&map);
         }
         self.osk_boards_make();
+        self.engines_follow();
         self.languages_settle();
     }
 
@@ -489,6 +494,11 @@ impl Subline {
                 languages.ids().join(", ")
             ));
         };
+        if to == self.languages.now {
+            self.engine_chosen();
+            self.engines_follow();
+            self.osk_board_settle();
+        }
         self.languages_go(to);
         Ok(())
     }
@@ -509,6 +519,8 @@ impl Subline {
         self.compose_flush();
         self.languages.before = self.languages.now;
         self.languages.turn(to);
+        self.engine_chosen();
+        self.engines_follow();
         self.languages_settle();
         if self.languages.sources.len() > 2 && self.modal().is_none() {
             let title = self.languages.title(self.languages.now());
@@ -542,6 +554,7 @@ impl Subline {
             self.languages.turn(now);
             self.languages.before = self.languages.place(&kept.before).unwrap_or(now);
         }
+        self.engines_follow();
         self.osk_letters_back();
         self.languages_settle();
     }

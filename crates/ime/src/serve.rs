@@ -84,6 +84,7 @@ pub fn serve(mut out: File, warm: &[Engine], fake: bool) -> Result<(), String> {
             return Err(why);
         }
     }
+    let mut asked = fake.then(asked).flatten();
     say(&mut out, &Ready { ready: true })?;
 
     let mut requests = BufReader::new(std::io::stdin());
@@ -98,6 +99,9 @@ pub fn serve(mut out: File, warm: &[Engine], fake: bool) -> Result<(), String> {
         let Some(line) = line(&mut requests)? else {
             return Ok(());
         };
+        if let Some(asked) = &mut asked {
+            asked.write_all(&line).map_err(|error| error.to_string())?;
+        }
         let reply = match serde_json::from_slice(&line) {
             Ok(request) => answer(&mut engines, &mut open, request),
             // serde_json's own message could quote what was typed.
@@ -118,6 +122,14 @@ pub fn serve(mut out: File, warm: &[Engine], fake: bool) -> Result<(), String> {
         };
         say(&mut out, &reply)?;
     }
+}
+
+/// Where the engine of the tests writes down what it is asked.
+fn asked() -> Option<File> {
+    let path = std::env::var_os("SUBLINE_IME_ASKED")?;
+    let mut file = File::options().append(true).create(true).open(path).ok()?;
+    writeln!(file, "\"began\"").ok()?;
+    Some(file)
 }
 
 fn answer(engines: &mut Engines, open: &mut Option<Engine>, request: Request) -> Answer {

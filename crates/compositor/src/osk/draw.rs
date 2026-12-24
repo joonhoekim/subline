@@ -743,7 +743,7 @@ impl Subline {
         let hints = self.settings.flag("keyboard.long_press");
         let mut boards = Vec::new();
         let now = &self.osk.board.letters;
-        let others = self.osk.boards.iter().map(|b| &b.letters);
+        let others = self.osk.boards.iter().map(|b| b.letters());
         let others = others.filter(|l| !Arc::ptr_eq(l, now));
         for letters in std::iter::once(now).chain(others) {
             let mut board = Board {

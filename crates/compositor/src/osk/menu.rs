@@ -18,6 +18,8 @@ use crate::{
 pub enum Item {
     /// An input language, by its place in the list.
     Language(usize),
+    /// Another board of the language in use, by its place among them.
+    Board(usize),
     /// The Hanja for what is before the cursor.
     Hanja,
     /// The symbols panel.
@@ -26,7 +28,7 @@ pub enum Item {
     Settings,
 }
 
-/// Under the languages.
+/// Under the languages and the boards.
 const ITEMS: [Item; 3] = [Item::Hanja, Item::Symbols, Item::Settings];
 
 #[derive(Default)]
@@ -60,6 +62,7 @@ impl Item {
     fn label(self, s: &Subline) -> String {
         match self {
             Self::Language(i) => s.languages.title(&s.languages.sources()[i]),
+            Self::Board(i) => s.osk_board_title(i),
             Self::Hanja => tr!("osk-menu-hanja"),
             Self::Symbols => tr!("osk-menu-symbols"),
             Self::Settings => tr!("osk-menu-settings"),
@@ -70,6 +73,7 @@ impl Item {
     fn name(self, s: &Subline) -> String {
         match self {
             Self::Language(i) => format!("language:{}", s.languages.sources()[i].id),
+            Self::Board(i) => format!("board:{}", s.osk_board_name(i)),
             Self::Hanja => "hanja".to_owned(),
             Self::Symbols => "symbols".to_owned(),
             Self::Settings => "settings".to_owned(),
@@ -80,7 +84,7 @@ impl Item {
     fn mark(self, s: &Subline) -> Option<bool> {
         match self {
             Self::Language(i) => (s.languages.at() == i).then_some(true),
-            Self::Hanja | Self::Symbols | Self::Settings => None,
+            Self::Board(_) | Self::Hanja | Self::Symbols | Self::Settings => None,
         }
     }
 
@@ -94,7 +98,12 @@ impl Item {
 impl Subline {
     fn osk_menu_items(&self) -> Vec<Item> {
         let languages = (0..self.languages.sources().len()).map(Item::Language);
-        languages.chain(ITEMS).filter(|i| i.shown(self)).collect()
+        let boards = self.osk_boards_other().into_iter().map(Item::Board);
+        languages
+            .chain(boards)
+            .chain(ITEMS)
+            .filter(|i| i.shown(self))
+            .collect()
     }
 
     /// The open menu, over the keyboard at the key it came from.
@@ -181,6 +190,10 @@ impl Subline {
                 self.osk_event_end(outer);
             }
             Item::Language(_) => {}
+            Item::Board(i) => {
+                self.compose_flush();
+                self.osk_board_go(i);
+            }
             Item::Hanja => {
                 self.hanja_toggle();
             }

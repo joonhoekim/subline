@@ -216,7 +216,8 @@ impl Text {
             None => buffer.set_text(text, &attrs, Shaping::Advanced, None),
         }
         buffer.shape_until_scroll(&mut self.fonts, false);
-        if is_tall(text) {
+        // A font of Chinese characters has its Latin letters lower than the shell's.
+        if is_tall(text) || matches!(face, Face::Han(_)) {
             let past = self.past_line(&buffer, block.lines.max(1));
             if past > 0 {
                 // Both sides grow, so that a label placed by its middle stays on its baseline.
@@ -752,6 +753,15 @@ mod tests {
         }
         for text in ["\u{c5}\u{1ea4}gy", "\u{d55c}\u{ae00}", "\u{6f22}"] {
             assert_eq!(raster.measure(text, 40.0, LINE).h, 50, "{text}");
+        }
+    }
+
+    #[test]
+    fn latin_letters_of_a_chinese_font_are_not_cut() {
+        let mut raster = Text::default();
+        for han in [Han::Japanese, Han::HongKong] {
+            let (buffer, ..) = raster.shape("hoeng gong", 14.0, LINE, Face::Han(han));
+            assert_eq!(raster.past_line(&buffer, 1), 0, "{han:?}");
         }
     }
 

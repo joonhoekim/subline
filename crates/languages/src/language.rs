@@ -197,6 +197,8 @@ pub struct Language {
     pub method: Option<MethodId>,
     /// Every one, the default first.
     pub methods: Vec<MethodId>,
+    /// On-screen boards for them besides those named after it, the default first.
+    pub boards: Vec<String>,
     pub regions: Vec<Region>,
     /// Locales that mean this language and do not begin with its code.
     pub locales: Vec<String>,
@@ -250,6 +252,8 @@ struct Row {
     layouts: Vec<Xkb>,
     #[serde(default)]
     methods: Vec<String>,
+    #[serde(default)]
+    boards: Vec<String>,
     #[serde(default)]
     optional: Vec<String>,
     #[serde(default)]
@@ -323,6 +327,7 @@ impl From<Row> for Language {
                 .chain(&row.optional)
                 .map(|m| method(m))
                 .collect(),
+            boards: row.boards,
             regions: regions.collect(),
             code: row.code,
             iso639: row.iso639,

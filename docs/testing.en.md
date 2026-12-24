@@ -604,7 +604,7 @@ For when, during work that fills the CPU for a long time (a kernel build), the l
 
 `subline-ime` has two kinds of tests.
 
-- **The fake engine** (`crates/ime/tests/helper.rs`): starts `subline-ime --fake` and checks the shell's side of the connection (`Link`), the protocol, the time limits, what happens when it dies, and forgetting what was learned. It needs no engine. A letter is composed as a capital and gives three candidates, `1` to `3` choose, Space converts and Enter inserts. `!` kills the helper and `?` makes it stop answering.
+- **The fake engine** (`crates/ime/tests/helper.rs`): starts `subline-ime --fake` and checks the shell's side of the connection (`Link`), the protocol, the time limits, what happens when it dies, and forgetting what was learned. It needs no engine. A letter is composed as a capital and gives three candidates, `1` to `3` choose, Space converts and Enter inserts. `!` kills the helper and `?` makes it stop answering. `crates/compositor/tests/engines.rs` checks the way through the compositor with the same engine: a headless compositor given a file in `SUBLINE_IME_FAKE` starts the fake engine, and what the engine is asked is written to that file.
 - **The real engines** (`crates/ime/tests/engines.rs`): run with mozc and librime of the directory that `SUBLINE_IME_DATA` names. Without it they say that they are skipped, and with `SUBLINE_IME_ALL=1` they fail if any is missing.
 
 ```sh

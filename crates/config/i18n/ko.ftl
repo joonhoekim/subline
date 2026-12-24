@@ -534,6 +534,8 @@ setting-keyboard-skin = 키보드 스킨
 setting-keyboard-skin-about = 화상 키보드의 색과 키 모양. 비우면 모양 묶음을 따르고, 이름은 ~/.config/subline/osk-skin/<이름>.toml이다. 모양 묶음마다 따로 고른다
 setting-keyboard-osk-layout = 배열 파일
 setting-keyboard-osk-layout-about = 기본 배열의 페이지를 대신할 모양 파일. 비우면 기본 배열이고, 이름은 ~/.config/subline/osk/<이름>.toml이다. 파일이 쓰지 않은 페이지는 기본 그대로
+setting-keyboard-boards = 언어의 판
+setting-keyboard-boards-about = 판이 여럿인 입력 언어에서 쓸 화상 키보드의 판: "ja=ja"는 12키 대신 로마자 QWERTY다. 언어=판을 쉼표로 잇고, 언어는 입력 언어에 적는 대로다. 언어 키의 메뉴에서 고르면 여기에 적힌다
 setting-keyboard-languages = 입력 언어
 setting-keyboard-languages-about = 쓸 언어를 차례로 적는다: "en, ko". 하나는 언어:방식@배열이고, 뒤의 둘은 그 언어의 기본과 다를 때만 적는다: "vi:vni", "en@us(dvorak)", "ja@de". 라틴 글자를 치는 것이 없으면 영어가 따라붙는다. 비우면 시스템의 언어, 시간대, 자판으로 고른다
 setting-keyboard-right-alt-language = 오른쪽 Alt로 언어 바꾸기

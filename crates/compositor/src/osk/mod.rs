@@ -23,6 +23,9 @@ use subline_osk_layout::{
     Stroke, Style, Typed, View, code, hit, is_mark, us_char, us_key,
 };
 
+use boards::Boards;
+use subline_languages::Reads;
+
 use crate::look::{
     Role,
     skin::{KeyStyle, Skin},
@@ -42,6 +45,7 @@ use crate::{
     touch::TouchTrack,
 };
 
+mod boards;
 mod draw;
 mod keys;
 pub mod menu;
@@ -166,18 +170,13 @@ struct Fade {
     at: Instant,
 }
 
-/// The boards of an input language.
-struct Boards {
-    letters: Arc<Letters>,
-    /// Its layout's own letters, for where nothing composes.
-    plain: Arc<Letters>,
-}
-
 pub struct Osk {
     /// What the keys show. Its letters follow `osk_board_pick` once the event at hand is done.
     board: Board,
     /// One for each input language, in their order.
     boards: Vec<Boards>,
+    /// `keyboard.boards` as they were chosen by.
+    boards_text: &'static str,
     /// A touch or key event is being handled: the board stays as it is until it is done.
     busy: bool,
     /// Called up by hand (control center); stays until put away.
@@ -290,9 +289,12 @@ impl Default for Osk {
         Self {
             board: Board::new(letters.clone()),
             boards: vec![Boards {
-                plain: letters.clone(),
-                letters,
+                all: Vec::new(),
+                chosen: 0,
+                made: letters.clone(),
+                plain: letters,
             }],
+            boards_text: "",
             busy: false,
             manual: false,
             dismissed: false,

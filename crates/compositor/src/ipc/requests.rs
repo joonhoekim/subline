@@ -159,6 +159,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Tutorial { .. }
         | Request::AppShortcutRemove { .. }
         | Request::ClipboardClear
+        | Request::ForgetTyping
         | Request::ClipboardPick { .. }
         | Request::SettingsWritten => Kind::Other,
     }
@@ -273,7 +274,9 @@ impl Subline {
             | Request::OutputSet(_)
             | Request::Screenshot { .. }
             | Request::Shot { .. } => unreachable!("the backend's"),
-            Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
+            Request::ChooseShare { .. } | Request::PickColor | Request::ForgetTyping => {
+                unreachable!("answered later")
+            }
             Request::Tutorial(command) => {
                 match command {
                     subline_ipc::TutorialCommand::Start(None) => self.tour_start(),

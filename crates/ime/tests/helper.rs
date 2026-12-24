@@ -184,3 +184,24 @@ fn forgetting_deletes_all_but_waits_for_no_other_session() {
     let mode = std::fs::metadata(&learned).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
 }
+
+#[test]
+fn what_an_engine_prints_as_it_dies_goes_nowhere() {
+    let home = Home::new("stderr");
+    let typist = fake(&home);
+    let pid = typist.link.pid().unwrap();
+    let stderr = std::fs::read_link(format!("/proc/{pid}/fd/2")).unwrap();
+    assert_eq!(stderr, std::path::Path::new("/dev/null"));
+}
+
+#[test]
+fn more_candidates_are_told_when_asked_for() {
+    let home = Home::new("more");
+    let mut typist = fake(&home);
+    typist.keys("z");
+    assert_eq!(typist.texts().len(), 9);
+    assert!(typist.shown.candidates.as_ref().unwrap().more);
+    typist.ask(&Request::More { count: 40 });
+    assert_eq!(typist.texts().len(), 40);
+    assert!(!typist.shown.candidates.as_ref().unwrap().more);
+}

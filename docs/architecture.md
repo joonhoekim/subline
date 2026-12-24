@@ -288,7 +288,7 @@ classDiagram
 - **키 소리**: 제공 층의 스레드 하나가 소리 서버에 스트림 하나를 열어 두고 섞어 쓴다. libpulse의 simple API로 붙고, 빌드에 필요한 것이 늘지 않도록 `libpulse-simple.so.0`을 실행할 때 연다(libpam처럼). `pipewire` 크레이트는 libpipewire와 bindgen이 빌드에 필요해 쓰지 않는다.
 - **타이머**: `Subline.countdowns`가 부팅 이후 시각으로 재고 파일에는 벽시계로 남긴다. 이벤트 루프의 시계는 잠자는 동안 멈추므로 `PrepareForSleep(false)` 뒤 다시 건다. 읽지 못한 파일은 비켜 두고 덮어쓰지 않는다.
 - **진행 중**: `ongoing.rs`가 녹화, 타이머, 진행률 알림을 한 목록으로 만든다. 시간이 보이는 곳이 있을 때만 보이는 글이 다음에 바뀌는 때에 다시 그리기를 건다.
-- **입력 언어**: `Subline.languages`(`languages/`)가 목록, 지금 언어, 조합하던 것을 갖는다. 키를 글자로 바꾸는 길은 `Subline::compose`(`languages/compose.rs`) 하나이고, 하드웨어 키보드와 그 반복, 화상 키보드, 셸의 입력칸, 잠금 화면이 함께 쓴다. 액센트는 `accent.rs`, 배열을 그룹으로 담은 키맵은 `keymap.rs`에 있다. 셸의 입력칸은 `field_to`로만 바꾸고, 그때 조합하던 것을 먼저 확정한다.
+- **입력 언어**: `Subline.languages`(`languages/`)가 목록, 지금 언어, 조합하던 것을 갖는다. 키를 글자로 바꾸는 길은 `Subline::compose`(`languages/compose.rs`) 하나이고, 하드웨어 키보드와 그 반복, 화상 키보드, 셸의 입력칸, 잠금 화면이 함께 쓴다. 액센트는 `accent.rs`, 변환 엔진과의 연결과 그 엔진이 조합하는 것은 `engine.rs`, 배열을 그룹으로 담은 키맵은 `keymap.rs`에 있다. 셸의 입력칸은 `field_to`로만 바꾸고, 그때 조합하던 것을 먼저 확정한다.
 - **후보**: `Subline.candidates`가 보이는 후보 하나를 갖고, 한자(`hanja.rs`)와 변환 엔진(`Provider`)이 거기에 넣는다. 커서 옆의 목록(`list.rs`)으로 보일지 화상 키보드 위의 한 줄(`strip.rs`)로 보일지는 `candidates_view` 한 곳이 정한다. 엔진의 후보는 셸이 고르지 않는다: 누른 것과 더 필요한 수를 `Asked`로 묻고, 답이 오면 통째로 바꾼다. 셸의 입력칸이 받는 동안의 목록은 패널 위에 있어야 하므로 표면이 따로다(`FieldCandidates`). 열 곳: `candidates/`.
 - **모양 묶음**: `subline-look`이 팔레트, 부품, 지금 묶음(`pal()`, `generation()`), 파일 형식을 갖는다. `builtin.rs`의 `looks!` 표에서 내장 묶음의 분류와 표시 순서, 파일 목록을 만든다. 내장 묶음은 사용자 파일과 같은 TOML이고 모든 색과 부품을 적어야 한다(빠지면 시험이 깨진다). 컴포지터의 `looks.rs`가 고르고 지켜보며, 화면 코드는 `parts/`의 부품을 부르기만 하고 묶음의 값을 직접 보지 않는다.
 

@@ -308,6 +308,16 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
                             Err(e) => Err(e),
                         }
                     }
+                    Ok(Request::ForgetTyping) => {
+                        let (writer, conn) = (writer.clone(), conn.clone());
+                        state.engines_forget(Box::new(move |result| {
+                            let reply: Reply = result.map(|()| Response::Handled);
+                            let mut out = serde_json::to_vec(&reply).unwrap();
+                            out.push(b'\n');
+                            send(&writer, &conn, out);
+                        }));
+                        continue;
+                    }
                     Ok(Request::PickColor) => {
                         let (writer, conn) = (writer.clone(), conn.clone());
                         let answer = Box::new(move |color| {

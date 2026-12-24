@@ -231,3 +231,35 @@ fn boards_come_up_in_both_orientations() {
         compositor.keep_still(&format!("board-en-{name}"));
     }
 }
+
+/// Tamil99 goes by a key's place: the board has the letters it makes, not the layout's.
+#[test]
+fn a_method_that_goes_by_the_keys_places_has_its_letters_on_the_board() {
+    let method = subline_languages::language("ta").unwrap().methods[0];
+    let keymap = Arc::new(Keymap::us());
+    let mut names = subline_osk_layout::Names::new();
+    for code in 1..=255 {
+        for shift in [false, true] {
+            let us = subline_osk_layout::us_char(code, shift);
+            let face = us.and_then(|_| method.face(subline_languages::Key { us, text: us }));
+            names.extend(face.map(|face| ((code, shift), face)));
+        }
+    }
+    let board = Letters::of_method(keymap, names);
+    let c = Compositor::new("952x1520")
+        .config(MOBILE)
+        .languages("ta@us")
+        .start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || c.state().osk.then_some(()));
+    c.wait_still();
+    c.keep_still("tamil99-mobile");
+    for (label, want) in [("க", "க"), ("அ", "க"), ("ம", "கம")] {
+        c.tap(key(&board, Layer::Letters, label).0);
+        wait_for(want, || {
+            let committed = w.text.committed.lock().unwrap().clone();
+            let shown = committed + &w.text.preedit.lock().unwrap();
+            (shown == want).then_some(())
+        });
+    }
+}

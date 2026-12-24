@@ -519,6 +519,7 @@ pub static KNOBS: &[Knob] = &[
     number("keyboard.split_width", || tr!("setting-keyboard-split-width"), 0.36, 0.28, 0.45, Unit::Fraction, || tr!("setting-keyboard-split-width-about")),
     text("keyboard.skin", || tr!("setting-keyboard-skin"), "", || tr!("setting-keyboard-skin-about")),
     text("keyboard.osk_layout", || tr!("setting-keyboard-osk-layout"), "", || tr!("setting-keyboard-osk-layout-about")),
+    text("keyboard.boards", || tr!("setting-keyboard-boards"), "", || tr!("setting-keyboard-boards-about")),
     text("keyboard.languages", || tr!("setting-keyboard-languages"), "", || tr!("setting-keyboard-languages-about")),
     choice("keyboard.right_alt_language", || tr!("setting-keyboard-right-alt-language"), RightAltLanguage::NAMES, RightAltLanguage::Auto.name(), || tr!("setting-keyboard-right-alt-language-about")),
     flag("keyboard.learn", || tr!("setting-keyboard-learn"), true, || tr!("setting-keyboard-learn-about")),

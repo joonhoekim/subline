@@ -417,9 +417,13 @@ const SIGNS: usize = 8;
 impl Language {
     /// A board for a language without a file: the letters `keymap` types, where it has them. The
     /// letters AltGr gives are a long press on their key, and those of keys the board leaves out
-    /// on the letter below them.
-    pub(crate) fn derived(keymap: &Keymap) -> Self {
-        let text = |code: u32, level: usize| keymap.text(code, level);
+    /// on the letter below them. `names` go before what the keymap types.
+    pub(crate) fn derived(keymap: &Keymap, names: &Names) -> Self {
+        let name = |code: u32, level: usize| {
+            let name = names.get(&(code, level == 1)).filter(|_| level < 2);
+            name.map(String::as_str)
+        };
+        let text = |code: u32, level: usize| name(code, level).or(keymap.text(code, level));
         let lettered = |code: u32| (0..2).any(|l| text(code, l).is_some_and(is_letter));
         let mut rows: Vec<Vec<u32>> = KEYS
             .iter()
@@ -520,15 +524,17 @@ impl Language {
                 }
                 out
             };
+            let face = |level: usize, shown: &str| {
+                let us = us_char(code, level == 1).filter(|_| name(code, level).is_some());
+                Face {
+                    long: long(level),
+                    gives: us.map_or_else(|| Gives::Text(shown.to_owned()), Gives::Us),
+                    shown: shown.to_owned(),
+                }
+            };
             Slot::Letter {
-                plain: Face {
-                    long: long(0),
-                    ..Face::text(plain)
-                },
-                shift: Face {
-                    long: long(1),
-                    ..Face::text(shift)
-                },
+                plain: face(0, plain),
+                shift: face(1, shift),
             }
         };
         let rows: Vec<Vec<Slot>> = rows
@@ -597,8 +603,11 @@ pub struct Letters {
     /// The keymap's own letters, where only keys go and these are not on them.
     keys: Option<Arc<Letters>>,
     /// What an input method makes of a key (its code and Shift) that types the keymap's text.
-    names: BTreeMap<(u32, bool), String>,
+    names: Names,
 }
+
+/// What an input method makes of keys, by code and Shift.
+pub type Names = BTreeMap<(u32, bool), String>;
 
 /// The id alone: a board is told apart by it often.
 impl fmt::Debug for Letters {
@@ -630,13 +639,21 @@ impl Letters {
             keymap,
             labels,
             keys,
-            names: BTreeMap::new(),
+            names: Names::new(),
         }
     }
 
     /// The board of a language without a file.
     pub fn of_keymap(keymap: Arc<Keymap>) -> Self {
-        Self::new(BoardId::Keymap, Language::derived(&keymap), keymap)
+        let language = Language::derived(&keymap, &Names::new());
+        Self::new(BoardId::Keymap, language, keymap)
+    }
+
+    /// As `of_keymap`, for a method that goes by a key's place: the letters are those it makes
+    /// of the keys, by code and Shift.
+    pub fn of_method(keymap: Arc<Keymap>, names: Names) -> Self {
+        let language = Language::derived(&keymap, &names);
+        Self::new(BoardId::Keymap, language, keymap)
     }
 
     /// The board that comes with the keyboard under `id`.
@@ -657,7 +674,7 @@ impl Letters {
 
     /// With what an input method makes of the keys, by code and Shift, shown on a board that
     /// follows the keymap.
-    pub fn with_names(mut self, names: BTreeMap<(u32, bool), String>) -> Self {
+    pub fn with_names(mut self, names: Names) -> Self {
         self.names = names;
         self
     }
@@ -705,7 +722,18 @@ impl Letters {
         self.labels.get(&us)
     }
 
-    pub(crate) fn is_flick(&self) -> bool {
+    /// Its kana are flicked from twelve keys.
+    pub fn is_flick(&self) -> bool {
         self.language.is_flick()
+    }
+
+    /// What its first row begins with, as keyboards are called: QWERTY.
+    pub fn first_letters(&self) -> Option<String> {
+        let row = self.language.rows.first()?;
+        let shown = row.iter().take(6).filter_map(|slot| match slot {
+            Slot::Letter { plain, .. } => Some(plain.shown.to_uppercase()),
+            Slot::Flick(_) | Slot::CycleKana => None,
+        });
+        Some(shown.collect()).filter(|s: &String| !s.is_empty())
     }
 }

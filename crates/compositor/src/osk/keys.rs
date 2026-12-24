@@ -543,8 +543,7 @@ impl Subline {
                 }
                 self.osk.board.shift_spent();
             }
-            // For a kana input method, of which there is none yet.
-            Action::CycleKana => {}
+            Action::CycleKana => self.engine_cycle_kana(),
             Action::Space | Action::Enter => {
                 let space = *action == Action::Space;
                 let code = if space { code::SPACE } else { code::ENTER };

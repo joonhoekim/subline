@@ -50,15 +50,12 @@ pub enum Forgot {
     Failed(String),
 }
 
-/// Deletes what the engines learned. The one place that does: by the helper itself, as long as the
-/// compositor has no request for it.
+/// Deletes what the engines learned. The compositor does it, whose helper has it open.
 pub async fn forget() -> Forgot {
-    let asked = gio::spawn_blocking(|| run("--forget")).await;
-    match asked {
-        Ok(Ok(out)) if out.status.success() => Forgot::All,
-        Ok(Ok(out)) => forgot_not(said(&out)),
-        Ok(Err(why)) => Forgot::Failed(why),
-        Err(_) => Forgot::Failed(tr!("languages-engine-stuck")),
+    match crate::ipc::ask_async(subline_ipc::Request::ForgetTyping).await {
+        Ok(subline_ipc::Response::Handled) => Forgot::All,
+        Ok(other) => Forgot::Failed(crate::ipc::unexpected(other)),
+        Err(why) => forgot_not(why),
     }
 }
 

@@ -214,6 +214,9 @@ pub enum Request {
     /// Types in this input language, by its id in the state's `languages` or as
     /// `keyboard.languages` writes it.
     Language(String),
+    /// Deletes what the conversion engines learned; answered once it is, or with why it is not
+    /// ("busy: …" while another session has it).
+    ForgetTyping,
     /// Opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`,
     /// `spawn:<command>`) at `place`, else where its binding would; answered at once with the id
     /// its window will have. A place moves no display's view and not the keyboard.

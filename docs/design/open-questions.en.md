@@ -13,11 +13,11 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 - **What is known**: If `repeat_info` announces a rate of 0 and the compositor repeats by event time, it is correct regardless of load. The cost is relying on `repeated` of `wl_keyboard` v10, and having to send repeated presses without a release to lower versions. The repeat of the shell's text fields should also be measured by event time, not by when it was processed.
 - **Document**: [Keyboard and shortcuts](keys.en.md)
 
-### Typing Hangul in apps without text-input
+### Typing composed languages in apps without text-input
 
-- **Now**: Keys are synthesized and sent to such apps (some terminals, XWayland apps, Chromium and Electron started without an input method), so the on-screen keyboard shows the Latin layout and does not switch between Hangul and Latin.
-- **When to revisit**: When Hangul has to be typed often in such apps.
-- **What is known**: A synthesized key is the Latin letter at that position. If an external input method (fcitx5) is attached, the input method composes, so Hangul goes through as it is.
+- **Now**: Keys are synthesized and sent to such apps (some terminals, XWayland apps, Chromium and Electron started without an input method), so the on-screen keyboard shows only what the layout of the language now can type, and languages that compose, such as Korean and Japanese, cannot be used.
+- **When to revisit**: When such languages have to be typed often in such apps.
+- **What is known**: A synthesized key is the layout's letter. If an external input method (fcitx5) is attached, it composes.
 - **Document**: [On-screen keyboard](osk.en.md)
 
 ### The Dubeolsik jamo arrangement of the split on-screen keyboard

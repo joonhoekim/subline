@@ -140,6 +140,8 @@ Japanese is mozc and Chinese is librime. Once they are installed there is nothin
 - It is started when Japanese or Chinese is first chosen, and ended when those languages are all taken out of the list. A language that is not used takes no memory. Each engine takes about 30 MB.
 - When an engine dies or does not answer within the limit, the text that was shown is committed as it is and the engine is started again. If the key pressed then is a letter it goes in as it is, and if it is a key such as Space or Enter it is dropped, so that an Enter meant to insert the conversion does not send the message. The limit applies once per press. Keys typed while it starts (usually 0.1 seconds) go in as the layout's letters. Keys already typed are not sent again to continue: text already inserted could go in twice.
 - If it dies three times in a minute it is not started again, and a notification says so. Choosing the language again tries again.
+- Where the engine is not installed the language types its layout's letters, and a notification names the packages to install, once, when it is first chosen. The on-screen keyboard shows the layout's letters too.
+- How the engine of the language now is, is `engine` in `subline msg state`.
 - Starting it does not make the shell wait. The helper says it is ready only after it has tried a first conversion.
 
 ### Methods of Chinese
@@ -155,7 +157,7 @@ A method missing from the installed data cannot be chosen in the settings app, w
 ### What is learned
 
 - The engines remember the words chosen and put them first the next time. This is only in `$XDG_DATA_HOME/subline/ime` (`~/.local/share/subline/ime` by default) and does not leave the machine.
-- With `keyboard.learn` off nothing is remembered. "Forget learned words" in the settings app deletes all of it and says whether it did. If another session is using it, it is not deleted and the app says so.
+- With `keyboard.learn` off nothing is remembered. "Forget Learned Words" in the settings app and `subline msg forget-typing` delete all of it and say whether they did. If another session is using it, it is not deleted and they say so.
 - Only the user can read the directory, and only one helper uses it at a time. If another session's helper is using it, this session does not learn.
 - The shell and the helper do not leave typed text in logs, and the helper leaves no core dump.
 
@@ -185,7 +187,7 @@ abc = "АБВ"
 
 ### The 12 keys of Japanese
 
-- Japanese has two boards: the 12 keys (kana, the default) and QWERTY for romaji. They are switched in the menu a long press on the language key opens, and the choice stays in `keyboard.boards`.
+- Japanese has two boards: the 12 keys (kana, the default) and QWERTY for romaji. They are switched in the menu a long press on the language key opens, and the choice stays in `keyboard.boards` as `language=board` (`ja=ja` is QWERTY for romaji).
 - The ゛゜小 key at the bottom turns the kana just before it into the voiced, the semi-voiced and the small one in turn.
 - On the 12 keys, sliding left, up, right or down from where the key was pressed chooses い, う, え or お. A finger that began on these keys does not swipe the keyboard down. The keyboard is swiped down from the other keys.
 - In landscape the 12 keys are not split but kept together on the right.

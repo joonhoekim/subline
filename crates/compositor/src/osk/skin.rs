@@ -7,7 +7,11 @@ fn board_names(source: &subline_languages::Source) -> Vec<String> {
     let code = &source.language.code;
     let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '-' };
     let id: String = source.id.chars().map(plain).collect();
-    let mut names = vec![id.trim_end_matches('-').to_owned()];
+    let mut names = Vec::new();
+    if source.method.is_some() {
+        names.extend(source.language.boards.iter().cloned());
+    }
+    names.push(id.trim_end_matches('-').to_owned());
     if let Some(method) = source.method {
         // The Chinese scripts share a method's board.
         let base = code.split('-').next().unwrap_or(code);
@@ -59,28 +63,44 @@ impl Subline {
             let title = self.languages.title(source);
             let plain = Letters::of_keymap(keymap.clone()).named(&title);
             // Letters a method makes are no use without one that runs.
-            let composes = source.method.is_some_and(|m| m.start().is_some());
+            let composes = source.method.is_some();
             let faces = method_faces(source, &keymap);
-            let letters = board_names(source).into_iter().find_map(|name| {
-                let own = self.osk_language_read(&mut before, &name);
-                let language = own.or_else(|| Language::built_in(&name))?;
-                let letters = Letters::new(BoardId::Language(name), language, keymap.clone())
-                    .with_names(faces.clone());
-                (composes || !letters.composed()).then_some(letters)
-            });
-            let letters = letters
-                .or_else(|| (!faces.is_empty()).then(|| plain.clone().with_names(faces.clone())));
+            let mut own = Vec::new();
+            for name in board_names(source) {
+                let read = self.osk_language_read(&mut before, &name);
+                let Some(language) = read.or_else(|| Language::built_in(&name)) else {
+                    continue;
+                };
+                let id = BoardId::Language(name.clone());
+                let letters = Letters::new(id, language, keymap.clone()).with_names(faces.clone());
+                if composes || !letters.composed() {
+                    own.push((name, letters));
+                }
+            }
+            let made = match source.method.map(|m| m.reads()) {
+                None => plain.clone(),
+                Some(Reads::Text) => plain.clone().with_names(faces),
+                Some(Reads::Position) => Letters::of_method(keymap, faces).named(&title),
+            };
             let kept = |letters: Letters| {
-                let old = self.osk.boards.iter().flat_map(|b| [&b.letters, &b.plain]);
-                let new = boards.iter().flat_map(|b| [&b.letters, &b.plain]);
-                let same = old.chain(new).find(|l| ***l == letters).cloned();
+                let old = self.osk.boards.iter().chain(&boards);
+                let mut old = old.flat_map(|b| {
+                    let own = b.all.iter().map(|(_, letters)| letters);
+                    own.chain([&b.made, &b.plain])
+                });
+                let same = old.find(|l| ***l == letters).cloned();
                 same.unwrap_or_else(|| Arc::new(letters))
             };
-            let plain = kept(plain);
-            let letters = letters.map_or_else(|| plain.clone(), kept);
-            boards.push(Boards { letters, plain });
+            let new = Boards {
+                all: own.into_iter().map(|(n, l)| (n, kept(l))).collect(),
+                chosen: 0,
+                made: kept(made),
+                plain: kept(plain),
+            };
+            boards.push(new);
         }
         self.osk.boards = boards;
+        self.osk_boards_choose();
         self.osk.rearranged += 1;
         self.osk_board_settle();
         self.osk_rearranged();

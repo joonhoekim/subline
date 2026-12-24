@@ -330,6 +330,7 @@ pub static PAGES: &[Page] = &[
                     "keyboard.style_portrait",
                     "keyboard.style_landscape",
                     "keyboard.osk_layout",
+                    "keyboard.boards",
                     "keyboard.height_portrait",
                     "keyboard.height_landscape",
                     "keyboard.split_width",

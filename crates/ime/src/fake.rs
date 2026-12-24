@@ -5,7 +5,9 @@
 //!   open.
 //! - Space converts to the first candidate and then goes to the next; Enter inserts what is shown.
 //!   A letter after Space inserts it and starts anew, in one reply. Backspace and Escape take back.
+//! - What begins with `z` has forty candidates, told a page of nine at a time.
 //! - `!` crashes it, `?` hangs it, and the schema `none` is refused.
+//! - With `SUBLINE_IME_ASKED`, a file, it writes there that it began and every request.
 
 use crate::converter::{Answer, Converter, Fault, told};
 use crate::kana;
@@ -13,6 +15,7 @@ use crate::keys::{self, Key};
 use subline_ime::{Candidates, Engine, Item, Kind, Preedit, Segment, State};
 
 const CANDIDATES: [&str; 3] = ["1", "2", "3"];
+const MANY: (usize, usize) = (40, 9);
 
 #[derive(Debug, Default)]
 pub struct Fake {
@@ -24,6 +27,14 @@ pub struct Fake {
 }
 
 impl Fake {
+    /// How many candidates there are, and on a page.
+    fn count(&self) -> (usize, usize) {
+        match self.typed.starts_with('Z') {
+            true => MANY,
+            false => (CANDIDATES.len(), CANDIDATES.len()),
+        }
+    }
+
     fn candidate(&self, at: usize) -> String {
         match (at, self.typed.chars().next()) {
             (2, Some(first)) => format!("{first}*"),
@@ -72,19 +83,21 @@ impl Fake {
         };
         let rest = preedit.text();
         preedit.cursor = rest.len();
+        let (count, page) = self.count();
+        let told = told(asked, self.focus, page);
         let candidates = (!self.typed.is_empty()).then(|| Candidates {
-            items: (0..CANDIDATES.len())
-                .take(told(asked, self.focus, CANDIDATES.len()))
+            items: (0..count)
+                .take(told)
                 .map(|at| Item {
                     id: at as i32,
                     text: self.candidate(at),
                     note: String::new(),
-                    label: CANDIDATES[at].into(),
+                    label: CANDIDATES.get(at).copied().unwrap_or_default().into(),
                 })
                 .collect(),
             focus: self.focus,
-            page: CANDIDATES.len(),
-            more: false,
+            page,
+            more: told < count,
         });
         State {
             handled,
@@ -157,7 +170,7 @@ impl Converter for Fake {
                 self.state(true, String::new(), None)
             }
             (_, Some(' ')) => {
-                self.focus = Some(self.focus.map_or(0, |at| (at + 1) % CANDIDATES.len()));
+                self.focus = Some(self.focus.map_or(0, |at| (at + 1) % self.count().0));
                 self.state(true, String::new(), None)
             }
             (_, Some(c @ '1'..='3')) => self.pick(c as usize - '1' as usize),
@@ -184,7 +197,7 @@ impl Converter for Fake {
 
     fn select(&mut self, id: i32) -> Answer {
         Ok(match usize::try_from(id) {
-            Ok(at) if at < CANDIDATES.len() && !self.typed.is_empty() => self.pick(at),
+            Ok(at) if at < self.count().0 && !self.typed.is_empty() => self.pick(at),
             Ok(_) | Err(_) => self.state(false, String::new(), None),
         })
     }

@@ -4,7 +4,8 @@
 
 use std::{
     io::{Read, Write},
-    sync::Arc,
+    ops::Range,
+    sync::{Arc, Weak},
 };
 
 use smithay::{
@@ -31,6 +32,24 @@ pub enum Purpose {
     Filter,
     /// The symbols panel's: what is typed in it is looked for by name.
     Symbols,
+}
+
+/// What is typed into, told from any other before and after it.
+#[derive(Debug, Clone)]
+pub enum Place {
+    Field(Weak<()>),
+    /// `TextInputs::epoch`.
+    App(u64),
+}
+
+impl PartialEq for Place {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Field(a), Self::Field(b)) => a.ptr_eq(b),
+            (Self::App(a), Self::App(b)) => a == b,
+            (Self::Field(_), Self::App(_)) | (Self::App(_), Self::Field(_)) => false,
+        }
+    }
 }
 
 impl Purpose {
@@ -146,7 +165,19 @@ impl Field {
 }
 
 impl Subline {
+    pub fn place(&self) -> Place {
+        match &self.field {
+            Some(field) => Place::Field(Arc::downgrade(&field.place)),
+            None => Place::App(self.text_inputs.epoch()),
+        }
+    }
+
     pub fn type_text(&mut self, commit: &str, preedit: &str) {
+        self.type_composed(commit, preedit, preedit.len()..preedit.len());
+    }
+
+    /// `cursor`: the part of the preedit it is at, in bytes.
+    pub fn type_composed(&mut self, commit: &str, preedit: &str, cursor: Range<usize>) {
         // Locked, typing is the lock's or nobody's: never an app's behind it.
         if self.lock.locked() {
             if self.lock_typing() {
@@ -165,7 +196,8 @@ impl Subline {
             }
             None => {
                 self.hanja_typed(commit);
-                self.text_inputs.send(commit, preedit);
+                let cursor = (cursor.start as i32, cursor.end as i32);
+                self.text_inputs.deliver(None, commit, preedit, cursor);
             }
         }
     }

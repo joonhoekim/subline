@@ -534,6 +534,8 @@ setting-keyboard-skin = Keyboard Skin
 setting-keyboard-skin-about = The on-screen keyboard's colours and keys. Empty to follow the look; a name is ~/.config/subline/osk-skin/<name>.toml. Chosen for each look apart
 setting-keyboard-osk-layout = Shape File
 setting-keyboard-osk-layout-about = A shape file whose pages take the built-in board's place. Empty for the built-in board; a name is ~/.config/subline/osk/<name>.toml. Pages it does not write stay built in
+setting-keyboard-boards = Boards
+setting-keyboard-boards-about = The on-screen board of an input language that has more than one: "ja=ja" is romaji on QWERTY instead of the 12 keys. Each is language=board, comma-separated, the language as in Input Languages. The menu of the language key writes it
 setting-keyboard-languages = Input Languages
 setting-keyboard-languages-about = The languages typed, in order: "en, ko". Each is code:method@layout, the last two where the language's own are not wanted: "vi:vni", "en@us(dvorak)", "ja@de". English is added where nothing in the list types Latin letters. Empty picks them from the system's language, time zone and keyboard
 setting-keyboard-right-alt-language = Right Alt Switches Languages

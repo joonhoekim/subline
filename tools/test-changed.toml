@@ -230,8 +230,11 @@ paths = [
   "crates/osk-layout/",
   "crates/hangul/",
   "crates/languages/",
+  "crates/ime/",
 ]
 tests = [
+  "engines",
+  "candidates",
   "osk",
   "osk_languages",
   "osk_menu",

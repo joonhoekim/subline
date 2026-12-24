@@ -20,6 +20,7 @@ pub struct Press {
     /// What it types, if that is one character.
     pub text: Option<char>,
     pub sym: Keysym,
+    pub shift: bool,
     /// With Ctrl, Alt or Super: not for text. AltGr only chooses the layout's letter.
     pub shortcut: bool,
 }
@@ -31,6 +32,7 @@ impl Press {
             us: us_char(evdev, mods.shift).filter(|_| !mods.iso_level3_shift),
             text: sym.key_char().filter(|c| !c.is_control()),
             sym,
+            shift: mods.shift,
             shortcut: mods.ctrl || mods.alt || mods.logo,
         }
     }
@@ -47,6 +49,7 @@ impl Languages {
             us: us_char(code, shift),
             text: sym.key_char().filter(|c| !c.is_control()),
             sym,
+            shift,
             shortcut: false,
         }
     }
@@ -62,6 +65,7 @@ impl Languages {
                 .and_then(|s| us_char(s.code, s.shift)),
             text: one,
             sym: one.map_or(Keysym::NoSymbol, Keysym::from_char),
+            shift: one.is_some_and(|c| c.is_ascii_uppercase()),
             shortcut: false,
         }
     }
@@ -103,7 +107,7 @@ impl Subline {
             Fed::Passed => {}
             Fed::Modifier => return false,
             Fed::Waiting => {
-                let word = self.languages.flush();
+                let word = self.compose_word();
                 if !secret {
                     let shown = self.languages.accent.shown().to_owned();
                     self.type_text(&word, &shown);
@@ -122,6 +126,11 @@ impl Subline {
                 key.us = key.us.filter(|_| alone);
                 made = Some(text);
             }
+        }
+        if made.is_some() && key.text.is_none() {
+            self.compose_flush();
+        } else if !secret && self.engine_press(press, key) {
+            return true;
         }
         if press.code == code::BACKSPACE && !self.languages.composed().is_empty() {
             let preedit = self.languages.backspace();
@@ -152,7 +161,7 @@ impl Subline {
     pub fn compose_flush(&mut self) {
         if self.languages.is_open() {
             let secret = self.languages_secret();
-            let mut rest = self.languages.flush();
+            let mut rest = self.compose_word();
             let accent = self.languages.accent.finish();
             if !secret {
                 rest += &accent;
@@ -160,6 +169,14 @@ impl Subline {
             }
         }
         self.hanja_forget();
+    }
+
+    /// Ends the word being composed, a method's or an engine's, and gives it.
+    fn compose_word(&mut self) -> String {
+        match self.engine_finish() {
+            Some(rest) => rest,
+            None => self.languages.flush(),
+        }
     }
 
     /// Home or the overview came over the app typed into, or went.
@@ -174,6 +191,7 @@ impl Subline {
     /// no more.
     pub fn compose_drop(&mut self) {
         self.languages.drop_composed();
+        self.engine_finish();
         self.hanja_forget();
         self.candidates_drop();
         self.input.keys.repeat = None;

@@ -285,7 +285,10 @@ impl Subline {
             }
         }
         self.text_inputs.renew();
-        self.compose_drop();
+        // What is typed into the shell's own field stays.
+        if self.field.is_none() {
+            self.compose_drop();
+        }
         self.input_method_sync();
         self.osk_aim();
         self.osk_board_settle();
@@ -333,8 +336,14 @@ impl Subline {
     /// here alone.
     fn osk_board_pick(&self) -> Arc<Letters> {
         let boards = &self.osk.boards[self.languages.at()];
-        let bare = self.languages_secret() && boards.letters.shows_method();
-        if bare { &boards.plain } else { &boards.letters }.clone()
+        let bare =
+            (self.languages_secret() || self.engine_missing()) && boards.letters().shows_method();
+        if bare {
+            &boards.plain
+        } else {
+            boards.letters()
+        }
+        .clone()
     }
 
     /// A touch or key event begins: until `osk_event_end`, given what this returns, the board
@@ -354,6 +363,7 @@ impl Subline {
         if self.osk.busy {
             return;
         }
+        self.candidates_strip_settle();
         let (letters, keys_only) = (self.osk_board_pick(), self.osk_only_keys());
         let board = &self.osk.board;
         let other = !Arc::ptr_eq(&board.letters, &letters);

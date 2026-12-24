@@ -96,7 +96,9 @@ impl Link {
             )
             .envs(start.env.iter().map(|(name, value)| (name, value)))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
+            .stdout(Stdio::piped())
+            // An engine that crashes may quote there what it was converting.
+            .stderr(Stdio::null());
         let mut child = command.spawn()?;
         let ends = child.stdin.take().zip(child.stdout.take());
         let mut link = Link {

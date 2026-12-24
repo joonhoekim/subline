@@ -21,6 +21,27 @@ impl std::fmt::Display for Engine {
     }
 }
 
+impl Engine {
+    /// Debian's and Ubuntu's packages that it needs, where they have them.
+    pub fn packages(&self) -> Option<&'static str> {
+        match self {
+            Engine::Mozc => Some("mozc-server"),
+            Engine::Rime(schema) => match schema.as_str() {
+                "luna_pinyin_simp" | "luna_pinyin_tw" => {
+                    Some("librime1t64 libopencc-data rime-data-luna-pinyin")
+                }
+                "bopomofo_tw" => {
+                    Some("librime1t64 libopencc-data rime-data-luna-pinyin rime-data-bopomofo")
+                }
+                "cangjie5" => {
+                    Some("librime1t64 libopencc-data rime-data-luna-pinyin rime-data-cangjie5")
+                }
+                _ => None,
+            },
+        }
+    }
+}
+
 impl std::str::FromStr for Engine {
     type Err = String;
     fn from_str(name: &str) -> Result<Engine, String> {

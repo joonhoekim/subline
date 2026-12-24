@@ -39,6 +39,7 @@ const USAGE: &[Line] = &[
     Line { commands: &["pen-tablet on|off"], about: "that pen's tablet plugged in or taken away" },
     Line { commands: &["key <key>..."], about: "a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s" },
     Line { commands: &["language <name>"], about: "types in that input language, one of the state's languages: ko, vi:vni" },
+    Line { commands: &["forget-typing"], about: "what the Japanese and Chinese conversion learned deleted" },
     Line { commands: &["clipboard list|clear|pick <n>"], about: "" },
     Line { commands: &["timer <seconds>|pause <id>|resume <id>|cancel <id>", "stopwatch start|pause|reset"], about: "prints a new timer's id; the state's ongoing lists them" },
     Line { commands: &["shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]"], about: "to the pictures folder without a file" },
@@ -293,6 +294,7 @@ fn parse(args: &[String]) -> Result<Command, Box<dyn std::error::Error>> {
             Request::ScreenPower(on == "on")
         }
         [cmd, name] if cmd == "language" => Request::Language(name.clone()),
+        [cmd] if cmd == "forget-typing" => Request::ForgetTyping,
         [cmd] if cmd == "inputs" => Request::Inputs,
         [cmd, on] if cmd == "input-pad" && (on == "on" || on == "off") => {
             Request::InputPad(on == "on")
@@ -1413,6 +1415,7 @@ mod tests {
             ("inputs", send(Request::Inputs)),
             ("language ko", send(Request::Language("ko".into()))),
             ("language", None),
+            ("forget-typing", send(Request::ForgetTyping)),
             ("home-apps", send(Request::HomeApps)),
             ("home-menu", send(Request::HomeMenu)),
             ("home-buttons", send(Request::HomeButtons)),

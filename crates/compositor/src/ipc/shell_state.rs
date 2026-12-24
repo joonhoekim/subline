@@ -169,6 +169,7 @@ impl Subline {
             clipboard: None,
             symbols: None,
             hanja: self.hanja_state(),
+            engine: self.engine_stage(),
             candidates: self.candidates_state(),
             attention: self.attention.iter().map(window_id).collect(),
             pip: self.pip_state(),

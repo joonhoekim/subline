@@ -604,7 +604,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 
 `subline-ime`의 시험은 두 가지다.
 
-- **가짜 엔진**(`crates/ime/tests/helper.rs`): `subline-ime --fake`를 띄워 셸 쪽 연결(`Link`)과 프로토콜, 시간 제한, 죽었을 때, 배운 것 지우기를 본다. 엔진이 필요 없다. 글자를 치면 대문자로 조합하고 후보 셋을 주며, `1`–`3`은 고르기, Space는 변환, Enter는 넣기다. `!`는 도우미를 죽이고 `?`는 답을 멈춘다.
+- **가짜 엔진**(`crates/ime/tests/helper.rs`): `subline-ime --fake`를 띄워 셸 쪽 연결(`Link`)과 프로토콜, 시간 제한, 죽었을 때, 배운 것 지우기를 본다. 엔진이 필요 없다. 글자를 치면 대문자로 조합하고 후보 셋을 주며, `1`–`3`은 고르기, Space는 변환, Enter는 넣기다. `!`는 도우미를 죽이고 `?`는 답을 멈춘다. 컴포지터까지의 길은 `crates/compositor/tests/engines.rs`가 같은 엔진으로 본다: headless 컴포지터는 `SUBLINE_IME_FAKE`에 적힌 파일이 있으면 가짜 엔진을 띄우고, 엔진이 받은 물음을 그 파일에 적는다.
 - **진짜 엔진**(`crates/ime/tests/engines.rs`): `SUBLINE_IME_DATA`가 가리키는 디렉터리의 mozc와 librime으로 돈다. 없으면 건너뛴다고 말하고, `SUBLINE_IME_ALL=1`이면 하나라도 빠졌을 때 실패한다.
 
 ```sh
