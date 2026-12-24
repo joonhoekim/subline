@@ -8,7 +8,7 @@ use crate::keys::{self, Key};
 use crate::profile::Profile;
 use api::{Calls, CandidateIterator, Commit, Context, Session, Traits};
 use libloading::Library;
-use schema::{SCHEMAS, Schema};
+use schema::{RUN, SCHEMAS, Schema};
 use std::collections::HashSet;
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::mem::ManuallyDrop;
@@ -274,14 +274,30 @@ impl Rime {
         })
     }
 
-    /// Ends the composition because of something the engine does not take.
-    fn give_up(&mut self) -> Answer {
-        let rest = self.state(true, None).rest;
-        self.reset()?;
-        Ok(State {
-            commit: rest,
-            ..State::default()
-        })
+    /// Inserts what is composed, with the candidates that have the focus, before something the
+    /// engine does not take.
+    fn finish(&mut self) -> Answer {
+        // Safety: the session is alive.
+        unsafe { (self.calls.commit_composition)(self.session) };
+        Ok(self.state(false, None))
+    }
+
+    /// How often `c` stands in a row before the cursor.
+    fn run(&self, c: char) -> usize {
+        // Safety: the session is alive, and the string is read before anything else is called.
+        let (caret, input) = unsafe {
+            let caret = (self.calls.get_caret_pos)(self.session);
+            (caret, text((self.calls.get_input)(self.session)))
+        };
+        let before = input.get(..caret).unwrap_or(&input);
+        before.chars().rev().take_while(|typed| *typed == c).count()
+    }
+
+    fn most(&self, c: char) -> usize {
+        match "aeiou".contains(c) {
+            true => RUN,
+            false => self.schema.initials,
+        }
     }
 
     fn composing(&mut self) -> bool {
@@ -331,8 +347,10 @@ impl Converter for Rime {
             // Caps Lock is for typing capitals, which are no spelling.
             Some(_) if key.is_caps() && !composing => return Ok(State::default()),
             Some(' ') => self.press(' ' as u32, false),
+            // Held down: no word goes on like this, and each more takes the engine longer.
+            Some(c) if self.run(c) >= self.most(c) => true,
             Some(c) if c.is_ascii_graphic() => self.press(c as u32, key.shift),
-            Some(_) => return self.give_up(),
+            Some(_) => return self.finish(),
             None if composing && is_editing(key.sym) => self.press(key.sym, key.shift),
             // A key that is no business of a composition does not get past one either.
             None => composing,
@@ -341,7 +359,7 @@ impl Converter for Rime {
     }
 
     fn text(&mut self, _text: &str) -> Answer {
-        self.give_up()
+        self.finish()
     }
 
     fn cycle_kana(&mut self) -> Answer {
@@ -366,6 +384,14 @@ impl Converter for Rime {
         unsafe { (self.calls.clear_composition)(self.session) };
         self.commit();
         Ok(())
+    }
+
+    /// librime holds back the last choice until it sees that no Backspace takes it back: any other
+    /// key that is not for it says so.
+    fn idle(&mut self) {
+        if !self.composing() {
+            self.press(keys::ESCAPE, false);
+        }
     }
 }
 

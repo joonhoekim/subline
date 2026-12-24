@@ -276,6 +276,98 @@ fn traditional_schemas_give_the_characters_of_their_place() {
     }
 }
 
+#[test]
+fn text_of_a_board_goes_in_after_the_words_that_were_converted() {
+    needs_engines!();
+    let home = Home::new("board");
+    // Shift and the comma are the full comma in bopomofo, where the comma alone is a vowel.
+    for (schema, keys, comma, words) in [
+        ("luna_pinyin_simp", "nihao", ",", "你好"),
+        ("luna_pinyin_simp", "v", ",", "v"),
+        ("bopomofo_tw", "5j/ eji6", "<", "中國"),
+        ("bopomofo_tw", "5j/ eji6 ", "<", "中國"),
+        ("cangjie5", "onf", ",", "你"),
+        ("jyut6ping3", "neihou", ",", "你好"),
+    ] {
+        if !has(&rime(schema)) {
+            continue;
+        }
+        let mut typist = Typist::open(&home, rime(schema), false);
+        typist.keys(keys);
+        assert_eq!(typist.keys(comma), format!("{words}，"), "{schema} {keys}");
+        typist.keys(keys);
+        typist.ask(&Request::Text { text: "，".into() });
+        assert_eq!(typist.shown.commit, words, "{schema} {keys}");
+        assert!(!typist.shown.handled, "the text itself is still to go in");
+        assert_eq!(typist.text(), "");
+        typist.leave();
+    }
+
+    let mut typist = Typist::open(&home, rime("luna_pinyin_simp"), false);
+    typist.keys("nihao");
+    typist.press(DOWN, false);
+    let second = typist.items()[1].text.clone();
+    typist.ask(&Request::Text { text: "，".into() });
+    assert_eq!(typist.shown.commit, second, "the one with the focus");
+    typist.keys("zhongguoren");
+    select(&mut typist, "种过");
+    typist.ask(&Request::Text { text: "，".into() });
+    assert_eq!(typist.shown.commit, "种过人");
+}
+
+#[test]
+fn a_key_held_down_stops_making_the_composition_longer() {
+    needs_engines!();
+    let home = Home::new("held");
+    for (schema, key, most) in [
+        ("jyut6ping3", "s", 5),
+        ("jyut6ping3", "a", 20),
+        ("luna_pinyin_simp", "z", 20),
+        ("bopomofo_tw", "5", 20),
+        ("cangjie5", "a", 20),
+    ] {
+        if !has(&rime(schema)) {
+            continue;
+        }
+        let mut typist = Typist::open(&home, rime(schema), false);
+        typist.keys(&key.repeat(most));
+        let longest = typist.shown.clone();
+        for _ in 0..60 {
+            assert_eq!(typist.keys(key), "");
+            assert!(typist.shown.handled, "kept from the application");
+        }
+        assert_eq!(typist.shown.rest, longest.rest, "{schema}");
+        typist.press(BACKSPACE, false);
+        assert_ne!(typist.shown.rest, longest.rest);
+        typist.leave();
+    }
+
+    if has(&rime("jyut6ping3")) {
+        let mut typist = Typist::open(&home, rime("jyut6ping3"), false);
+        for (keys, words) in [("aaaaaa", "啊啊啊"), ("hhhhh", "哈哈哈哈哈哈哈哈")] {
+            typist.keys(keys);
+            assert!(typist.texts().contains(&words), "{keys}");
+            typist.ask(&Request::Reset);
+        }
+    }
+}
+
+#[test]
+fn the_focus_is_on_a_candidate_that_is_told_however_far_it_goes() {
+    needs_engines!();
+    let home = Home::new("far");
+    let mut typist = Typist::open(&home, rime("luna_pinyin_simp"), false);
+    typist.keys("yi");
+    for _ in 0..60 {
+        typist.press(PAGE_DOWN, false);
+    }
+    let list = typist.shown.candidates.clone().unwrap();
+    let focus = list.focus.unwrap();
+    assert!(focus > 500, "{focus}");
+    assert_eq!(list.items[focus].label, "1");
+    assert_eq!(typist.keys(" "), list.items[focus].text);
+}
+
 /// Picks the fourth candidate `times` times, and says what is first after that and was before.
 fn pick_fourth(typist: &mut Typist, keys: &str, times: usize) -> (String, String) {
     typist.keys(keys);
@@ -335,6 +427,41 @@ fn what_is_picked_is_learned_until_it_is_forgotten() {
 }
 
 #[test]
+fn what_was_picked_last_is_written_down_after_a_while() {
+    needs_engines!();
+    let home = Home::new("idle");
+    let engine = rime("luna_pinyin_simp");
+    let mut typist = Typist::open(&home, engine.clone(), true);
+    typist.keys("gongzuo");
+    let third = typist.items()[2].text.clone();
+    assert_eq!(select(&mut typist, &third), third);
+    // It is written down also when the language is another by then.
+    typist.ask(&Request::Open {
+        engine: Engine::Mozc,
+        learn: true,
+    });
+    let learned = home.learned().join("rime/luna_pinyin.userdb");
+    let size = || -> u64 {
+        let files = std::fs::read_dir(&learned).unwrap().flatten();
+        files
+            .map(|file| file.metadata().map_or(0, |m| m.len()))
+            .sum()
+    };
+    let (before, until) = (size(), Instant::now() + LONG);
+    while size() == before {
+        assert!(Instant::now() < until, "it was never written down");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let process = Process::open(typist.link.pid().unwrap());
+    process.kill();
+    process.wait_gone();
+
+    let mut typist = Typist::open(&home, engine, true);
+    typist.keys("gongzuo");
+    assert_eq!(typist.items()[0].text, third);
+}
+
+#[test]
 fn a_second_session_types_and_learns_nothing() {
     needs_engines!();
     let home = Home::new("second");
@@ -374,6 +501,90 @@ fn mozc_killed_in_the_middle_is_a_loss_and_the_next_one_starts_empty() {
     let mut typist = Typist::open(&home, Engine::Mozc, true);
     assert_eq!(typist.keys("nihon"), "");
     assert_eq!(typist.text(), "にほｎ");
+}
+
+/// Not a test but the server of the next one, which is this program under the name of
+/// `mozc_server`: it says where it listens and dies of the first request.
+#[test]
+fn a_mozc_that_dies() {
+    use std::io::Read;
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if std::env::var_os("DYING_MOZC").is_none() {
+        return;
+    }
+    let pid = std::process::id();
+    let key = format!("dying-{pid}");
+    let name = SocketAddr::from_abstract_name(format!("tmp/.mozc.{key}.session")).unwrap();
+    let listener = UnixListener::bind_addr(&name).unwrap();
+    // IpcPathInfo: 1 is the key, 2 the process.
+    let mut info = vec![0x0a, key.len() as u8];
+    info.extend(key.bytes());
+    info.push(0x10);
+    let mut left = pid;
+    while left >= 0x80 {
+        info.push(left as u8 | 0x80);
+        left >>= 7;
+    }
+    info.push(left as u8);
+    let dir = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap());
+    std::fs::write(dir.join("mozc/.session.ipc"), info).unwrap();
+    for asked in listener.incoming() {
+        if asked.unwrap().read(&mut [0]).unwrap() > 0 {
+            std::process::abort();
+        }
+    }
+}
+
+#[test]
+fn a_mozc_that_dies_as_it_warms_up_leaves_chinese_working() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    needs_engines!();
+    let home = Home::new("dying");
+    let whole = std::path::PathBuf::from(std::env::var_os("SUBLINE_IME_DATA").unwrap());
+    let data = home.run().join("engines");
+    std::fs::create_dir(&data).unwrap();
+    for name in ["rime", "librime.so.1"] {
+        if exists(&whole.join(name)) {
+            symlink(whole.join(name), data.join(name)).unwrap();
+        }
+    }
+    let server = data.join("mozc_server");
+    let this = std::env::current_exe().unwrap();
+    let script = format!(
+        "#!/bin/sh\nDYING_MOZC=1 exec '{}' --exact a_mozc_that_dies\n",
+        this.display()
+    );
+    std::fs::write(&server, script).unwrap();
+    std::fs::set_permissions(&server, PermissionsExt::from_mode(0o700)).unwrap();
+
+    let pinyin = rime("luna_pinyin_simp");
+    let mut env = home.env();
+    env.push(("SUBLINE_IME_DATA".into(), data.into()));
+    let mut link = Link::start(&Start {
+        program: PROGRAM.into(),
+        engines: vec![Engine::Mozc, pinyin.clone()],
+        env,
+        ..Start::default()
+    })
+    .unwrap();
+    wait_ready(&mut link).unwrap();
+    let mut typist = Typist {
+        link,
+        shown: Default::default(),
+    };
+    typist.ask(&Request::Open {
+        engine: Engine::Mozc,
+        learn: true,
+    });
+    let why = typist.link.trouble().unwrap();
+    assert!(why.contains("does not answer"), "{why}");
+    typist.ask(&Request::Open {
+        engine: pinyin,
+        learn: true,
+    });
+    assert_eq!(typist.link.trouble(), None);
+    assert_eq!(typist.keys("nihao "), "你好");
 }
 
 #[test]

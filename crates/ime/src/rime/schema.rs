@@ -8,15 +8,21 @@ pub struct Schema {
     /// the conversion to the characters of the place works too, where there is one.
     pub keys: &'static str,
     pub gives: &'static str,
+    /// How often a key that is no vowel may come in a row. In Cantonese the sixth syllable that is
+    /// an initial alone takes the engine several times as long as the fifth.
+    pub initials: usize,
 }
+
+/// How often any key may come in a row.
+pub const RUN: usize = 20;
 
 #[rustfmt::skip]
 pub const SCHEMAS: [Schema; 5] = [
-    Schema { id: "luna_pinyin_simp", by_position: false, keys: "zhongguo", gives: "中国" },
-    Schema { id: "luna_pinyin_tw", by_position: false, keys: "limian", gives: "裡面" },
-    Schema { id: "bopomofo_tw", by_position: true, keys: "xu3au04", gives: "裡面" },
-    Schema { id: "cangjie5", by_position: true, keys: "onf", gives: "你" },
-    Schema { id: "jyut6ping3", by_position: false, keys: "neihou", gives: "你好" },
+    Schema { id: "luna_pinyin_simp", by_position: false, keys: "zhongguo", gives: "中国", initials: RUN },
+    Schema { id: "luna_pinyin_tw", by_position: false, keys: "limian", gives: "裡面", initials: RUN },
+    Schema { id: "bopomofo_tw", by_position: true, keys: "xu3au04", gives: "裡面", initials: RUN },
+    Schema { id: "cangjie5", by_position: true, keys: "onf", gives: "你", initials: RUN },
+    Schema { id: "jyut6ping3", by_position: false, keys: "neihou", gives: "你好", initials: 5 },
 ];
 
 /// Rows on a page: as many as there are digits to pick them with.

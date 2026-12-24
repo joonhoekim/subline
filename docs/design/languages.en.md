@@ -140,7 +140,8 @@ Japanese is mozc and Chinese is librime. Once they are installed there is nothin
 - It is started when Japanese or Chinese is first chosen, and ended when those languages are all taken out of the list. A language that is not used takes no memory. Each engine takes about 30 MB.
 - When an engine dies or does not answer within the limit, the text that was shown is committed as it is and the engine is started again. If the key pressed then is a letter it goes in as it is, and if it is a key such as Space or Enter it is dropped, so that an Enter meant to insert the conversion does not send the message. The limit applies once per press. Keys typed while it starts (usually 0.1 seconds) go in as the layout's letters. Keys already typed are not sent again to continue: text already inserted could go in twice.
 - If it dies three times in a minute it is not started again, and a notification says so. Choosing the language again tries again.
-- Where the engine is not installed the language types its layout's letters, and a notification names the packages to install, once, when it is first chosen. The on-screen keyboard shows the layout's letters too.
+- Where the engine is not installed the language types its layout's letters, and a notification names the packages to install, once, when it is first chosen. The on-screen keyboard shows the layout's letters too. An engine that dies as it starts is taken as not installed, and the other goes on working.
+- In Chinese the same key goes into a composition up to 20 times in a row (a consonant of Cantonese 5 times) and is dropped after that, so that a key held down does not make the engine slower than the limit.
 - How the engine of the language now is, is `engine` in `subline msg state`.
 - Starting it does not make the shell wait. The helper says it is ready only after it has tried a first conversion.
 

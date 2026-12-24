@@ -218,7 +218,7 @@ impl Mozc {
             .focused_index
             .map(|at| at as usize)
             .filter(|at| *at < words.candidates.len());
-        let count = told(asked, focus, page).max(focus.map_or(0, |at| at + 1));
+        let count = told(asked, focus, page);
         Some(Candidates {
             items: words
                 .candidates

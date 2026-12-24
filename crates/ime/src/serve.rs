@@ -42,7 +42,14 @@ impl Engines {
             (Some(fake), Engine::Mozc | Engine::Rime(_)) => fake,
             (None, Engine::Mozc) => {
                 if self.mozc.is_none() {
-                    self.mozc = Some(Mozc::start(&self.data, &self.profile)?);
+                    // One that dies before it ever converted takes nothing with it.
+                    let mozc = Mozc::start(&self.data, &self.profile).and_then(|mut mozc| {
+                        mozc.open(engine, false)?;
+                        Ok(mozc)
+                    });
+                    self.mozc = Some(mozc.map_err(|fault| match fault {
+                        Fault::Dead(why) | Fault::Refused(why) => Fault::Refused(why),
+                    })?);
                 }
                 self.mozc.as_mut().expect("just started")
             }
@@ -55,6 +62,16 @@ impl Engines {
         };
         converter.open(engine, learn)?;
         Ok(converter)
+    }
+
+    /// Also those that are not open now: what they learned last may not be written down yet.
+    fn idle(&mut self) {
+        if let Some(mozc) = &mut self.mozc {
+            mozc.idle();
+        }
+        if let Some(rime) = &mut self.rime {
+            rime.idle();
+        }
     }
 
     /// The engine that is open already.
@@ -91,9 +108,7 @@ pub fn serve(mut out: File, warm: &[Engine], fake: bool) -> Result<(), String> {
     let mut open: Option<Engine> = None;
     loop {
         if !arrives(&requests, IDLE) {
-            if let Some(engine) = open.as_ref().and_then(|engine| engines.get(engine)) {
-                engine.idle();
-            }
+            engines.idle();
             arrives(&requests, Duration::MAX);
         }
         let Some(line) = line(&mut requests)? else {

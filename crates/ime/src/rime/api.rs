@@ -142,6 +142,7 @@ calls! {
     create_session = 13 () -> Session;
     destroy_session = 15 (Session) -> c_int;
     process_key = 18 (Session, c_int, c_int) -> c_int;
+    commit_composition = 19 (Session) -> c_int;
     clear_composition = 20 (Session);
     get_commit = 21 (Session, *mut Commit) -> c_int;
     free_commit = 22 (*mut Commit) -> c_int;

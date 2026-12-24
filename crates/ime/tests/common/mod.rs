@@ -16,6 +16,8 @@ pub const ESCAPE: u32 = 0xff1b;
 pub const BACKSPACE: u32 = 0xff08;
 pub const LEFT: u32 = 0xff51;
 pub const RIGHT: u32 = 0xff53;
+pub const DOWN: u32 = 0xff54;
+pub const PAGE_DOWN: u32 = 0xff56;
 
 /// A home of the test's own, gone with it.
 pub struct Home(PathBuf);
