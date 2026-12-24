@@ -15,6 +15,7 @@
 | 장면 비교 | `tools/scenes.sh` | 같은 기계에서 두 빌드 | 정한 장면들의 화소([장면 비교](#장면-비교)) |
 | 성능 기준선 | `tools/bench.sh` | 기준선을 만든 기계 | 시나리오마다 프레임 비용, CPU 시간, 메모리([성능 기준선](#성능-기준선)) |
 | DRM(vkms) | `tools/drm-check.sh` | vkms가 있는 커널, 세션 옆에서 | 진짜 udev 백엔드: KMS, 핫플러그, pageflip, DPMS, libinput, 회전, screencopy, 잠금, 다시 시작([DRM 검사](#drm-검사)) |
+| VM | `tools/vm.sh` | nix와 `/dev/kvm`이 있는 곳 | 작업 트리의 빌드를 로그인 세션으로 쓰는 NixOS 창: 진짜 KMS·libinput·logind·PAM·로그인 화면을 손으로 본다([VM](#창으로-보는-vm-toolsvmsh)) |
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치, 스크린샷, 실제 클라이언트, 로그, 쉴 때의 CPU([실기기 검사](#실기기-검사)) |
 | 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션 | uinput 터치와 키, 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱 |
 
@@ -128,6 +129,25 @@
 
 환경에 살아 있는 세션의 `SUBLINE_SOCKET`이 있으면 맨 `subline msg`는 그 세션에 붙는다. headless에는 `try.sh msg`를 쓴다.
 
+### 창으로 보는 VM: `tools/vm.sh`
+
+쓰고 있는 세션을 다시 시작하지 않고 손으로 써 본다. QEMU 창 안의 NixOS([`nix/vm.nix`](../nix/vm.nix))가 작업 트리의 subline으로 바로 로그인한다.
+
+```sh
+tools/vm.sh                       # 빌드하고 띄운다. 이미 떠 있으면 새 빌드로 제자리에서 다시 시작
+tools/vm.sh --release --no-build  # release로, 마지막 빌드 그대로
+tools/vm.sh msg state             # 그 안의 subline msg. ssh, shot, key도 있다
+tools/vm.sh stop                  # 끈다. reset은 디스크(설정과 홈)도 지운다
+tools/vm.sh drm-check             # DRM 검사를 창 없는 VM에서
+```
+
+- 처음 한 번은 VM을 만드느라 650 MB쯤 받는다. 그 뒤로는 cargo 빌드 다음에 20초쯤이면 뜬다. 빌드는 언제나 nix 개발 셸에서 한다.
+- 포인터가 창 위에 있으면 Super를 포함한 키가 VM으로 가고, 창을 벗어나면 돌아온다. 터치도 전달되지만, 화면 가장자리에서 시작한 제스처는 바깥 세션이 먼저 받는다. 창 크기를 바꾸면 VM의 해상도가 따라간다.
+- 사용자는 `dev`, 비밀번호도 `dev`(잠금 화면)다. 호스트가 NixOS이면 호스트의 앱도 홈에 보인다. 설정과 로그인은 VM의 것이다.
+- ssh는 이 컴퓨터의 127.0.0.1에서만, `target/vm`에 만든 키로 된다.
+- 없는 것: 소리, 센서, 배터리, 백라이트, 펜. 프레임 박자와 지연도 기기와 다르므로 손맛의 마지막 확인은 [기기에서](#설치하지-않고-내-세션에-넣기) 한다.
+- GPU가 없는 화면(소프트웨어 렌더러) 위에 창을 띄우면 QEMU가 죽을 수 있다.
+
 ## GPU headless
 
 `subline --headless[=…] --gpu[=/dev/dri/renderDN]`은 디스플레이마다 렌더 노드(기본은 첫 `renderD*`)에 GLES 렌더버퍼를 두고 기기와 같은 GPU 단계(셸 요소, 회전 애니메이션, 화면 셰이더)로 그린다. 렌더 노드는 DRM master도 seat도 필요 없어 세션 옆에서 돈다.
@@ -143,7 +163,7 @@ pixman은 색을 버리고 GPU는 반올림해 같은 색이 한 단계 다를 �
 
 ## DRM 검사
 
-`tools/drm-check.sh`는 vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 거친다. 쓰고 있는 세션(seat0, 패널의 카드)·입력·센서에 닿지 않고 소리와 진동도 없어 언제든 돌려도 되고 개발자를 부르지 않는다. 2분쯤 걸린다. 커널을 바꾼 뒤에도 돌린다.
+`tools/drm-check.sh`는 vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 거친다. 쓰고 있는 세션(seat0, 패널의 카드)·입력·센서에 닿지 않고 소리와 진동도 없어 언제든 돌려도 되고 개발자를 부르지 않는다. 2분쯤 걸린다. 커널을 바꾼 뒤에도 돌린다. sudo를 쓸 수 없거나 이 컴퓨터의 udev에 손대지 않으려면 `tools/vm.sh drm-check`로 VM 안에서 돌린다. 보고서는 `target/vm-check/share/out`에 생긴다. VM에서는 컴퓨터가 바쁘면 vblank의 프레임 수가 모자랄 수 있다.
 
 ```sh
 tools/drm-check.sh                # 준비, 시험, 정리, 보고

@@ -34,6 +34,10 @@ build:
 try *args:
     tools/try.sh {{ args }}
 
+# NixOS in a window with this tree's build as its session; msg, ssh, shot, key, stop, reset, drm-check.
+vm *args:
+    tools/vm.sh {{ args }}
+
 # A release build into the live session, restarted in place; logging in again runs the installed one.
 swap *args:
     tools/dev/swap.sh {{ args }}

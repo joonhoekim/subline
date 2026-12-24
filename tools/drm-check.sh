@@ -4,6 +4,8 @@
 # hotplug, libinput. The live session (seat0, the panel's card) is never touched.
 #   tools/drm-check.sh [--out DIR] [-- cargo test args]   set up, run the suite, tear down, report
 #   tools/drm-check.sh setup | teardown                    only the card and the rules
+#   tools/vm.sh drm-check [args]                           all of it in a machine in QEMU, without sudo here
+# SUBLINE_DRM_CHECK_SUITE names a suite built already (tests/drm.rs), for where there is no cargo.
 # The card is made in vkms's configfs as /sys/kernel/config/vkms/subline-check: three CRTCs, each
 # with a primary and a cursor plane, an encoder and a connector. Virtual-1 stands for the
 # built-in panel (SUBLINE_BUILTIN_CONNECTOR), Virtual-2 and -3 for monitors, unplugged at start.
@@ -137,11 +139,16 @@ trap teardown EXIT
 setup
 card=$(card_of)
 cd "$repo"
-cargo build -p subline -p subline-check 2>&1 | tail -n 3
+suite=(cargo test -p subline --test drm --)
+if [[ -n ${SUBLINE_DRM_CHECK_SUITE:-} ]]; then
+    suite=("$SUBLINE_DRM_CHECK_SUITE")
+else
+    cargo build -p subline -p subline-check 2>&1 | tail -n 3
+fi
 set +e
 SUBLINE_DRM_CHECK_CARD=$card SUBLINE_DRM_CHECK_CONFIGFS=$vk SUBLINE_DRM_CHECK_OUT=$out \
     SUBLINE_DRM_CHECK_LIVE=$live SUBLINE_CHECK_BIN=$repo/target/debug/subline-check \
-    cargo test -p subline --test drm -- --test-threads=1 "$@" > "$out/cargo-test.txt" 2>&1
+    "${suite[@]}" --test-threads=1 "$@" > "$out/cargo-test.txt" 2>&1
 status=$?
 set -e
 {

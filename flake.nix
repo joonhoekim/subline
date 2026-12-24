@@ -17,6 +17,12 @@
       packages = forAll (pkgs: rec {
         subline = pkgs.callPackage ./nix/package.nix { };
         default = subline;
+        # The machine tools/vm.sh runs a working tree in.
+        vm =
+          (nixpkgs.lib.nixosSystem {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            modules = [ (import ./nix/vm.nix { inherit self; }) ];
+          }).config.system.build.vm;
       });
 
       overlays.default = final: _: { subline = final.callPackage ./nix/package.nix { }; };

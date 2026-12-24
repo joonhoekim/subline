@@ -15,6 +15,7 @@ This document states what to check a change with, and how to use those tools. Th
 | Scene comparison | `tools/scenes.sh` | Two builds on the same machine | The pixels of a fixed set of scenes ([Scene comparison](#scene-comparison)) |
 | Performance baseline | `tools/bench.sh` | The machine the baseline was made on | Frame cost, CPU time and memory per scenario ([Performance baseline](#performance-baseline)) |
 | DRM (vkms) | `tools/drm-check.sh` | A kernel with vkms, beside the session | The real udev backend: KMS, hotplug, pageflip, DPMS, libinput, rotation, screencopy, lock, restart ([DRM check](#drm-check)) |
+| VM | `tools/vm.sh` | Where nix and `/dev/kvm` are | NixOS in a window with the working tree's build as its login session: real KMS, libinput, logind, PAM and login screen, by hand ([VM](#a-vm-in-a-window-toolsvmsh)) |
 | Real device, quiet stage | `tools/device-check.sh` | The device's live session | Read only: IPC, displays, input devices, screenshots, real clients, logs, CPU at rest ([Real device check](#real-device-check)) |
 | Real device, driving stage | `tools/device-check.sh --intrusive` | The device's live session | uinput touch and keys, rotation, turning the screen off, switching VTs, lock, real apps |
 
@@ -128,6 +129,25 @@ To look at how something appears or to type keys into it, use this instead of an
 
 If the environment has a live session's `SUBLINE_SOCKET`, a bare `subline msg` attaches to that session. For headless, use `try.sh msg`.
 
+### A VM in a window: `tools/vm.sh`
+
+For using a build by hand without restarting the session in use. NixOS in a QEMU window ([`nix/vm.nix`](../nix/vm.nix)) logs straight into the working tree's subline.
+
+```sh
+tools/vm.sh                       # build and start; one that runs restarts in place into the new build
+tools/vm.sh --release --no-build  # the release build, the last one as it is
+tools/vm.sh msg state             # subline msg inside it; there are ssh, shot and key too
+tools/vm.sh stop                  # shut down; reset also deletes the disk (settings and home)
+tools/vm.sh drm-check             # the DRM check in a VM without a window
+```
+
+- The first time downloads about 650 MB to make the VM. After that it is up some 20 seconds after the cargo build. The build is always done in the nix dev shell.
+- While the pointer is over the window, keys go to the VM, Super included; off it they come back. Touch is passed on too, but a gesture that starts at the edge of the screen is taken by the session outside first. The VM's resolution follows the window's size.
+- The user is `dev` and so is the password (for the lock screen). Where the host is NixOS, its apps are in home too. Settings and logins are the VM's own.
+- ssh is reachable only on this computer's 127.0.0.1, with a key made in `target/vm`.
+- Not there: sound, sensors, battery, backlight, pen. Frame pacing and latency also differ from the device, so the last look at how it feels is [on the device](#putting-a-build-into-my-session-without-installing).
+- With its window on a screen without a GPU (a software renderer), QEMU may crash.
+
 ## GPU headless
 
 `subline --headless[=…] --gpu[=/dev/dri/renderDN]` puts a GLES renderbuffer per display on a render node (the first `renderD*` by default) and draws with the same GPU stages as the device (shell elements, the rotation animation, screen shaders). A render node needs neither DRM master nor a seat, so it runs beside the session.
@@ -143,7 +163,7 @@ pixman truncates colors and the GPU rounds them, so the same color can differ by
 
 ## DRM check
 
-`tools/drm-check.sh` starts a second `subline --drm` on a vkms virtual card and a separate seat (`seat-subline-check`), and goes through real KMS, hotplug, pageflip and libinput. It does not touch the session in use (seat0, the panel's card), its input or its sensors, and it makes no sound or vibration, so it can be run at any time and does not call the developer. It takes about 2 minutes. Run it after changing the kernel too.
+`tools/drm-check.sh` starts a second `subline --drm` on a vkms virtual card and a separate seat (`seat-subline-check`), and goes through real KMS, hotplug, pageflip and libinput. It does not touch the session in use (seat0, the panel's card), its input or its sensors, and it makes no sound or vibration, so it can be run at any time and does not call the developer. It takes about 2 minutes. Run it after changing the kernel too. Where sudo is not to be had, or this computer's udev is to be left alone, `tools/vm.sh drm-check` runs it in a VM; the report is in `target/vm-check/share/out`. In the VM the vblank test may count too few frames while the computer is busy.
 
 ```sh
 tools/drm-check.sh                # set up, test, clean up, report
