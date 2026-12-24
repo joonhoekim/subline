@@ -30,6 +30,7 @@ mod keyboard;
 mod keyboard_backlight;
 mod keys;
 mod knobs;
+mod languages;
 mod launchers;
 mod locale;
 mod looks;

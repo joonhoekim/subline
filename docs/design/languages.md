@@ -203,7 +203,7 @@ text-input이 없는 앱에는 키로만 보낼 수 있다. 그 앱에서 화상
 
 | 더하는 것 | 파일 | 함께 고치는 것 |
 | --- | --- | --- |
-| 언어: 이름, 기본 배열, 다른 배열, 방식, 시간대, Compose 표의 로캘 | `crates/languages/data/languages.toml`의 한 항목 | 없다 |
+| 언어: 이름(그 언어, 영어, 한국어), 기본 배열, 다른 배열, 방식, 시간대, Compose 표의 로캘 | `crates/languages/data/languages.toml`의 한 항목 | 없다 |
 | 규칙 표 | `crates/languages/data/methods/<표>.toml`. 첫 줄에 출처와 라이선스를 적는다 | `crates/languages/src/rules.rs`의 표 목록에 이름, `crates/languages/tests/words/<표>.tsv`에 한 줄마다 키와 나와야 할 글 |
 | 화상 키보드의 판 | `crates/osk-layout/languages/<판>.toml` | `crates/osk-layout/src/language.rs`의 판 목록에 이름, `crates/osk-layout/tests/languages.rs`에 그 언어의 글자 |
 

@@ -13,7 +13,10 @@ pub use env::Env;
 pub use language::{
     EngineMode, Language, MethodId, Reads, Region, Xkb, language, languages, layouts_for,
 };
-pub use sources::{Problem, Source, find, greeter_sources, setting, sources};
+pub use sources::{
+    Came, Listed, Problem, Source, Written, entries, find, greeter_sources, listed, setting,
+    sources,
+};
 
 /// One press, as a method sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

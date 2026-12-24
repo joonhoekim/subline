@@ -181,6 +181,7 @@ pub struct Language {
     /// In the language itself.
     pub name: String,
     pub english: String,
+    pub korean: String,
     /// For the bar: "한", "A".
     pub short: String,
     /// Letters a font for the language has.
@@ -240,6 +241,7 @@ struct Row {
     iso639: String,
     name: String,
     english: String,
+    korean: String,
     short: String,
     sample: String,
     script: String,
@@ -326,6 +328,7 @@ impl From<Row> for Language {
             iso639: row.iso639,
             name: row.name,
             english: row.english,
+            korean: row.korean,
             short: row.short,
             sample: row.sample,
             script: row.script,

@@ -521,6 +521,7 @@ pub static KNOBS: &[Knob] = &[
     text("keyboard.osk_layout", || tr!("setting-keyboard-osk-layout"), "", || tr!("setting-keyboard-osk-layout-about")),
     text("keyboard.languages", || tr!("setting-keyboard-languages"), "", || tr!("setting-keyboard-languages-about")),
     choice("keyboard.right_alt_language", || tr!("setting-keyboard-right-alt-language"), RightAltLanguage::NAMES, RightAltLanguage::Auto.name(), || tr!("setting-keyboard-right-alt-language-about")),
+    flag("keyboard.learn", || tr!("setting-keyboard-learn"), true, || tr!("setting-keyboard-learn-about")),
     text("keyboard.xkb_options", || tr!("setting-keyboard-xkb-options"), "", || tr!("setting-keyboard-xkb-options-about")),
     flag("keyboard.rctrl_hanja", || tr!("setting-keyboard-rctrl-hanja"), false, || tr!("setting-keyboard-rctrl-hanja-about")),
     number("keyboard.repeat_delay_ms", || tr!("setting-keyboard-repeat-delay-ms"), 500.0, 150.0, 2000.0, Unit::Ms, || tr!("setting-keyboard-repeat-delay-ms-about")),

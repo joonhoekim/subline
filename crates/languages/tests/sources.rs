@@ -1,7 +1,8 @@
 //! The list out of the setting and out of the system.
 
 use subline_languages::{
-    Env, MethodId, Problem, Source, Xkb, find, greeter_sources, setting, sources,
+    Came, Env, MethodId, Problem, Source, Written, Xkb, find, greeter_sources, listed, setting,
+    sources,
 };
 
 /// `layouts` as the system has them, "us,ru(phonetic)".
@@ -295,4 +296,56 @@ fn a_method_none_is_the_layout_alone() {
     let (list, _) = sources("ta:none, ta", &plain());
     assert_eq!(list[0].method, None);
     assert_eq!(list[1].method, Some(MethodId::Table("ta-tamil99")));
+}
+
+#[test]
+fn each_entry_with_what_came_of_it() {
+    let came = |text: &str, env: &Env| -> Vec<(Option<String>, &'static str, String)> {
+        let all = listed(text, env).into_iter();
+        all.map(|l| {
+            let id = l.source().map_or(String::new(), |s| s.id.clone());
+            let what = match l.came {
+                Came::Used { layout, .. } => match layout {
+                    Written::Nothing => "used",
+                    Written::Chosen => "chosen",
+                    Written::Missing(_) => "missing",
+                },
+                Came::ByItself(_) => "by itself",
+                Came::Twice => "twice",
+                Came::Refused(_) => "refused",
+            };
+            (l.entry, what, id)
+        })
+        .collect()
+    };
+    let row = |entry: &str, what, id: &str| (Some(entry.to_owned()), what, id.to_owned());
+    assert_eq!(
+        came("ko, xx, ja@nowhere, ko:hangul, ko:none@ru, vi@us", &plain()),
+        [
+            row("ko", "used", "ko"),
+            row("xx", "refused", ""),
+            row("ja@nowhere", "missing", "ja"),
+            row("ko:hangul", "twice", ""),
+            row("ko:none@ru", "chosen", "ko:none"),
+            row("vi@us", "chosen", "vi"),
+            (None, "by itself", "en".to_owned()),
+        ]
+    );
+    assert_eq!(
+        came("", &env("ko_KR.UTF-8", "Asia/Seoul", "us")),
+        [
+            (None, "used", "ko".to_owned()),
+            (None, "by itself", "en".to_owned())
+        ],
+        "nothing of the automatic list is written"
+    );
+}
+
+#[test]
+fn an_entry_is_written_as_short_as_it_can_be() {
+    let vi = subline_languages::language("vi").unwrap();
+    let german = Xkb::new("de", "");
+    assert_eq!(vi.entry(vi.method, None), "vi");
+    assert_eq!(vi.entry(Some(MethodId::Vni), Some(&german)), "vi:vni@de");
+    assert_eq!(vi.entry(None, None), "vi:none");
 }

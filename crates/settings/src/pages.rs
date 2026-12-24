@@ -273,17 +273,24 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-keyboard-words"),
         groups: &[
             Group {
-                title: || tr!("keyboard-input-method"),
-                keys: &["keyboard.input_method"],
+                title: || tr!("languages-title"),
+                keys: &["keyboard.languages"],
             },
             Group {
                 title: || tr!("keyboard-layout"),
                 keys: &[
-                    "keyboard.languages",
                     "keyboard.right_alt_language",
                     "keyboard.xkb_options",
                     "keyboard.rctrl_hanja",
                 ],
+            },
+            Group {
+                title: || tr!("languages-learned"),
+                keys: &["keyboard.learn"],
+            },
+            Group {
+                title: || tr!("keyboard-input-method"),
+                keys: &["keyboard.input_method"],
             },
             Group {
                 title: || tr!("keyboard-repeat"),

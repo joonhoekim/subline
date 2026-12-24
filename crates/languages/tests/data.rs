@@ -11,7 +11,9 @@ fn every_language_is_whole_and_no_two_look_the_same() {
         assert!(codes.insert(&l.code), "{} twice", l.code);
         assert!(shorts.insert(&l.short), "{}: {} is taken", l.code, l.short);
         assert!(names.insert(&l.name), "{}: {} is taken", l.code, l.name);
+        assert!(names.insert(&l.korean) || l.code == "ko", "{}", l.korean);
         assert!(!l.sample.is_empty() && !l.english.is_empty(), "{}", l.code);
+        assert!(!l.korean.is_empty(), "{}", l.code);
         assert_eq!((l.iso639.len(), l.script.len()), (3, 4), "{}", l.code);
         let methods: BTreeSet<&str> = l.methods.iter().map(|m| m.name()).collect();
         assert_eq!(methods.len(), l.methods.len(), "{}: a name twice", l.code);

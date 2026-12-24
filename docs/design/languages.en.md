@@ -203,7 +203,7 @@ An app without text-input can only be sent keys. In such an app the on-screen ke
 
 | What is added | File | What is changed with it |
 | --- | --- | --- |
-| A language: its name, default layout, other layouts, methods, time zones, the locale of its Compose table | An entry of `crates/languages/data/languages.toml` | Nothing |
+| A language: its name (in itself, English and Korean), default layout, other layouts, methods, time zones, the locale of its Compose table | An entry of `crates/languages/data/languages.toml` | Nothing |
 | A rule table | `crates/languages/data/methods/<table>.toml`. The source and the license are on its first line | Its name in the list of tables in `crates/languages/src/rules.rs`, and `crates/languages/tests/words/<table>.tsv` with the keys and the text that has to come out on each line |
 | A board of the on-screen keyboard | `crates/osk-layout/languages/<board>.toml` | Its name in the list of boards in `crates/osk-layout/src/language.rs`, and the language's letters in `crates/osk-layout/tests/languages.rs` |
 

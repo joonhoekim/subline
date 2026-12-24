@@ -14,7 +14,9 @@ subline-cursor = { path = "../cursor" }
 subline-desktop = { path = "../desktop" }
 subline-look = { path = "../look" }
 subline-i18n = { path = "../i18n" }
+subline-ime = { path = "../ime" }
 subline-ipc = { path = "../ipc" }
+subline-languages = { path = "../languages" }
 subline-services = { path = "../services" }
 subline-sysinfo = { path = "../sysinfo" }
 subline-tutorial = { path = "../tutorial" }
