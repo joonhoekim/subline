@@ -771,6 +771,66 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
     text.add_controller(focus);
 }
 
+/// How many letters a drop-down shows of what is picked, so the row's title keeps its room.
+const DROP_CHARS: i32 = 16;
+
+/// A drop-down's words, cut after `chars` letters.
+fn word_items(drawn: Drawn, chars: Option<i32>) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(move |_, item| {
+        let label = gtk::Label::builder().xalign(0.0).build();
+        if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
+            item.set_child(Some(&label));
+        }
+    });
+    factory.connect_bind(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let (Some(label), Some(text)) = (
+            item.child().and_downcast::<gtk::Label>(),
+            item.item().and_downcast::<gtk::StringObject>(),
+        ) else {
+            return;
+        };
+        if drawn == Drawn::Faces {
+            let attrs = gtk::pango::AttrList::new();
+            attrs.insert(gtk::pango::AttrString::new_family(&text.string()));
+            label.set_attributes(Some(&attrs));
+        }
+        label.set_text(&text.string());
+        if let Some(chars) = chars {
+            cut(&label, chars);
+        }
+    });
+    factory
+}
+
+/// Cuts the label's text to `chars` letters. Text that fits is not made to ellipsize: a label that
+/// does gives up its room before the row's title does, and "Soft" would show as "S…".
+fn cut(label: &gtk::Label, chars: i32) {
+    let layout = label.create_pango_layout(Some(&label.text()));
+    layout.set_attributes(label.attributes().as_ref());
+    let metrics = label.pango_context().metrics(None, None);
+    let letter = metrics
+        .approximate_char_width()
+        .max(metrics.approximate_digit_width());
+    let (ellipsize, chars) = if layout.size().0 > letter * chars {
+        (gtk::pango::EllipsizeMode::End, chars)
+    } else {
+        (gtk::pango::EllipsizeMode::None, -1)
+    };
+    label.set_ellipsize(ellipsize);
+    label.set_width_chars(chars);
+    label.set_max_width_chars(chars);
+}
+
+/// Cuts what the button shows; the list keeps GTK's own rows, whole and with their check mark.
+fn shorten(drop: &gtk::DropDown) {
+    drop.set_list_factory(drop.factory().as_ref());
+    drop.set_factory(Some(&word_items(Drawn::Words, Some(DROP_CHARS))));
+}
+
 /// The control at the end of a knob's row, of the knob's kind.
 enum Control {
     Number {
@@ -843,10 +903,9 @@ impl Control {
                 let labels: Vec<String> =
                     choices.iter().map(|c| choice_label(knob.key, c)).collect();
                 let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-                Control::Choice {
-                    drop: gtk::DropDown::from_strings(&labels),
-                    choices,
-                }
+                let drop = gtk::DropDown::from_strings(&labels);
+                shorten(&drop);
+                Control::Choice { drop, choices }
             }
             Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(
                 gtk::ColorDialog::builder()
@@ -859,39 +918,23 @@ impl Control {
                 let items = named.items(&names);
                 let list = named.model(&names, &items);
                 let drop = gtk::DropDown::new(Some(list), None::<gtk::Expression>);
-                if named.drawn == Drawn::Looks {
-                    drop.set_factory(Some(&look_items(false)));
-                    drop.set_list_factory(Some(&look_items(true)));
-                    drop.set_header_factory(Some(&look_headers()));
-                }
-                if named.drawn == Drawn::Faces {
-                    drop.set_expression(Some(gtk::PropertyExpression::new(
-                        gtk::StringObject::static_type(),
-                        None::<gtk::Expression>,
-                        "string",
-                    )));
-                    drop.set_enable_search(true);
-                    let factory = gtk::SignalListItemFactory::new();
-                    factory.connect_setup(|_, item| {
-                        let label = gtk::Label::builder().xalign(0.0).build();
-                        item.downcast_ref::<gtk::ListItem>()
-                            .unwrap()
-                            .set_child(Some(&label));
-                    });
-                    factory.connect_bind(|_, item| {
-                        let item = item.downcast_ref::<gtk::ListItem>().unwrap();
-                        let (Some(label), Some(name)) = (
-                            item.child().and_downcast::<gtk::Label>(),
-                            item.item().and_downcast::<gtk::StringObject>(),
-                        ) else {
-                            return;
-                        };
-                        let attrs = gtk::pango::AttrList::new();
-                        attrs.insert(gtk::pango::AttrString::new_family(&name.string()));
-                        label.set_attributes(Some(&attrs));
-                        label.set_text(&name.string());
-                    });
-                    drop.set_factory(Some(&factory));
+                match named.drawn {
+                    Drawn::Words => shorten(&drop),
+                    Drawn::Faces => {
+                        drop.set_expression(Some(gtk::PropertyExpression::new(
+                            gtk::StringObject::static_type(),
+                            None::<gtk::Expression>,
+                            "string",
+                        )));
+                        drop.set_enable_search(true);
+                        drop.set_factory(Some(&word_items(Drawn::Faces, Some(DROP_CHARS))));
+                        drop.set_list_factory(Some(&word_items(Drawn::Faces, None)));
+                    }
+                    Drawn::Looks => {
+                        drop.set_factory(Some(&look_items(false)));
+                        drop.set_list_factory(Some(&look_items(true)));
+                        drop.set_header_factory(Some(&look_headers()));
+                    }
                 }
                 Control::Named {
                     named,
