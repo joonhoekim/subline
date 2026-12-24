@@ -126,6 +126,7 @@ struct TextPlace {
 
 /// The text cursor on the screen, and the room around it under the top bar and over the on-screen
 /// keyboard.
+#[derive(Clone)]
 pub struct TextCursor {
     pub output: Output,
     pub at: Rectangle<i32, Logical>,

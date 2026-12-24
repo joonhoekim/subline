@@ -218,6 +218,7 @@ impl Subline {
             &mut elements,
             &mut solids,
         );
+        elements.extend(self.candidates_strip_elements(renderer, scale));
         let shading = self.osk_shading(renderer, &keys, origin, panel);
         let fill = shading.as_ref().and_then(|s| s.background);
         self.osk_bake(renderer, form, rect.size, panel.size, scale, fill.is_none());
@@ -414,7 +415,7 @@ impl Subline {
                 hints,
                 skinned,
                 panel_fill,
-                self.osk.strip,
+                self.candidates_strip_height(),
             )
                 .hash(&mut h);
             (

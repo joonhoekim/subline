@@ -200,8 +200,6 @@ pub struct Osk {
     arrangement: Arrangement,
     /// Counts changes of `arrangement` and `boards`.
     rearranged: u64,
-    /// Logical px kept free above the keys, within the keyboard's height, for a strip.
-    strip: i32,
     /// The language files read, by board, as last looked at.
     languages: BTreeMap<&'static str, Chosen>,
     /// `keyboard.osk_layout` as last chosen, and its file.
@@ -309,7 +307,6 @@ impl Default for Osk {
             baked: OskBaked::default(),
             arrangement: Arrangement::default(),
             rearranged: 0,
-            strip: 0,
             languages: BTreeMap::new(),
             shape: Chosen::default(),
             menu: Default::default(),

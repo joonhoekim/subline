@@ -195,7 +195,7 @@ impl Subline {
         self.osk.skin.as_ref().filter(|_| self.modal().is_none())
     }
 
-    pub(super) fn osk_color(&self, role: Role) -> [u8; 4] {
+    pub fn osk_color(&self, role: Role) -> [u8; 4] {
         skinned(self.osk_skin(), role)
     }
 
@@ -318,7 +318,7 @@ impl Subline {
         }
     }
 
-    pub(super) fn osk_rearranged(&mut self) {
+    pub fn osk_rearranged(&mut self) {
         self.osk.baked.forget();
         self.request_redraw();
     }

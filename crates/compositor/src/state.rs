@@ -129,6 +129,7 @@ pub struct Subline {
     pub clipboard: crate::clipboard::Clipboard,
     pub symbols: crate::symbols::Symbols,
     pub hanja: crate::hanja::Hanja,
+    pub candidates: crate::candidates::Candidates,
     pub greeter: Option<crate::greeter::Greeter>,
     /// The session as a lock client holds it.
     pub lock: crate::lock::Lock,
@@ -258,6 +259,7 @@ impl Subline {
             clipboard: Default::default(),
             symbols: Default::default(),
             hanja: Default::default(),
+            candidates: Default::default(),
             greeter: None,
             lock: Default::default(),
             looks: Default::default(),

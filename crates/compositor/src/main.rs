@@ -7,6 +7,7 @@ mod awake;
 mod backend;
 mod bake;
 mod brightness;
+mod candidates;
 mod capture;
 mod capture_mode;
 mod chooser;

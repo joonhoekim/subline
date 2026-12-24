@@ -2303,6 +2303,7 @@ dependencies = [
  "subline-hangul",
  "subline-hanja",
  "subline-i18n",
+ "subline-ime",
  "subline-ipc",
  "subline-layout",
  "subline-look",

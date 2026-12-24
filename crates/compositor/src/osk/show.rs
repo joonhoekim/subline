@@ -86,9 +86,9 @@ impl Subline {
         self.osk_form().map(|(_, r)| r.loc.y)
     }
 
-    /// Where the keys are on the keyboard at `rect`: under the strip.
+    /// Where the keys are on the keyboard at `rect`: under the candidates' strip.
     pub(super) fn osk_key_area(&self, rect: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
-        let strip = Size::from((0, self.osk.strip.min(rect.size.h)));
+        let strip = Size::from((0, self.candidates_strip_height().min(rect.size.h)));
         Rectangle::new(rect.loc + strip.to_point(), rect.size - strip)
     }
 

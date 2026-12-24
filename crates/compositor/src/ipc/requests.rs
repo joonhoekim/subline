@@ -136,6 +136,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::PointerButton { .. }
         | Request::PointerAxis { .. }
         | Request::PenTablet { .. }
+        | Request::Candidates(_)
         | Request::DeviceKey { .. }
         | Request::Key { .. }
         | Request::KeyTap { .. }
@@ -424,6 +425,13 @@ impl Subline {
             }
             Request::Power(hook) => {
                 self.power_hook(hook);
+                Ok(Response::Handled)
+            }
+            Request::Candidates(_) if !self.caps.simulated => {
+                Err("made-up candidates are headless only".into())
+            }
+            Request::Candidates(hook) => {
+                self.candidates_hook(hook)?;
                 Ok(Response::Handled)
             }
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),

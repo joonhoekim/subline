@@ -2,12 +2,12 @@ use std::time::Instant;
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
-    utils::{Logical, Point},
+    utils::{Logical, Point, Rectangle},
 };
 use subline_ipc::View;
 
 use super::layout::{Pick, categories_button, search_box};
-use crate::state::Subline;
+use crate::{state::Subline, theme::FONT_BODY};
 
 impl Subline {
     /// The shell's field while it is home's search, not another's (a Wi-Fi password).
@@ -22,6 +22,19 @@ impl Subline {
             (Some(field), true) => field.shown(),
             _ => String::new(),
         }
+    }
+
+    /// Where the search's caret is, while it is typed into at hand.
+    pub fn home_caret(&mut self) -> Option<Rectangle<i32, Logical>> {
+        self.home_search()?;
+        let facts = self.home_facts();
+        let field = search_box(&self.home_frame(&facts)?, facts.text);
+        let w = self.paint.width(&format!("{}|", facts.query), FONT_BODY);
+        let x = field.loc.x + (field.size.w + w) / 2;
+        Some(Rectangle::new(
+            (x, field.loc.y).into(),
+            (0, field.size.h).into(),
+        ))
     }
 
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {

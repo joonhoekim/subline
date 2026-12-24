@@ -397,6 +397,8 @@ pub enum SurfaceId {
     Capture,
     /// The colour picker: as capture mode.
     Picker,
+    /// Candidates by the caret of the shell's own field: over the panels that have one.
+    FieldCandidates,
     /// The card that joins a Wi-Fi network: over the panel it was asked from, in the room above
     /// the keyboard.
     Join,
@@ -415,8 +417,8 @@ pub enum SurfaceId {
     /// The grid's map for a moment after a move, and a window carried into the next cell: over
     /// the windows, fullscreen ones too, and what the cells show.
     MoveMap,
-    /// The Hanja for what is typed, by the text cursor.
-    Hanja,
+    /// Candidates for what is typed: by an app's text cursor, or on the keyboard's strip.
+    Candidates,
     Osk,
     /// Under the keyboard on the display it is up on, with only the top bar and its panels over it:
     /// the input pad.
@@ -494,31 +496,32 @@ pub const SURFACES: &[Surface] = &[
     row(Chooser, None, Some(1), None, Some(5)),
     row(Capture, None, Some(2), None, Some(9)),
     row(Picker, None, Some(3), None, Some(10)),
-    row(Join, None, Some(4), None, Some(12)),
-    row(Overlay, Some("overlay"), Some(9), None, None),
-    row(TopBar, Some("top_bar"), Some(5), Some(7), None),
-    row(Panel, Some("panel"), Some(8), Some(0), Some(4)),
-    row(Banner, None, Some(6), None, None),
+    row(FieldCandidates, None, Some(4), None, None),
+    row(Join, None, Some(5), None, Some(12)),
+    row(Overlay, Some("overlay"), Some(10), None, None),
+    row(TopBar, Some("top_bar"), Some(6), Some(7), None),
+    row(Panel, Some("panel"), Some(9), Some(0), Some(4)),
+    row(Banner, None, Some(7), None, None),
     row(Launch, Some("banner+launch"), None, None, Some(3)),
-    row(Tour, None, Some(7), None, Some(11)),
+    row(Tour, None, Some(8), None, Some(11)),
     row(MoveMap, Some("moves"), None, Some(6), None),
-    row(Hanja, None, Some(10), None, Some(15)),
-    row(Osk, Some("osk"), Some(11), None, Some(0)),
+    row(Candidates, None, Some(11), None, Some(15)),
+    row(Osk, Some("osk"), Some(12), None, Some(0)),
     row(InputPad, Some("input pad"), None, None, None),
-    row(Modal, Some("modal"), Some(12), None, Some(2)),
-    row(Dock, Some("dock"), Some(13), Some(3), None),
-    row(Pip, Some("pip"), Some(14), None, Some(6)),
-    row(DrawerHome, None, Some(15), None, None),
-    row(DrawerBar, None, Some(16), None, None),
-    row(Drawer, Some("drawer"), Some(17), None, Some(13)),
+    row(Modal, Some("modal"), Some(13), None, Some(2)),
+    row(Dock, Some("dock"), Some(14), Some(3), None),
+    row(Pip, Some("pip"), Some(15), None, Some(6)),
+    row(DrawerHome, None, Some(16), None, None),
+    row(DrawerBar, None, Some(17), None, None),
+    row(Drawer, Some("drawer"), Some(18), None, Some(13)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(18), None, None),
-    row(Home, Some("home"), Some(20), None, Some(1)),
+    row(Top, Some("top"), Some(19), None, None),
+    row(Home, Some("home"), Some(21), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(19), Some(5), None),
-    row(Overview, Some("overview"), Some(21), Some(2), None),
-    row(Windows, None, Some(22), Some(4), Some(8)),
+    row(Tiles, None, Some(20), Some(5), None),
+    row(Overview, Some("overview"), Some(22), Some(2), None),
+    row(Windows, None, Some(23), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -625,7 +628,7 @@ impl Subline {
                         .kind
                         .is_some()
             }
-            Hanja => self.hanja_covers(here, pos),
+            Candidates | FieldCandidates => self.candidates_covers(here, id, pos),
             Osk => self.osk_under(pos) || self.osk.menu.is_open(),
             TopBar => self.ssh_menu_covers(here),
             Dock => self.dock_takes(here, pos),
@@ -682,7 +685,7 @@ impl Subline {
             Home => {
                 self.home_wheel(None, delta);
             }
-            Hanja => self.hanja_wheel(delta),
+            Candidates | FieldCandidates => self.candidates_wheel(delta),
             Dock => self.dock_wheel(here, delta),
             Overview => self.overview_wheel(pos, delta),
             Modal => self.greeter_wheel(here, delta),
@@ -739,7 +742,9 @@ impl Subline {
                 let keys = matches!(event, TouchEvent::Down { x, y, .. } if self.join.up_on(&here.output) || (self.osk_under(here.at(x, y)) && !self.panel_covers(here, here.at(x, y))));
                 !keys && self.displays.list[here.display].desk.shell.panel.claims(event)
             }),
-            Hanja => here.is_some_and(|here| self.hanja_claims(here, event)),
+            Candidates | FieldCandidates => {
+                here.is_some_and(|here| self.candidates_claims(here, id, event))
+            }
             Osk => self.osk_claims(event),
             TopBar => here.is_some_and(|here| self.ssh_menu_claims(here, event)),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
@@ -767,7 +772,7 @@ impl Subline {
             (Tour, Some(here)) => self.parts(here, |p| p.tour.touch(&mut p.cx, p.paint, event)),
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
-            (Hanja, Some(here)) => self.hanja_touch(here, event),
+            (Candidates | FieldCandidates, Some(here)) => self.candidates_touch(here, t_us, event),
             (Osk, _) => self.osk_touch(t_us, event),
             (TopBar, Some(here)) => self.ssh_menu_touch(here, event),
             (Modal, here) if self.modal() == Some(ModalKind::Lock) => {
@@ -843,7 +848,7 @@ impl Subline {
                 Picker => self.picker_tick(),
                 Join => self.join_tick(now),
                 EdgeMode => self.edge_mode_tick(now),
-                Hanja => self.hanja_tick(),
+                Candidates => self.candidates_tick(now),
                 Tour => self.tour_tick(now),
                 Pip => self.pip_tick(now),
                 Drawer => self.drawers_tick(now),
@@ -889,6 +894,7 @@ impl Subline {
             Pip => self.pip.animating(),
             Drawer => self.drawers.animating(),
             Tour => self.tour_animating(),
+            Candidates => self.candidates_animating(),
             _ => false,
         })
     }
@@ -970,7 +976,9 @@ impl Subline {
                     }));
                     elements.extend(self.carried_elements(here, renderer, scale));
                 }
-                Hanja => elements.extend(self.hanja_elements(here, renderer, scale)),
+                Candidates | FieldCandidates => {
+                    elements.extend(self.candidates_elements(here, surface.id, renderer, scale))
+                }
                 Osk => {
                     // Down, it will most likely come up first on the first touch display.
                     if here.osk
@@ -1097,18 +1105,72 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, EdgeMode, Chooser, Capture, Picker, Join, Overlay,
-                TopBar, Panel, Banner, Launch, Tour, MoveMap, Hanja, Osk, InputPad, Modal, Dock,
-                Pip, DrawerHome, DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles,
-                Overview, Windows, Bottom, Background, Wallpaper
+                Cursor,
+                DragIcon,
+                Osd,
+                Switcher,
+                EdgeMode,
+                Chooser,
+                Capture,
+                Picker,
+                FieldCandidates,
+                Join,
+                Overlay,
+                TopBar,
+                Panel,
+                Banner,
+                Launch,
+                Tour,
+                MoveMap,
+                Candidates,
+                Osk,
+                InputPad,
+                Modal,
+                Dock,
+                Pip,
+                DrawerHome,
+                DrawerBar,
+                Drawer,
+                Fullscreen,
+                Hints,
+                Top,
+                Home,
+                Cover,
+                Tiles,
+                Overview,
+                Windows,
+                Bottom,
+                Background,
+                Wallpaper
             ]
         );
         assert_eq!(
             claim_order(),
             [
-                EdgeMode, Chooser, Capture, Picker, Join, TopBar, Banner, Tour, Panel, Overlay,
-                Hanja, Osk, Modal, Dock, Pip, DrawerHome, DrawerBar, Drawer, Top, Tiles, Home,
-                Overview, Windows
+                EdgeMode,
+                Chooser,
+                Capture,
+                Picker,
+                FieldCandidates,
+                Join,
+                TopBar,
+                Banner,
+                Tour,
+                Panel,
+                Overlay,
+                Candidates,
+                Osk,
+                Modal,
+                Dock,
+                Pip,
+                DrawerHome,
+                DrawerBar,
+                Drawer,
+                Top,
+                Tiles,
+                Home,
+                Overview,
+                Windows
             ]
         );
         let modal: Vec<SurfaceId> = claim_order()
@@ -1131,7 +1193,7 @@ mod tests {
             ticks(),
             [
                 Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker,
-                Tour, Join, Drawer, EdgeMode, Hanja
+                Tour, Join, Drawer, EdgeMode, Candidates
             ]
         );
         let drawn_in_modal: Vec<SurfaceId> =

@@ -201,10 +201,6 @@ impl Paint {
     }
 
     /// A line in `face`'s font.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the keys and candidates of input languages")
-    )]
     pub fn label_in(
         &mut self,
         text: &str,

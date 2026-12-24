@@ -667,6 +667,19 @@ impl Subline {
     }
 
     /// The room the card is in on `here`, and the card.
+    /// Where the caret of the network's name is on the card.
+    pub fn join_caret(&mut self, here: &Here) -> Option<Rectangle<i32, Logical>> {
+        let card = self.join_card(here)?;
+        let (name, _) = self.join_typed()?;
+        let (rect, _) = card.hits.iter().find(|(_, part)| *part == Part::Name)?;
+        let room = rect.size.w - 2 * SPACE_M;
+        let x = rect.loc.x + SPACE_M + self.paint.width(&name, FONT).min(room);
+        Some(Rectangle::new(
+            (x, rect.loc.y).into(),
+            (0, rect.size.h).into(),
+        ))
+    }
+
     fn join_card(&mut self, here: &Here) -> Option<Card> {
         let open = self
             .join

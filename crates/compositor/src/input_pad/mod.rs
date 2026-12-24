@@ -20,7 +20,7 @@ use crate::{
     look::{Role, pal, role},
     render::ShellElement,
     state::Subline,
-    surfaces::Here,
+    surfaces::{Here, SurfaceId},
     theme::{FONT_LABEL, FONT_SMALL, RADIUS, ROW, SPACE_L, SPACE_XS},
 };
 use trackpad::{Config, PadAction, Trackpad};
@@ -46,6 +46,8 @@ pub struct InputPad {
 enum Part {
     Touchpad,
     Keys,
+    /// The candidates' strip on the keyboard.
+    Candidates,
     Toggle,
     Grid(usize),
     Nothing,
@@ -297,7 +299,10 @@ impl Subline {
             TouchEvent::Down { slot, x, y } => {
                 let at = here.at(x, y);
                 let layout = self.input_pad_layout(&here);
-                let part = if layout.keys.is_some_and(|k| k.to_f64().contains(at))
+                let part = if self.candidates_claims(&here, SurfaceId::Candidates, event) {
+                    self.candidates_touch(&here, t_us, event);
+                    Part::Candidates
+                } else if layout.keys.is_some_and(|k| k.to_f64().contains(at))
                     && self.with_display_at(pad, |s| s.osk_claims(event))
                 {
                     Part::Keys
@@ -328,6 +333,10 @@ impl Subline {
                     self.with_display_at(pad, |s| s.osk_touch(t_us, event));
                     Vec::new()
                 }
+                Some(Part::Candidates) => {
+                    self.candidates_touch(&here, t_us, event);
+                    Vec::new()
+                }
                 Some(Part::Touchpad) => {
                     self.input_pad
                         .trackpad
@@ -341,6 +350,10 @@ impl Subline {
                 match part {
                     Some(Part::Keys) => {
                         self.with_display_at(pad, |s| s.osk_touch(t_us, event));
+                        Vec::new()
+                    }
+                    Some(Part::Candidates) => {
+                        self.candidates_touch(&here, t_us, event);
                         Vec::new()
                     }
                     Some(Part::Touchpad) => self.input_pad.trackpad.up(slot, t_us, &config),
@@ -369,6 +382,12 @@ impl Subline {
             && let Some(pad) = self.input_pad_display()
         {
             self.with_display_at(pad, |s| s.osk_touch(0, TouchEvent::Cancel));
+        }
+        let strip = |(_, part): &(u32, Part)| *part == Part::Candidates;
+        if self.input_pad.fingers.iter().any(strip)
+            && let Some(here) = self.input_pad_display().and_then(|pad| self.here(pad))
+        {
+            self.candidates_touch(&here, 0, TouchEvent::Cancel);
         }
         self.input_pad.fingers.clear();
         let actions = self.input_pad.trackpad.cancel();
