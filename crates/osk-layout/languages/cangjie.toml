@@ -1,0 +1,9 @@
+# Cangjie: each key types the US key in its place.
+version = 1
+name = "倉頡"
+letters = ["手 田 水 口 廿 卜 山 戈 人 心", "日 尸 木 火 土 竹 十 大 中", "重 難 金 女 月 弓 一"]
+types = ["q w e r t y u i o p", "a s d f g h j k l", "z x c v b n m"]
+abc = "倉頡"
+comma = "， 、 ； ："
+period = "。 ？ ！ … 「 」 『 』 《 》 （ ）"
+han = "zh-TW"

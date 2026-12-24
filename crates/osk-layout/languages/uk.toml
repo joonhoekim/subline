@@ -1,0 +1,11 @@
+# From AOSP LatinIME rowkeys_east_slavic*.xml with its Ukrainian letters (Copyright (C) The Android
+# Open Source Project, Apache-2.0), the apostrophe in place of ъ, which Ukrainian does not write.
+version = 1
+name = "Українська"
+letters = ["й ц у к е н г ш щ з х", "ф і в а п р о л д ж є", "я ч с м и т ь б ю"]
+abc = "АБВ"
+period = ". ? ! ; : … — « » №"
+[long]
+"г" = "ґ"
+"і" = "ї"
+"ь" = "ʼ ’"

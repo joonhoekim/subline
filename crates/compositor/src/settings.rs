@@ -93,6 +93,7 @@ impl Subline {
             state.lock_style_poll();
             state.look_poll();
             state.osk_shape_poll();
+            state.osk_languages_poll();
             state.key_sounds_poll();
             state.osk_skin_poll();
             state.cursor_poll();
@@ -187,6 +188,7 @@ impl Subline {
         self.look_choose();
         self.ssh_menu_follow();
         self.osk_shape_choose();
+        self.osk_languages_poll();
         self.osk_style_choose();
         self.key_sounds_choose();
         self.osk_skin_choose();

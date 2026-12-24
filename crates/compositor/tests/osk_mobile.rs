@@ -5,10 +5,10 @@ use std::sync::atomic::Ordering;
 use common::{
     Compositor,
     client::TestWindow,
-    keys::{key_sized, mobile, mobile_char},
+    keys::{Layer, key_sized, mobile, mobile_char, types},
     wait_for,
 };
-use subline_osk_layout::{Action, Layer, Style};
+use subline_osk_layout::{Action, Style};
 
 const MOBILE: &str = "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n";
 
@@ -99,11 +99,7 @@ fn the_keyboard_as_tall_as_set() {
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
-    let tall = |c| {
-        key_sized(Style::Mobile, Layer::Latin, 350.0, move |_, a| {
-            a == Action::Char(c)
-        })
-    };
+    let tall = |c| key_sized(Style::Mobile, Layer::Latin, 350.0, move |_, a| types(a, c));
     compositor.tap(mobile(Layer::Hangul, "한/영"));
     wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
     // q on the taller board stands over where a's row is on the default one.
@@ -114,11 +110,7 @@ fn the_keyboard_as_tall_as_set() {
     });
     compositor.configure("[keyboard]\nstyle_portrait = \"mobile\"\nheight_portrait = 0.7\n");
     compositor.wait_still();
-    let short = |c| {
-        key_sized(Style::Mobile, Layer::Latin, 175.0, move |_, a| {
-            a == Action::Char(c)
-        })
-    };
+    let short = |c| key_sized(Style::Mobile, Layer::Latin, 175.0, move |_, a| types(a, c));
     compositor.tap(short('q'));
     wait_for("qzq", || {
         (*w.text.committed.lock().unwrap() == "qzq").then_some(())
@@ -146,7 +138,7 @@ fn each_key_class_is_told_as_its_sound() {
     compositor.tap(common::keys::key_on(
         Style::Mobile,
         Layer::Hangul,
-        |_, a| a == Action::Space,
+        |_, a| *a == Action::Space,
     ));
     compositor.tap(mobile(Layer::Hangul, "⏎"));
     compositor.tap(mobile(Layer::Hangul, "⌫"));

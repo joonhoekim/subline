@@ -110,6 +110,7 @@ impl Subline {
         let (_, rect) = self.osk_rect()?;
         let view = self.osk_view()?;
         let items = self.osk_menu_items();
+        let rect = self.osk_key_area(rect);
         let centre = rect.loc.x + (open.key.0 + open.key.2 / 2.0) as i32;
         let x = (centre - MENU_W / 2).clamp(
             view.loc.x + SPACE_S,
@@ -182,7 +183,7 @@ impl Subline {
     fn osk_menu_act(&mut self, item: Item) {
         match item {
             Item::Language { hangul } if hangul != self.osk_hangul() => {
-                self.osk_press(Action::Language)
+                self.osk_press(&Action::Language)
             }
             Item::Language { .. } => {}
             Item::Hanja => {

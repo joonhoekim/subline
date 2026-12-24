@@ -1,0 +1,10 @@
+# The twelve keys of a Japanese phone. A key is five kana: tapped, then flicked left, up, right
+# and down.
+version = 1
+name = "日本語"
+kind = "flick"
+letters = ["あいうえお かきくけこ さしすせそ", "たちつてと なにぬねの はひふへほ", "まみむめも や「ゆ」よ らりるれろ", "*kana わをんー〜 、。？！…"]
+abc = "あいう"
+comma = "、 ・ ，"
+period = "。 ？ ！ … 「 」 『 』 〜"
+han = "ja"

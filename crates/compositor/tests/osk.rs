@@ -9,7 +9,6 @@ use common::{
     wait_for,
 };
 use subline_ipc::{Action, Event, FeedbackKind, Request, Response, Socket, View};
-use subline_osk_layout::Layer;
 
 const BACKSPACE: (usize, f64) = (0, 14.0);
 const SPACE: (usize, f64) = (4, 7.75);
@@ -883,7 +882,7 @@ fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
     );
 
     // Held, the language key opens the menu; a row is clicked.
-    compositor.pointer_to(keys::key(Layer::Hangul, "한/영"));
+    compositor.pointer_to(keys::key(keys::Layer::Hangul, "한/영"));
     compositor.send(Request::PointerButton {
         pressed: true,
         secondary: false,

@@ -86,13 +86,21 @@ impl Subline {
         self.osk_form().map(|(_, r)| r.loc.y)
     }
 
-    pub(super) fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
-        layout(
-            &self.osk.arrangement,
-            form,
-            self.osk.board.shown_layer(),
-            (rect.size.w as f64, rect.size.h as f64),
-        )
+    /// Where the keys are on the keyboard at `rect`: under the strip.
+    pub(super) fn osk_key_area(&self, rect: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        let strip = Size::from((0, self.osk.strip.min(rect.size.h)));
+        Rectangle::new(rect.loc + strip.to_point(), rect.size - strip)
+    }
+
+    /// The keyboard's keys as they show, in the key area `area`.
+    pub(super) fn osk_shown_keys(&self, form: Form, area: Rectangle<i32, Logical>) -> View<'_> {
+        let size = (area.size.w as f64, area.size.h as f64);
+        View::new(&self.osk.arrangement, &self.osk.board, form, size)
+    }
+
+    pub(super) fn osk_keys(&self, form: Form, area: Rectangle<i32, Logical>) -> Vec<Key> {
+        self.osk_shown_keys(form, area)
+            .keys(self.osk.board.shown_layer())
     }
 
     /// How far the cell view rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
@@ -318,33 +326,97 @@ impl Subline {
         self.relayout();
     }
 
+    /// The letters the keyboard is to show: which board belongs to the language in use is said
+    /// here alone.
+    fn osk_board_pick(&self) -> Arc<Letters> {
+        let boards = &self.osk.boards;
+        if self.osk.hangul {
+            boards.korean.clone()
+        } else {
+            boards.keymap.clone()
+        }
+    }
+
+    /// A touch or key event begins: until `osk_event_end`, given what this returns, the board
+    /// stays, whatever is picked.
+    pub fn osk_event_begin(&mut self) -> bool {
+        std::mem::replace(&mut self.osk.busy, true)
+    }
+
+    pub fn osk_event_end(&mut self, outer: bool) {
+        self.osk.busy = outer;
+        self.osk_board_settle();
+    }
+
+    /// The board follows the language picked and the place typed into, unless an event is being
+    /// handled. When the letters change, what fingers held is let go of: they landed on other keys.
+    pub(super) fn osk_board_settle(&mut self) {
+        if self.osk.busy {
+            return;
+        }
+        let (letters, keys_only) = (self.osk_board_pick(), self.osk_only_keys());
+        let board = &self.osk.board;
+        let other = !Arc::ptr_eq(&board.letters, &letters);
+        if !other && board.keys_only == keys_only {
+            return;
+        }
+        if other || board.letters.composed() {
+            self.osk_touches_drop();
+        }
+        let board = &mut self.osk.board;
+        board.keys_only = keys_only;
+        if other {
+            board.show(letters);
+        }
+        self.request_redraw();
+    }
+
+    /// The fingers on the keys do nothing more, and what they held is released.
+    fn osk_touches_drop(&mut self) {
+        let outer = std::mem::replace(&mut self.osk.busy, true);
+        self.osk_release_held();
+        self.osk.busy = outer;
+        for touch in &mut self.osk.touches {
+            if touch.menu.is_none() {
+                (touch.done, touch.swiped) = (true, true);
+                (touch.popup, touch.flick) = (None, None);
+            }
+        }
+        self.osk.board.let_go();
+    }
+
     /// Latin keys, or Hangul back.
     pub fn osk_latin(&mut self, latin: bool) {
         self.compose_flush();
-        self.osk.board.set_hangul(!latin);
+        self.osk.hangul = !latin;
+        self.osk.board.letters_back();
+        self.osk_board_settle();
     }
 
     /// Hangul picked with 한/영, for the keyboard and the physical keyboard's composition; where
     /// only keys go the keyboard shows Latin all the same (`osk_latin_only`).
     pub fn osk_hangul(&self) -> bool {
-        self.osk.board.hangul
+        self.osk.hangul
     }
 
     pub fn osk_latin_only(&self) -> bool {
-        self.osk.board.latin_only
+        self.osk.board.keys_only
     }
 
-    /// The letters follow the place typed into: one that takes no text gets keys, Latin ones,
-    /// and the keyboard shows Latin there. The outside input method composes Hangul from keys,
-    /// so with it the pick stands.
-    fn osk_follow_target(&mut self) {
-        let latin_only = !self.typing()
+    /// Where it types takes no text but keys. The outside input method composes from keys, so
+    /// with it the letters picked stand.
+    fn osk_only_keys(&self) -> bool {
+        !self.typing()
             && !self.lock.locked()
-            && self.text_owner() != crate::input::TextOwner::External;
-        if self.osk.board.latin_only != latin_only {
+            && self.text_owner() != crate::input::TextOwner::External
+    }
+
+    /// The letters follow the place typed into: one that takes no text gets keys, and the
+    /// keyboard shows what those type.
+    fn osk_follow_target(&mut self) {
+        if self.osk.board.keys_only != self.osk_only_keys() {
             self.compose_flush();
-            self.osk.board.set_latin_only(latin_only);
-            self.request_redraw();
+            self.osk_board_settle();
         }
     }
 }

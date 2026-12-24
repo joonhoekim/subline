@@ -1,6 +1,10 @@
 //! The built-in on-screen keyboard: drawn by the compositor, which is also the input method.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::BTreeMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::input::{InputTime, KeyState},
@@ -16,8 +20,8 @@ use subline_config::{
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_hangul::Automaton;
 use subline_osk_layout::{
-    Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints,
-    hit, layout, us_char,
+    Action, Arrangement, Board, Form, Gives, Key, Keymap, LEVELS, Language, Latch, Layer, Letters,
+    Stroke, Style, Typed, View, code, hit, is_mark, us_char, us_key,
 };
 
 use crate::look::{
@@ -56,9 +60,9 @@ fn skinned(skin: Option<&Skin>, role: Role) -> [u8; 4] {
 }
 
 /// What a key's sound is for.
-fn class_of(action: Action) -> Class {
+fn class_of(action: &Action) -> Class {
     match action {
-        Action::Char(_) => Class::Letter,
+        Action::Type(_) | Action::CycleKana => Class::Letter,
         Action::Space => Class::Space,
         Action::Enter => Class::Enter,
         Action::Backspace => Class::Backspace,
@@ -71,15 +75,18 @@ fn class_of(action: Action) -> Class {
 /// A key as a sound pack names it: the character it shows, or its action's word.
 fn key_id(key: &Key) -> Option<KeyId> {
     let mut label = key.label.chars();
-    match (key.action, label.next(), label.next()) {
-        (Action::Char(_), Some(c), None) => Some(KeyId::Char(c)),
-        (Action::Char(c), ..) => Some(KeyId::Char(c)),
+    match (&key.action, label.next(), label.next()) {
+        (Action::Type(_), Some(c), None) => Some(KeyId::Char(c)),
+        (Action::Type(typed), ..) => match &typed.gives {
+            Gives::Us(c) => Some(KeyId::Char(*c)),
+            Gives::Text(text) => text.chars().next().map(KeyId::Char),
+        },
         (action, ..) => subline_osk_layout::action_word(action).map(KeyId::Word),
     }
 }
 
-fn layer_of(action: Action) -> Layer {
-    if action == Action::Function {
+fn layer_of(action: &Action) -> Layer {
+    if *action == Action::Function {
         Layer::Function
     } else {
         Layer::Symbols
@@ -98,13 +105,15 @@ const EDGE_GAP: i32 = SPACE_S;
 const MARGIN: i32 = SPACE_M;
 const FONT: f32 = 20.0;
 /// 한/영, sent to an outside input method.
-const KEY_HANGEUL: u32 = 122;
+const KEY_HANGEUL: Stroke = Stroke::plain(122);
 const KEY_HANJA: u32 = 123;
 /// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
 const WORD_FONT: f32 = 14.0;
 /// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.
 const GLYPH_FONT: f32 = 24.0;
 const PREVIEW_FONT: f32 = 38.0;
+/// How far a finger goes on a flick key, in its height, before it picks another than the first.
+const FLICK: f64 = 0.4;
 /// The least a key's label shrinks to on a narrow keyboard.
 const MIN_FONT: f32 = 6.0;
 /// What a long press gives, in a key's top right corner.
@@ -125,6 +134,8 @@ struct Touch {
     away: Option<Away>,
     /// The alternates of a long-pressed character, and the one under the finger.
     popup: Option<Popup>,
+    /// On a flick key, which is this finger's until it lifts.
+    flick: Option<Flick>,
     /// On the keyboard's menu: whether this finger opened it.
     menu: Option<bool>,
 }
@@ -144,6 +155,12 @@ struct Popup {
     picked: Option<usize>,
 }
 
+/// The five characters of the key a finger landed on, and the one it has gone to.
+struct Flick {
+    key: Key,
+    picked: usize,
+}
+
 /// A key let go, fading back; the character it typed rising off its preview.
 struct Fade {
     key: (f64, f64, f64, f64),
@@ -151,8 +168,20 @@ struct Fade {
     at: Instant,
 }
 
+/// The boards the language key goes between.
+struct Boards {
+    korean: Arc<Letters>,
+    keymap: Arc<Letters>,
+}
+
 pub struct Osk {
+    /// What the keys show. Its letters follow `osk_board_pick` once the event at hand is done.
     board: Board,
+    boards: Boards,
+    /// 한/영: the Korean board picked, for the physical keyboard's composition too.
+    hangul: bool,
+    /// A touch or key event is being handled: the board stays as it is until it is done.
+    busy: bool,
     automaton: Automaton,
     /// Called up by hand (control center); stays until put away.
     manual: bool,
@@ -167,10 +196,14 @@ pub struct Osk {
     solids: crate::draw::Solids,
     solids_baked: crate::draw::Solids,
     pub baked: OskBaked,
-    /// The keymap the Latin keys follow and the shape of one's own.
+    /// The board of each form and the shape of one's own.
     arrangement: Arrangement,
-    /// Counts changes of `arrangement`.
+    /// Counts changes of `arrangement` and `boards`.
     rearranged: u64,
+    /// Logical px kept free above the keys, within the keyboard's height, for a strip.
+    strip: i32,
+    /// The language files read, by board, as last looked at.
+    languages: BTreeMap<&'static str, Chosen>,
     /// `keyboard.osk_layout` as last chosen, and its file.
     shape: Chosen,
     pub menu: crate::osk::menu::Menu,
@@ -258,8 +291,12 @@ impl Shading {
 
 impl Default for Osk {
     fn default() -> Self {
+        let boards = Boards::of(Arc::new(Keymap::us()));
         Self {
-            board: Board::default(),
+            board: Board::new(boards.korean.clone()),
+            boards,
+            hangul: true,
+            busy: false,
             automaton: Automaton::new(),
             manual: false,
             dismissed: false,
@@ -272,11 +309,27 @@ impl Default for Osk {
             baked: OskBaked::default(),
             arrangement: Arrangement::default(),
             rearranged: 0,
+            strip: 0,
+            languages: BTreeMap::new(),
             shape: Chosen::default(),
             menu: Default::default(),
             skin_file: Chosen::default(),
             skin: None,
             shaders: Shading::default(),
+        }
+    }
+}
+
+/// The Korean board's name, and its file's.
+const KOREAN: &str = "ko";
+
+impl Boards {
+    fn of(keymap: Arc<Keymap>) -> Self {
+        let korean = Letters::built_in(KOREAN, keymap.clone());
+        let keymap = Arc::new(Letters::of_keymap(keymap));
+        Self {
+            korean: korean.map_or_else(|| keymap.clone(), Arc::new),
+            keymap,
         }
     }
 }
@@ -421,7 +474,7 @@ impl Touch {
     /// Where its key is: where it landed if the key acted then or was long-pressed, else where
     /// the finger is now (a character is the key under the lift).
     fn pressed_at(&self) -> Point<f64, Logical> {
-        if self.done || self.popup.is_some() {
+        if self.done || self.popup.is_some() || self.flick.is_some() {
             self.track.start
         } else {
             self.track.last
@@ -439,7 +492,7 @@ fn preview_rect((x, y, w, h): (f64, f64, f64, f64), width: f64) -> Rectangle<f64
 
 /// A long press's alternates in a row above the key, the first over it.
 fn popup_rect((x, y, w, h): (f64, f64, f64, f64), n: usize, width: f64) -> Rectangle<f64, Logical> {
-    let (cw, ph) = (w.min(h * 1.6).max(h * 1.15), h * 1.3);
+    let (cw, ph) = (w.min(h * 1.6).max(h * 1.15).min(width / n as f64), h * 1.3);
     let pw = cw * n as f64;
     let px = (x + (w - cw) / 2.0).min(width - pw).max(0.0);
     Rectangle::new((px, y - ph + h * 0.04).into(), (pw, ph).into())
@@ -455,6 +508,35 @@ fn popup_cell_rect(r: Rectangle<f64, Logical>, n: usize, i: usize) -> Rectangle<
 
 fn popup_cell(popup: &Popup, i: usize) -> Rectangle<f64, Logical> {
     popup_cell_rect(popup.rect, popup.cells.len(), i)
+}
+
+/// Where the five characters of the flick key at `key` stand, in `Key::flick`'s order: the first
+/// over the key, the others to its sides, above `bottom`.
+fn flick_cells(
+    (x, y, w, h): (f64, f64, f64, f64),
+    (width, bottom): (f64, f64),
+) -> [Rectangle<f64, Logical>; 5] {
+    let (cw, ch) = (w.min(h * 1.3), h * 0.72);
+    let (cx, cy) = (x + (w - cw) / 2.0, y + (h - ch) / 2.0);
+    [(0.0, 0.0), (-1.0, 0.0), (0.0, -1.0), (1.0, 0.0), (0.0, 1.0)].map(|(right, down)| {
+        let at = (
+            (cx + right * cw).clamp(0.0, (width - cw).max(0.0)),
+            (cy + down * ch).min(bottom - ch),
+        );
+        Rectangle::new(at.into(), (cw, ch).into())
+    })
+}
+
+/// Which of a flick key's five a finger gone `by` picks: the first until it has gone `far`.
+fn flick_pick(by: Point<f64, Logical>, far: f64) -> usize {
+    let across = by.x.abs() >= by.y.abs();
+    match (by.x.hypot(by.y) < far, across) {
+        (true, _) => 0,
+        (_, true) if by.x < 0.0 => 1,
+        (_, true) => 3,
+        (_, false) if by.y < 0.0 => 2,
+        (_, false) => 4,
+    }
 }
 
 /// The cell over keyboard-local `x`; none once the finger is well off the row, which types nothing.

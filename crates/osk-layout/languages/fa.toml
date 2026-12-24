@@ -1,0 +1,19 @@
+# From AOSP LatinIME rowkeys_farsi*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0). The non-joiner (U+200C) is first on the comma's long press.
+version = 1
+name = "فارسی"
+direction = "rtl"
+letters = ["ض ص ث ق ف غ ع ه خ ح ج", "ش س ی ب ل ا ت ن م ک گ", "ظ ط ژ ز ر ذ د پ و چ"]
+abc = "ا ب پ"
+comma = "، \u200C ؛"
+period = ". ؟ ! : « » َ ِ ُ ّ ْ ً ٍ"
+digits = "۱ ۲ ۳ ۴ ۵ ۶ ۷ ۸ ۹ ۰"
+[long]
+"ه" = "هٔ ة"
+"ی" = "ئ ي ى"
+"ا" = "آ أ إ ء ٱ"
+"ت" = "ة ـ"
+"ک" = "ك"
+"و" = "ؤ"
+"ع" = "ء"
+"ن" = "ٌ ٰ ٔ ٓ"

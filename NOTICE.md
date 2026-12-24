@@ -25,6 +25,7 @@ Lenovo and Legion are trademarks of Lenovo. Microsoft and Surface are trademarks
 - `crates/languages/tests/words/vi-telex.tsv` holds the test vectors of [fcitx5-unikey](https://github.com/fcitx/fcitx5-unikey) (`test/testunikey.cpp`, Copyright 2021 CSSlayer), GPL-2.0-or-later; the Vietnamese methods are checked against them.
 - The other files of `crates/languages/tests/words/` hold names from Unicode CLDR (`common/main`). Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
 - `crates/symbols/data/symbols.txt` is derived from Unicode CLDR 49.1 annotations (Korean and English) and from `emoji-test.txt` and `UnicodeData.txt` of Unicode 18.0. Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
+- `crates/osk-layout/languages/{ar,cs,el,fa,he,hi,hy,ka,ru,th,uk}.toml` are derived from the keyboards of AOSP LatinIME (<https://android.googlesource.com/platform/packages/inputmethods/LatinIME>). Copyright (C) The Android Open Source Project, Apache-2.0; its text is in `crates/osk-layout/languages/LICENSE-APACHE-2.0.txt`. The files say what was changed.
 
 ## Conversion engines
 

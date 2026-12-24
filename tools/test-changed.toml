@@ -228,6 +228,7 @@ paths = [
 ]
 tests = [
   "osk",
+  "osk_languages",
   "osk_menu",
   "osk_mobile",
   "osk_shader",

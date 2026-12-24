@@ -188,6 +188,7 @@ impl Subline {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;
         let millis = time.millis();
+        let outer = self.osk_event_begin();
         let action = self.keyboard().input(
             self,
             keycode,
@@ -247,6 +248,7 @@ impl Subline {
             _ => {}
         }
         self.field_submit_pending();
+        self.osk_event_end(outer);
     }
 
     fn key_released(

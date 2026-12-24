@@ -1,0 +1,9 @@
+# QWERTY for romaji, with the long vowel mark.
+version = 1
+name = "日本語"
+letters = ["q w e r t y u i o p", "a s d f g h j k l ー", "z x c v b n m"]
+shift = "none"
+abc = "あいう"
+comma = "、 ・ ，"
+period = "。 ？ ！ … 「 」 『 』 〜"
+han = "ja"

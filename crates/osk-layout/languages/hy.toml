@@ -1,0 +1,10 @@
+# From AOSP LatinIME rowkeys_armenian_phonetic*.xml and key_armenian_*.xml (Copyright (C) The
+# Android Open Source Project, Apache-2.0).
+version = 1
+name = "Հայերեն"
+letters = ["է թ փ ձ ջ ր չ ճ ժ ծ", "ք ո ե ռ տ ը ւ ի օ պ", "ա ս դ ֆ գ հ յ կ լ խ", "զ ղ ց վ բ ն մ շ"]
+abc = "ԱԲԳ"
+comma = ", ՝ ; ՛"
+period = "։ . ՞ ՜ ՛ ՝ … ֊ « » ՚ ՟"
+[long]
+"ե" = "և"

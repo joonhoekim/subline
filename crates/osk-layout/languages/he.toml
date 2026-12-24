@@ -1,0 +1,18 @@
+# From AOSP LatinIME rowkeys_hebrew*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0), the punctuation of its first row moved to the comma.
+version = 1
+name = "עברית"
+direction = "rtl"
+letters = ["ק ר א ט ו ן ם פ", "ש ד ג כ ע י ח ל ך ף", "ז ס ב ה נ מ צ ת ץ"]
+abc = "אבג"
+comma = ", ׳ ״ - ; :"
+period = ". ? ! … ־ ₪"
+[long]
+"ג" = "ג׳"
+"ו" = "וֹ וּ ױ װ"
+"י" = "ײ ײַ"
+"ח" = "ח׳"
+"ז" = "ז׳"
+"צ" = "צ׳"
+"ת" = "ת׳"
+"ץ" = "ץ׳"

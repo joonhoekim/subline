@@ -1,0 +1,25 @@
+# From AOSP LatinIME rowkeys_arabic*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0). The vowel signs are on the full stop, lam-alef is two letters.
+version = 1
+name = "العربية"
+direction = "rtl"
+letters = ["ض ص ث ق ف غ ع ه خ ح ج", "ش س ي ب ل ا ت ن م ك ط", "ذ ء ؤ ر ى ة و ز ظ د"]
+abc = "أ ب ج"
+comma = "، ؛"
+period = ". ؟ ! : َ ِ ُ ّ ْ ً ٍ ٌ"
+digits = "١ ٢ ٣ ٤ ٥ ٦ ٧ ٨ ٩ ٠"
+[long]
+"ق" = "ڨ"
+"ف" = "ڤ ڢ ڥ"
+"ه" = "ة"
+"ج" = "چ"
+"ي" = "ئ ى"
+"ب" = "پ"
+"ل" = "لا لأ لإ لآ"
+"ا" = "أ إ آ ء ٱ"
+"ت" = "ة ـ"
+"ك" = "گ"
+"ى" = "ئ"
+"ء" = "أ إ ئ ؤ ٰ ٓ ٔ ٕ"
+"ز" = "ژ"
+"و" = "ؤ"

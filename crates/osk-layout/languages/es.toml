@@ -1,0 +1,13 @@
+# QWERTY with ñ.
+version = 1
+name = "Español"
+letters = ["q w e r t y u i o p", "a s d f g h j k l ñ", "z x c v b n m"]
+comma = ", ¿ ¡ ; :"
+period = ". ? ! ; : … « » · ´"
+[long]
+a = "á ª à"
+e = "é è"
+i = "í ï"
+o = "ó º ò"
+u = "ú ü"
+c = "ç"

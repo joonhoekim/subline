@@ -23,7 +23,6 @@ use common::{
     keys, wait_for,
 };
 use subline_ipc::{Action, Request, Response, View};
-use subline_osk_layout::Layer;
 
 const PORTRAIT: &str = "952x1520";
 const PASSWORD: &str = "qwe";
@@ -603,7 +602,7 @@ fn overview_menu() {
 fn osk_menu() {
     let Some(dir) = kept() else { return };
     let (c, _w) = keyboard_up("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
-    hold(&c, keys::mobile(Layer::Hangul, "한/영"));
+    hold(&c, keys::mobile(keys::Layer::Hangul, "한/영"));
     wait_for("the menu", || {
         (!c.state().osk_menu.is_empty()).then_some(())
     });

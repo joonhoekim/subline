@@ -7,7 +7,6 @@ use std::{path::Path, sync::atomic::Ordering};
 
 use common::{Compositor, client::TestWindow, keys, wait_for};
 use subline_ipc::{Action, ControlHit, ShellState};
-use subline_osk_layout::Layer;
 
 fn up(compositor: &Compositor) {
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
@@ -48,7 +47,7 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
     });
     up(&compositor);
     assert!(compositor.state().osk_hangul);
-    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
+    hold(&compositor, keys::mobile(keys::Layer::Hangul, "한/영"));
     let s = wait_for("the menu open", || {
         Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
     });
@@ -64,7 +63,7 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
     wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
     assert!(compositor.state().osk_menu.is_empty(), "a row closes it");
     compositor.wait_still();
-    compositor.tap(keys::mobile_char(Layer::Latin, 'q'));
+    compositor.tap(keys::mobile_char(keys::Layer::Latin, 'q'));
     wait_for("q", || {
         w.text
             .committed
@@ -75,7 +74,7 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
     });
 
     // The one in use does nothing; a tap elsewhere closes it and types nothing.
-    hold(&compositor, keys::mobile(Layer::Latin, "한/영"));
+    hold(&compositor, keys::mobile(keys::Layer::Latin, "한/영"));
     let s = wait_for("open again", || {
         Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
     });
@@ -84,12 +83,12 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
         compositor.state().osk_menu.is_empty().then_some(())
     });
     assert!(!compositor.state().osk_hangul);
-    hold(&compositor, keys::mobile(Layer::Latin, "한/영"));
+    hold(&compositor, keys::mobile(keys::Layer::Latin, "한/영"));
     wait_for("open again", || {
         (!compositor.state().osk_menu.is_empty()).then_some(())
     });
     let typed = w.text.committed.lock().unwrap().clone();
-    compositor.tap(keys::mobile_char(Layer::Latin, 'w'));
+    compositor.tap(keys::mobile_char(keys::Layer::Latin, 'w'));
     wait_for("closed", || {
         compositor.state().osk_menu.is_empty().then_some(())
     });
@@ -101,7 +100,7 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
     );
 
     // A tap still switches.
-    compositor.tap(keys::mobile(Layer::Latin, "한/영"));
+    compositor.tap(keys::mobile(keys::Layer::Latin, "한/영"));
     wait_for("Hangul", || compositor.state().osk_hangul.then_some(()));
 }
 
@@ -113,12 +112,12 @@ fn the_menu_has_hanja_while_there_is_hangul_to_convert() {
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     up(&compositor);
     for jamo in ['g', 'k', 's'] {
-        compositor.tap(keys::mobile_char(Layer::Hangul, jamo));
+        compositor.tap(keys::mobile_char(keys::Layer::Hangul, jamo));
     }
     wait_for("한", || {
         (*w.text.preedit.lock().unwrap() == "한").then_some(())
     });
-    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
+    hold(&compositor, keys::mobile(keys::Layer::Hangul, "한/영"));
     let s = wait_for("the menu open", || {
         Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
     });
@@ -141,8 +140,8 @@ fn abc_held_on_a_symbol_page_opens_it_too() {
         .start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     up(&compositor);
-    compositor.tap(keys::mobile(Layer::Hangul, "123"));
-    hold(&compositor, keys::mobile(Layer::Symbols, "ABC"));
+    compositor.tap(keys::mobile(keys::Layer::Hangul, "123"));
+    hold(&compositor, keys::mobile(keys::Layer::Symbols, "ABC"));
     wait_for("the menu open", || {
         (!compositor.state().osk_menu.is_empty()).then_some(())
     });
@@ -157,7 +156,7 @@ fn behind_the_lock_there_is_no_menu() {
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.tap((0.5, 0.45));
     up(&compositor);
-    hold(&compositor, keys::key(Layer::Latin, "한/영"));
+    hold(&compositor, keys::key(keys::Layer::Latin, "한/영"));
     compositor.wait_still();
     let s = compositor.state();
     assert!(

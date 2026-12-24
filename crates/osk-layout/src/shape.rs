@@ -11,11 +11,12 @@ const MAX_LONG: usize = 8;
 const WIDTH: (f64, f64) = (0.25, 15.0);
 const UNITS: (f64, f64) = (4.0, 30.0);
 
-/// A page of keys. The Hangul and Latin pages have a shifted twin made from the same keys.
+/// A page of keys. The pages of letters have a shifted twin made from the same keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Page {
-    Hangul,
-    Latin,
+    Letters,
+    /// The letters of a language whose keys are flicked, in place of `Letters`.
+    Flick,
     Symbols,
     Symbols2,
     Function,
@@ -23,8 +24,8 @@ pub enum Page {
 
 impl Page {
     pub const ALL: [Self; 5] = [
-        Self::Hangul,
-        Self::Latin,
+        Self::Letters,
+        Self::Flick,
         Self::Symbols,
         Self::Symbols2,
         Self::Function,
@@ -32,13 +33,29 @@ impl Page {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Hangul => "hangul",
-            Self::Latin => "latin",
+            Self::Letters => "letters",
+            Self::Flick => "flick",
             Self::Symbols => "symbols",
             Self::Symbols2 => "symbols2",
             Self::Function => "function",
         }
     }
+}
+
+/// Which of a language's rows of letters stand at a place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rows {
+    /// Every row but the last, one below the other.
+    Rest,
+    /// The next row not placed yet.
+    Next,
+}
+
+/// A key the language may have its own character for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Comma,
+    Period,
 }
 
 /// What a key is.
@@ -49,9 +66,15 @@ pub enum ShapeKey {
         plain: char,
         shift: Option<char>,
     },
-    /// A key position: shows and types what the keymap says, or is sent as it is.
-    Code(u32),
+    /// A key position: shows what the input method makes of it, else `own` or what the keymap
+    /// says.
+    Code {
+        code: u32,
+        own: Option<(char, Option<char>)>,
+    },
     Action(Action),
+    /// Letters of the language, a key each.
+    Letters(Rows),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -64,9 +87,9 @@ pub struct KeyDef {
     pub width: f64,
     /// Offered on a long press after what the page's `long` finds.
     pub long: Vec<char>,
-    /// A key position there only when the keymap types a letter on it, so a keymap's letters
-    /// are not lost where a board leaves out a US layout's punctuation.
-    pub if_letter: bool,
+    /// Each letter offers on a long press the character in the same row and order on this page.
+    pub long_from: Option<Page>,
+    pub part: Option<Part>,
 }
 
 impl KeyDef {
@@ -77,7 +100,8 @@ impl KeyDef {
             shift_label: None,
             width,
             long: Vec::new(),
-            if_letter: false,
+            long_from: None,
+            part: None,
         }
     }
 }
@@ -103,6 +127,8 @@ pub enum LongFrom {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PageDef {
+    /// The width its rows are spread over, if not the shape's.
+    pub units: Option<f64>,
     pub rows: Vec<RowDef>,
     pub long: Vec<LongFrom>,
 }
@@ -135,6 +161,7 @@ fn action(word: &str) -> Option<Action> {
         "alt" => Action::Mod(Modifier::Alt),
         "super" => Action::Mod(Modifier::Super),
         "letters" => Action::Page(None),
+        "cycle_kana" => Action::CycleKana,
         "symbols_page" => Action::Page(Some(Layer::Symbols)),
         "symbols2_page" => Action::Page(Some(Layer::Symbols2)),
         "function_page" => Action::Page(Some(Layer::Function)),
@@ -148,10 +175,10 @@ fn action(word: &str) -> Option<Action> {
 }
 
 /// The word a shape file (and a sound pack) names `action` by.
-pub fn action_word(action: Action) -> Option<&'static str> {
+pub fn action_word(action: &Action) -> Option<&'static str> {
     action_words()
         .into_iter()
-        .find(|w| self::action(w) == Some(action))
+        .find(|w| self::action(w).as_ref() == Some(action))
 }
 
 /// Every word an action can be named by.
@@ -168,6 +195,7 @@ pub fn action_words() -> Vec<&'static str> {
         "alt",
         "super",
         "letters",
+        "cycle_kana",
         "symbols_page",
         "symbols2_page",
         "function_page",
@@ -221,28 +249,26 @@ fn key(value: &toml::Value, at: &str) -> Result<KeyDef, String> {
         ));
     }
     let table = value.as_table().ok_or_else(|| {
-        format!("{at}: a character in quotes or {{ char = … }}, {{ code = … }}, {{ action = … }}")
+        format!("{at}: a character in quotes or {{ char = … }}, {{ code = … }}, {{ action = … }}, {{ letters = … }}")
     })?;
-    let (mut what, mut shift) = (None, None);
-    let mut def = KeyDef::new(ShapeKey::Code(0), 1.0);
+    let (mut what, mut char, mut shift) = (None, None, None);
+    let mut def = KeyDef::new(ShapeKey::Letters(Rows::Next), 1.0);
     for (name, value) in table {
         let at = format!("{at}.{name}");
         match name.as_str() {
-            "char" | "code" | "action" if what.is_some() => {
-                return Err(format!("{at}: a key is one of char, code and action"));
+            "code" | "action" | "letters" if what.is_some() => {
+                return Err(format!("{at}: a key is one of code, action and letters"));
             }
-            "char" => {
-                what = Some(ShapeKey::Char {
-                    plain: one_char(value, &at)?,
-                    shift: None,
-                })
-            }
+            "char" => char = Some(one_char(value, &at)?),
             "code" => {
                 let code = value
                     .as_integer()
                     .filter(|c| (1..=255).contains(c))
                     .ok_or_else(|| format!("{at}: an evdev key code from 1 to 255"))?;
-                what = Some(ShapeKey::Code(code as u32));
+                what = Some(ShapeKey::Code {
+                    code: code as u32,
+                    own: None,
+                });
             }
             "action" => {
                 let word = value
@@ -252,6 +278,21 @@ fn key(value: &toml::Value, at: &str) -> Result<KeyDef, String> {
                     format!("{at}: {word:?} is not one of {}", actions())
                 })?));
             }
+            "letters" => {
+                what = Some(ShapeKey::Letters(match value.as_str() {
+                    Some("rest") => Rows::Rest,
+                    Some("next") => Rows::Next,
+                    _ => return Err(format!("{at}: rest or next")),
+                }))
+            }
+            "part" => {
+                def.part = Some(match value.as_str() {
+                    Some("comma") => Part::Comma,
+                    Some("period") => Part::Period,
+                    _ => return Err(format!("{at}: comma or period")),
+                })
+            }
+            "long_from" => def.long_from = Some(page_named(value, &at)?),
             "shift" => shift = Some(one_char(value, &at)?),
             "label" => def.label = Some(label(value, &at)?),
             "shift_label" => def.shift_label = Some(label(value, &at)?),
@@ -267,31 +308,47 @@ fn key(value: &toml::Value, at: &str) -> Result<KeyDef, String> {
                     .collect::<Result<_, _>>()?;
             }
             "width" => def.width = number(value, &at, WIDTH, "key units")?,
-            "if_letter" => {
-                def.if_letter = value
-                    .as_bool()
-                    .ok_or_else(|| format!("{at}: true or false"))?
-            }
             other => {
                 return Err(format!(
-                    "{at}: {other} is not a key's; char, shift, code, action, label, shift_label, long, if_letter or width"
+                    "{at}: {other} is not a key's; char, shift, code, action, letters, label, shift_label, long, long_from, part or width"
                 ));
             }
         }
     }
-    def.key = match (what, shift) {
-        (Some(ShapeKey::Char { plain, .. }), shift) => ShapeKey::Char { plain, shift },
-        (Some(_), Some(_)) => return Err(format!("{at}: shift goes with char")),
+    def.key = match (what, char) {
+        (None, Some(plain)) => ShapeKey::Char { plain, shift },
+        (Some(ShapeKey::Code { code, .. }), Some(plain)) => ShapeKey::Code {
+            code,
+            own: Some((plain, shift)),
+        },
+        (Some(_), Some(_)) => {
+            return Err(format!(
+                "{at}: a key is one of char, code, action and letters"
+            ));
+        }
+        (Some(_), None) if shift.is_some() => return Err(format!("{at}: shift goes with char")),
         (Some(what), None) => what,
-        (None, _) => return Err(format!("{at}: one of char, code and action")),
+        (None, None) => return Err(format!("{at}: one of char, code, action and letters")),
     };
-    if def.shift_label.is_some() && !matches!(def.key, ShapeKey::Char { .. }) {
+    let is_char = matches!(def.key, ShapeKey::Char { .. });
+    if def.shift_label.is_some() && !is_char {
         return Err(format!("{at}: shift_label goes with char"));
     }
-    if def.if_letter && !matches!(def.key, ShapeKey::Code(_)) {
-        return Err(format!("{at}: if_letter goes with code"));
+    if def.part.is_some() && !is_char {
+        return Err(format!("{at}: part goes with char"));
+    }
+    if def.long_from.is_some() && !matches!(def.key, ShapeKey::Letters(_)) {
+        return Err(format!("{at}: long_from goes with letters"));
     }
     Ok(def)
+}
+
+fn page_named(value: &toml::Value, at: &str) -> Result<Page, String> {
+    let word = value.as_str().unwrap_or_default();
+    Page::ALL
+        .into_iter()
+        .find(|p| p.name() == word)
+        .ok_or_else(|| format!("{at}: {word:?} is not a page"))
 }
 
 fn rows(value: &toml::Value, at: &str) -> Result<Vec<RowDef>, String> {
@@ -363,28 +420,23 @@ fn page(value: &toml::Value, name: &str) -> Result<PageDef, String> {
     for (key, value) in table {
         match key.as_str() {
             "row" => def.rows = rows(value, &format!("{name}.row"))?,
+            "units" => {
+                def.units = Some(number(value, &format!("{name}.units"), UNITS, "key units")?)
+            }
             "long" => {
                 let list = value
                     .as_array()
                     .ok_or_else(|| format!("{name}.long: [ … ] of shift and page names"))?;
                 for word in list {
-                    let word = word.as_str().unwrap_or_default();
-                    def.long.push(match word {
-                        "shift" => LongFrom::Shift,
-                        _ => LongFrom::Page(
-                            Page::ALL
-                                .into_iter()
-                                .find(|p| p.name() == word)
-                                .ok_or_else(|| {
-                                    format!("{name}.long: {word:?} is not shift or a page")
-                                })?,
-                        ),
+                    def.long.push(match word.as_str() {
+                        Some("shift") => LongFrom::Shift,
+                        _ => LongFrom::Page(page_named(word, &format!("{name}.long"))?),
                     });
                 }
             }
             other => {
                 return Err(format!(
-                    "{name}.{other}: not a page's; [[{name}.row]] or long"
+                    "{name}.{other}: not a page's; [[{name}.row]], units or long"
                 ));
             }
         }
@@ -392,17 +444,47 @@ fn page(value: &toml::Value, name: &str) -> Result<PageDef, String> {
     if def.rows.is_empty() {
         return Err(format!("{name}: no [[{name}.row]]"));
     }
+    let placed: Vec<Rows> = def
+        .rows
+        .iter()
+        .flat_map(|r| &r.keys)
+        .filter_map(|k| match k.key {
+            ShapeKey::Letters(rows) => Some(rows),
+            ShapeKey::Char { .. } | ShapeKey::Code { .. } | ShapeKey::Action(_) => None,
+        })
+        .collect();
+    // A board may have one row of letters or four: none may be left without a place.
+    let whole = match name {
+        "letters" => placed.is_empty() || placed == [Rows::Rest, Rows::Next],
+        "flick" => placed == [Rows::Next; 4],
+        _ => placed.is_empty(),
+    };
+    if !whole {
+        return Err(format!(
+            "{name}: letters are \"rest\" and then \"next\" on [letters], four times \"next\" on [flick], and nowhere else"
+        ));
+    }
+    let alone = |r: &RowDef| {
+        r.keys.len() == 1
+            || !r
+                .keys
+                .iter()
+                .any(|k| k.key == ShapeKey::Letters(Rows::Rest))
+    };
+    if !def.rows.iter().all(alone) {
+        return Err(format!("{name}: letters = \"rest\" has a row to itself"));
+    }
     Ok(def)
 }
 
-/// Reads a shape (`version = 2`): pages `[hangul]`, `[latin]`, `[symbols]`, `[symbols2]` and
+/// Reads a shape (`version = 3`): pages `[letters]`, `[flick]`, `[symbols]`, `[symbols2]` and
 /// `[function]`, each with `[[<page>.row]]`.
 pub fn parse(text: &str) -> Result<Shape, String> {
     let table: toml::Table = text
         .parse()
         .map_err(|e: toml::de::Error| format!("TOML: {}", e.message()))?;
-    if table.get("version").and_then(|v| v.as_integer()) != Some(2) {
-        return Err("version: 2".into());
+    if table.get("version").and_then(|v| v.as_integer()) != Some(3) {
+        return Err("version: 3".into());
     }
     let mut shape = Shape::default();
     for (key, value) in &table {
@@ -418,7 +500,7 @@ pub fn parse(text: &str) -> Result<Shape, String> {
             }
             other => {
                 return Err(format!(
-                    "{other}: not a key of a keyboard shape; version, name, units, [hangul], [latin], [symbols], [symbols2] or [function]"
+                    "{other}: not a key of a keyboard shape; version, name, units, [letters], [flick], [symbols], [symbols2] or [function]"
                 ));
             }
         }
@@ -436,17 +518,17 @@ mod tests {
     #[test]
     fn a_shape_reads_its_keys() {
         let shape = parse(
-            r#"version = 2
+            r#"version = 3
 name = "mine"
-[latin]
-[[latin.row]]
+[letters]
+[[letters.row]]
 keys = ["q", { char = "ä", shift = "Ä" }, { code = 16 }, { action = "backspace", width = 2 }]
-[[latin.row]]
+[[letters.row]]
 keys = [{ action = "esc", label = "Esc!" }, { action = "space", width = 6.5 }]
 "#,
         )
         .unwrap();
-        let rows = &shape.page(Page::Latin).unwrap().rows;
+        let rows = &shape.page(Page::Letters).unwrap().rows;
         assert_eq!(
             rows[0].keys[0],
             KeyDef::new(
@@ -464,7 +546,13 @@ keys = [{ action = "esc", label = "Esc!" }, { action = "space", width = 6.5 }]
                 shift: Some('Ä')
             }
         );
-        assert_eq!(rows[0].keys[2].key, ShapeKey::Code(16));
+        assert_eq!(
+            rows[0].keys[2].key,
+            ShapeKey::Code {
+                code: 16,
+                own: None
+            }
+        );
         assert_eq!(
             rows[0].keys[3],
             KeyDef::new(ShapeKey::Action(Action::Backspace), 2.0)
@@ -480,62 +568,68 @@ keys = [{ action = "esc", label = "Esc!" }, { action = "space", width = 6.5 }]
         let broken = |text: &str| parse(text).unwrap_err();
         assert!(broken("").contains("version"));
         assert!(
-            broken("version = 1\n[latin]\n[[latin.row]]\nkeys = [\"a\"]\n").contains("version")
+            broken("version = 2\n[letters]\n[[letters.row]]\nkeys = [\"a\"]\n").contains("version")
         );
         assert!(
-            broken("version = 2\ncolour = 1\n[latin]\n[[latin.row]]\nkeys = [\"a\"]\n")
+            broken("version = 3\ncolour = 1\n[letters]\n[[letters.row]]\nkeys = [\"a\"]\n")
                 .contains("colour")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [\"ab\"]\n")
-                .contains("latin.row 1, key 1")
+            broken("version = 3\n[letters]\n[[letters.row]]\nkeys = [\"ab\"]\n")
+                .contains("letters.row 1, key 1")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ action = \"jump\" }]\n")
+            broken("version = 3\n[letters]\n[[letters.row]]\nkeys = [{ action = \"jump\" }]\n")
                 .contains("jump")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ char = \"a\", code = 30 }]\n")
+            broken("version = 3\n[letters]\n[[letters.row]]\nkeys = [{ action = \"esc\", code = 30 }]\n")
                 .contains("one of")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ code = 30, shift = \"A\" }]\n")
-                .contains("shift goes with char")
+            broken(
+                "version = 3\n[letters]\n[[letters.row]]\nkeys = [{ code = 30, shift = \"A\" }]\n"
+            )
+            .contains("shift goes with char")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ char = \"a\", width = 99 }]\n")
-                .contains("width")
+            broken(
+                "version = 3\n[letters]\n[[letters.row]]\nkeys = [{ char = \"a\", width = 99 }]\n"
+            )
+            .contains("width")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nkeys = [{ char = \"a\", size = 2 }]\n")
-                .contains("size")
+            broken(
+                "version = 3\n[letters]\n[[letters.row]]\nkeys = [{ char = \"a\", size = 2 }]\n"
+            )
+            .contains("size")
         );
     }
 
     #[test]
     fn a_shape_writes_pages() {
         let shape = parse(
-            r#"version = 2
+            r#"version = 3
 units = 10
 [symbols]
 [[symbols.row]]
 keys = ["1", "2"]
-[hangul]
+[letters]
 long = ["shift", "symbols"]
-[[hangul.row]]
+[[letters.row]]
 split = 1
 keys = [{ char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ", long = ["1"] }, "w"]
 "#,
         )
         .unwrap();
         assert_eq!(shape.units, Some(10.0));
-        let hangul = shape.page(Page::Hangul).unwrap();
+        let letters = shape.page(Page::Letters).unwrap();
         assert_eq!(
-            hangul.long,
+            letters.long,
             [LongFrom::Shift, LongFrom::Page(Page::Symbols)]
         );
-        assert_eq!(hangul.rows[0].split, Some(1));
-        let q = &hangul.rows[0].keys[0];
+        assert_eq!(letters.rows[0].split, Some(1));
+        let q = &letters.rows[0].keys[0];
         assert_eq!(
             (
                 q.label.as_deref(),
@@ -544,22 +638,22 @@ keys = [{ char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ", long = ["
             ),
             (Some("ㅂ"), Some("ㅃ"), ['1'].as_slice())
         );
-        assert!(shape.page(Page::Latin).is_none());
+        assert!(shape.page(Page::Flick).is_none());
         let broken = |text: &str| parse(text).unwrap_err();
         assert!(
-            broken("version = 2\n[[row]]\nkeys = [\"a\"]\n").contains("row"),
+            broken("version = 3\n[[row]]\nkeys = [\"a\"]\n").contains("row"),
             "no bare rows"
         );
         assert!(
-            broken("version = 2\n[latin]\nlong = [\"emoji\"]\n[[latin.row]]\nkeys = [\"a\"]\n")
+            broken("version = 3\n[letters]\nlong = [\"emoji\"]\n[[letters.row]]\nkeys = [\"a\"]\n")
                 .contains("emoji")
         );
         assert!(
-            broken("version = 2\n[latin]\n[[latin.row]]\nsplit = 2\nkeys = [\"a\", \"b\"]\n")
+            broken("version = 3\n[letters]\n[[letters.row]]\nsplit = 2\nkeys = [\"a\", \"b\"]\n")
                 .contains("split")
         );
-        assert!(broken("version = 2\n[latin]\n").contains("no [[latin.row]]"));
-        assert!(broken("version = 2\n").contains("no page"));
+        assert!(broken("version = 3\n[letters]\n").contains("no [[letters.row]]"));
+        assert!(broken("version = 3\n").contains("no page"));
     }
 
     #[test]

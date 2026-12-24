@@ -1,0 +1,21 @@
+# From AOSP LatinIME rowkeys_qwertz*.xml and its Czech long presses (Copyright (C) The Android Open
+# Source Project, Apache-2.0), cut down to the letters Czech and Slovak write.
+version = 1
+name = "Čeština"
+letters = ["q w e r t z u i o p", "a s d f g h j k l", "y x c v b n m"]
+period = ". ? ! ; : … „ “ § °"
+[long]
+e = "ě é"
+r = "ř ŕ"
+t = "ť"
+z = "ž"
+u = "ů ú"
+i = "í"
+o = "ó ô ö"
+a = "á ä"
+s = "š"
+d = "ď"
+l = "ľ ĺ"
+y = "ý"
+c = "č"
+n = "ň"

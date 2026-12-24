@@ -1,0 +1,8 @@
+# Two-set Korean (KS X 5002): each key types the US key in its place, from which the letters are
+# composed.
+version = 1
+name = "한국어"
+reviewed = true
+letters = ["ㅂ ㅈ ㄷ ㄱ ㅅ ㅛ ㅕ ㅑ ㅐ ㅔ", "ㅁ ㄴ ㅇ ㄹ ㅎ ㅗ ㅓ ㅏ ㅣ", "ㅋ ㅌ ㅊ ㅍ ㅠ ㅜ ㅡ"]
+shift = ["ㅃ ㅉ ㄸ ㄲ ㅆ ㅛ ㅕ ㅑ ㅒ ㅖ", "ㅁ ㄴ ㅇ ㄹ ㅎ ㅗ ㅓ ㅏ ㅣ", "ㅋ ㅌ ㅊ ㅍ ㅠ ㅜ ㅡ"]
+types = ["q w e r t y u i o p", "a s d f g h j k l", "z x c v b n m"]

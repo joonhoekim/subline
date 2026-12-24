@@ -1,0 +1,13 @@
+# QWERTY for Telex and VNI; the letters and tones are on long presses as well.
+version = 1
+name = "Tiếng Việt"
+letters = ["q w e r t y u i o p", "a s d f g h j k l", "z x c v b n m"]
+period = ". ? ! ; : … ₫"
+[long]
+a = "ă â á à ả ã ạ"
+d = "đ"
+e = "ê é è ẻ ẽ ẹ"
+i = "í ì ỉ ĩ ị"
+o = "ô ơ ó ò ỏ õ ọ"
+u = "ư ú ù ủ ũ ụ"
+y = "ý ỳ ỷ ỹ ỵ"
