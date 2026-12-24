@@ -5,10 +5,12 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
+use subline_ipc::Action;
+
 use common::{
     Compositor,
     client::{Ask, ContentHint, ContentPurpose, Input, Moment, TestWindow},
-    input_method::{Grabbed, InputMethod},
+    input_method::{Grabbed, InputMethod, Told},
     wait_for,
 };
 
@@ -220,6 +222,27 @@ fn the_osk_types_keys_into_the_input_method() {
         "",
         "the OSK left composing to the input method"
     );
+}
+
+/// fcitx5 drops its word as it hears of another window.
+#[test]
+fn it_hears_of_the_other_window_before_it_composes_there() {
+    let (compositor, _w) = typing("version = 1\n");
+    let other = TestWindow::open_typing(&compositor.wayland, "test.other", 0xff202020);
+    wait_for("text input entered", || {
+        other.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    let im = active(&compositor);
+    for to in [Action::FocusLeft, Action::FocusRight] {
+        compositor.wait_still();
+        im.log.places.lock().unwrap().clear();
+        compositor.action(to);
+        let told = wait_for("both windows and the text input told", || {
+            let told = im.log.places.lock().unwrap().clone();
+            (told.len() >= 3).then_some(told)
+        });
+        assert_eq!(told, [Told::Window, Told::Window, Told::Activated]);
+    }
 }
 
 #[test]

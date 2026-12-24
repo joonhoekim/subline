@@ -329,6 +329,27 @@ fn a_word_begun_after_the_field_was_enabled_anew_stays() {
     committed(&w, "한");
 }
 
+/// GTK enables again as it hears of a click, by which time a word may have begun.
+#[test]
+fn a_word_begun_before_the_app_answered_the_click_goes_on() {
+    let (c, w) = typing("ko");
+    c.pointer_to((0.5, 0.4));
+    types(&c, &HAN);
+    preedit(&w, "한");
+    c.click();
+    committed(&w, "한");
+    c.key(HAN[0]);
+    preedit(&w, "ㅎ");
+    for _ in 0..2 {
+        w.ask_now(Ask::Enable);
+        w.caught_up();
+    }
+    types(&c, &HAN[1..]);
+    preedit(&w, "한");
+    c.key(SPACE);
+    committed(&w, "한한");
+}
+
 /// kitty takes no text once the keyboard left it.
 #[test]
 fn the_word_comes_before_the_keyboard_leaves() {

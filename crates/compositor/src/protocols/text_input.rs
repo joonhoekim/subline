@@ -395,15 +395,20 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         }
         match request {
             zwp_text_input_v3::Request::Enable => {
+                let disabled = i.pending.enable == Some(false);
                 // Enabling starts from a clean state (text-input-v3).
                 i.pending = Pending {
                     enable: Some(true),
                     ..Pending::default()
                 };
                 // Its commit may come only with the next change (Firefox's comes with the first
-                // letter typed): what is composed by then belongs to the lifetime that begins here,
-                // whether or not it was disabled just before.
-                if i.enabled {
+                // letter typed): what is composed by then belongs to the lifetime that begins here.
+                // But a word begun before a slow app answered a click goes on: the click ended the
+                // one before it. Each click of two is answered. Disabled first, the field may be
+                // another.
+                let begun = state.input.keys.enable_due && state.languages.is_open();
+                state.input.keys.enable_due = begun;
+                if i.enabled && (disabled || !begun) {
                     state.text_input_changed(true, true);
                 }
             }

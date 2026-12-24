@@ -32,6 +32,8 @@ pub struct Keys {
     pub mod_key: ModKey,
     pub bindings: Vec<crate::action::Binding>,
     pub field_told: FieldTold,
+    /// A click, a tap or Tab went to the app, which may yet enable its text input for it.
+    pub enable_due: bool,
 }
 
 impl Default for Keys {
@@ -44,6 +46,7 @@ impl Default for Keys {
             mod_key: ModKey::Super,
             bindings: crate::action::bindings(&[]).0,
             field_told: FieldTold::Known,
+            enable_due: false,
         }
     }
 }
@@ -145,6 +148,7 @@ impl Subline {
     /// A click, a tap or Tab went to the app: engines and the outside input method hear nothing
     /// until it tells what is typed into, or has had the time to.
     pub fn field_untold(&mut self) {
+        self.input.keys.enable_due = true;
         // A terminal has one field.
         if self.text_inputs.focus().is_none()
             || self.text_inputs.content() == Some(Content::Terminal)

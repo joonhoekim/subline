@@ -304,6 +304,7 @@ impl Subline {
     ) {
         self.text_inputs.set_focus(surface);
         self.input.keys.field_told = FieldTold::Known;
+        self.input.keys.enable_due = false;
         self.input_method_sync();
         self.osk_aim();
         self.osk_board_settle();

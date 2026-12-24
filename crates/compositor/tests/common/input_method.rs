@@ -17,7 +17,7 @@ use std::{
 
 use smithay_client_toolkit::shm::{Shm, ShmHandler, slot::SlotPool};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, WEnum,
+    Connection, Dispatch, QueueHandle, WEnum, event_created_child,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_compositor::WlCompositor, wl_registry::WlRegistry, wl_seat::WlSeat, wl_shm,
@@ -36,6 +36,10 @@ use wayland_protocols_misc::{
         zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
     },
 };
+use wayland_protocols_wlr::foreign_toplevel::v1::client::{
+    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+    zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+};
 
 /// What the input method heard.
 #[derive(Default)]
@@ -49,10 +53,19 @@ pub struct ImLog {
     pub grabbed: Mutex<Vec<Grabbed>>,
     /// The texts around the cursor it was told, in order.
     pub surrounding: Mutex<Vec<String>>,
+    /// Whom it composes for and which window has the keyboard, in the order it was told.
+    pub places: Mutex<Vec<Told>>,
     /// Keymaps given to the grab.
     pub keymaps: AtomicU32,
     /// The text cursor, popup-local, last told to the popup.
     pub rectangle: Mutex<Option<(i32, i32, i32, i32)>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Activated,
+    /// The state of a window.
+    Window,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +187,9 @@ fn run(
     let vk_manager: ZwpVirtualKeyboardManagerV1 = globals
         .bind(&qh, 1..=1, ())
         .expect("zwp_virtual_keyboard_manager_v1");
+    let _windows: ZwlrForeignToplevelManagerV1 = globals
+        .bind(&qh, 1..=1, ())
+        .expect("zwlr_foreign_toplevel_manager_v1");
     let shm = Shm::bind(&globals, &qh).unwrap();
     let mut pool = SlotPool::new(64 * 64 * 4, &shm).unwrap();
     let im = manager.get_input_method(&seat, &qh, ());
@@ -301,7 +317,10 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwp_input_method_v2::Event::Activate => state.log.active.store(true, Ordering::Relaxed),
+            zwp_input_method_v2::Event::Activate => {
+                state.log.places.lock().unwrap().push(Told::Activated);
+                state.log.active.store(true, Ordering::Relaxed)
+            }
             zwp_input_method_v2::Event::Deactivate => {
                 state.log.active.store(false, Ordering::Relaxed)
             }
@@ -354,6 +373,35 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
                 state.log.grabbed.lock().unwrap().push(grabbed);
             }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &ZwlrForeignToplevelManagerV1,
+        _: zwlr_foreign_toplevel_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+
+    event_created_child!(State, ZwlrForeignToplevelManagerV1, [zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ())]);
+}
+
+impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_foreign_toplevel_handle_v1::Event::State { .. } = event {
+            state.log.places.lock().unwrap().push(Told::Window);
         }
     }
 }
