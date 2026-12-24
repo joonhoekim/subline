@@ -152,9 +152,20 @@ fn a_program_that_is_not_there_does_not_start() {
 fn a_dropped_link_ends_the_helper_and_its_temporary_profile() {
     let home = Home::new("dropped");
     let typist = fake(&home);
-    assert_eq!(std::fs::read_dir(home.run()).unwrap().count(), 1);
+    let left = || std::fs::read_dir(home.temporary()).unwrap().count();
+    assert_eq!(left(), 1);
     typist.leave();
-    assert_eq!(std::fs::read_dir(home.run()).unwrap().count(), 0);
+    assert_eq!(left(), 0);
+}
+
+#[test]
+fn what_others_keep_beside_a_temporary_profile_stays() {
+    let home = Home::new("beside");
+    let backup = home.run().join("subline-ime-backup");
+    std::fs::create_dir(&backup).unwrap();
+    std::fs::write(backup.join("lock"), "").unwrap();
+    fake(&home).leave();
+    assert!(exists(&backup.join("lock")));
 }
 
 #[test]
@@ -163,13 +174,14 @@ fn a_killed_parent_takes_the_helper_with_it() {
 }
 
 #[test]
-fn forgetting_deletes_all_but_waits_for_no_other_session() {
+fn forgetting_deletes_all_that_was_learned_but_waits_for_no_other_session() {
     use std::os::unix::fs::PermissionsExt;
     let home = Home::new("forget");
     assert!(home.command(&["--forget"]).status.success(), "nothing yet");
     let learned = home.learned();
     std::fs::create_dir_all(learned.join("rime/x.userdb")).unwrap();
     std::fs::write(learned.join("rime/x.userdb/log"), "x").unwrap();
+    std::fs::write(learned.join("not-ours"), "x").unwrap();
 
     let lock = std::fs::File::create(learned.join("lock")).unwrap();
     lock.lock().unwrap();
@@ -181,6 +193,7 @@ fn forgetting_deletes_all_but_waits_for_no_other_session() {
     drop(lock);
     assert!(home.command(&["--forget"]).status.success());
     assert!(!exists(&learned.join("rime")));
+    assert!(exists(&learned.join("not-ours")));
     let mode = std::fs::metadata(&learned).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);
 }

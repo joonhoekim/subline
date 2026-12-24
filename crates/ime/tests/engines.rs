@@ -346,7 +346,7 @@ fn a_second_session_types_and_learns_nothing() {
     assert_eq!(home.command(&["--forget"]).status.code(), Some(1));
     second.leave();
     first.leave();
-    let left = std::fs::read_dir(home.run()).unwrap().count();
+    let left = std::fs::read_dir(home.temporary()).unwrap().count();
     assert_eq!(left, 0, "the second one's profile is gone");
 }
 
@@ -470,7 +470,7 @@ fn the_probe_converts_with_every_engine_and_says_what_is_wrong() {
 
     // With files OpenCC cannot read librime goes on, and gives traditional characters as simplified.
     let whole = std::path::PathBuf::from(std::env::var_os("SUBLINE_IME_DATA").unwrap());
-    let broken = home.run().join("broken");
+    let broken = home.temporary().join("broken");
     std::fs::create_dir_all(broken.join("rime/opencc")).unwrap();
     let link = |name: &str| {
         if exists(&whole.join(name)) {

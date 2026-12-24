@@ -144,6 +144,9 @@ fn words(value: &toml::Value, at: &str, most: usize) -> Result<Vec<String>, Stri
     if words.is_empty() || words.len() > most {
         return Err(format!("{at}: from 1 to {most} keys"));
     }
+    if words.iter().any(|w| w.contains(char::is_control)) {
+        return Err(format!("{at}: no control characters"));
+    }
     Ok(words)
 }
 

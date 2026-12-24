@@ -558,6 +558,8 @@ impl<'a> View<'a> {
         let mut taken: Vec<(&RowDef, Option<usize>)> = Vec::new();
         for r in &def.rows {
             match letters_in(r) {
+                // A layout may type no letters.
+                Some(_) if language.rows.is_empty() => {}
                 Some((_, Rows::Rest)) => {
                     let rest = language.rows.len() - 1;
                     taken.extend((next..rest).map(|at| (r, Some(at))));

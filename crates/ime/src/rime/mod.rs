@@ -62,7 +62,7 @@ impl Rime {
         .ok_or_else(|| refused("librime is too old".into()))?;
 
         let user = profile
-            .engine_dir("rime")
+            .engine_dir(crate::profile::RIME)
             .map_err(|error| refused(error.to_string()))?;
         let staged = user.join("build");
         std::fs::create_dir_all(&staged)

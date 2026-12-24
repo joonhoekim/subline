@@ -380,6 +380,7 @@ fn a_file_with_anything_unknown_is_broken() {
         ("direction = \"up\"", "direction"),
         ("kind = \"flick\"", "4 rows"),
         ("[long]\nc = \"ç\"", "long.c"),
+        ("comma = \", a\\u0000b\"", "control"),
     ] {
         let why = broken(&format!("{ok}{more}\n"));
         assert!(why.contains(told), "{more}: {why}");
@@ -391,4 +392,28 @@ fn a_file_with_anything_unknown_is_broken() {
         "a ".repeat(14)
     );
     assert!(broken(&wide).contains("13"));
+}
+
+/// xkeyboard-config has a layout, `empty`, that types nothing.
+#[test]
+fn a_layout_without_letters_has_a_board() {
+    let letters = Letters::of_keymap(Arc::new(Keymap::new("Empty", [], None)));
+    for style in Style::ALL {
+        let arrangement = Arrangement {
+            style,
+            ..Arrangement::FULL
+        };
+        for form in [Form::Full, Form::Split] {
+            let view = View {
+                arrangement: &arrangement,
+                letters: &letters,
+                keys_only: false,
+                form,
+                size: (1000.0, 250.0),
+            };
+            for layer in [Layer::Letters, Layer::LettersShift, Layer::Symbols] {
+                assert!(!view.keys(layer).is_empty(), "{form:?} {layer:?}");
+            }
+        }
+    }
 }

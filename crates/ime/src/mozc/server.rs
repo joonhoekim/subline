@@ -32,7 +32,7 @@ impl Server {
             return Err(Fault::Refused("mozc is not installed".into()));
         }
         let cannot = |error: Error| Fault::Refused(format!("mozc does not start: {error}"));
-        let dir = profile.engine_dir("mozc").map_err(cannot)?;
+        let dir = profile.engine_dir(crate::profile::MOZC).map_err(cannot)?;
         // One left by a server that was killed may name the very process that starts now.
         let info = dir.join(".session.ipc");
         let _ = std::fs::remove_file(&info);

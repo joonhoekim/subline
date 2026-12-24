@@ -10,7 +10,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const LOCK: &str = "lock";
-const TEMPORARY: &str = "subline-ime-";
+const TEMPORARY: &str = "subline-ime";
+
+/// The engines' own directories in it: all there is to delete.
+pub const MOZC: &str = "mozc";
+pub const RIME: &str = "rime";
+const LEARNED: [&str; 2] = [MOZC, RIME];
 
 /// A helper that was just let go of, or killed, is gone by then. Any other is another session's.
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -62,8 +67,11 @@ impl Profile {
             .iter()
             .find_map(|name| std::env::var_os(name).filter(|dir| Path::new(dir).is_dir()))
             .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+        // Safety: a system call without arguments.
+        let parent = parent.join(format!("{TEMPORARY}-{}", unsafe { libc::geteuid() }));
+        private_dir(&parent)?;
         sweep(&parent);
-        let name = parent.join(format!("{TEMPORARY}XXXXXX"));
+        let name = parent.join("XXXXXX");
         let name = CString::new(name.into_os_string().into_vec())?.into_raw();
         // Safety: mkdtemp writes over the X in place, and the string goes back to its owner.
         let (made, name) = unsafe {
@@ -126,17 +134,15 @@ pub fn forget() -> Result<(), String> {
         ErrorKind::WouldBlock => "busy: another session is using it".to_string(),
         _ => failed(error),
     })?;
-    for entry in std::fs::read_dir(profile.dir()).map_err(failed)? {
-        let entry = entry.map_err(failed)?;
-        if entry.file_name() == LOCK {
-            continue;
-        }
-        let is_dir = entry.file_type().map_err(failed)?.is_dir();
-        if is_dir {
-            std::fs::remove_dir_all(entry.path()).map_err(failed)?;
-        } else {
-            std::fs::remove_file(entry.path()).map_err(failed)?;
-        }
+    for name in LEARNED {
+        let path = profile.dir().join(name);
+        let gone = match std::fs::symlink_metadata(&path) {
+            Ok(found) if found.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => std::fs::remove_file(&path),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        };
+        gone.map_err(failed)?;
     }
     Ok(())
 }
@@ -177,18 +183,13 @@ fn sweep(parent: &Path) {
         return;
     };
     for entry in entries.flatten() {
-        if !entry
-            .file_name()
-            .as_bytes()
-            .starts_with(TEMPORARY.as_bytes())
-        {
-            continue;
-        }
         let lock = OpenOptions::new()
             .write(true)
             .custom_flags(libc::O_NOFOLLOW)
             .open(entry.path().join(LOCK));
-        if lock.is_ok_and(|lock| lock.try_lock().is_ok()) {
+        if let Ok(lock) = lock
+            && lock.try_lock().is_ok()
+        {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }

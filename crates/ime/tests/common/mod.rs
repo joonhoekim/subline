@@ -36,6 +36,13 @@ impl Home {
         self.0.join("run")
     }
 
+    /// Where the temporary profiles are.
+    pub fn temporary(&self) -> PathBuf {
+        // Safety: a system call without arguments.
+        let own = format!("subline-ime-{}", unsafe { libc::geteuid() });
+        self.run().join(own)
+    }
+
     pub fn env(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
         vec![
             ("HOME".into(), self.0.clone().into()),
