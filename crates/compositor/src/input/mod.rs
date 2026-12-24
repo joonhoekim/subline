@@ -24,7 +24,7 @@ use subline_gesture::TouchEvent;
 pub use device_keys::DeviceKey;
 pub use devices::scroll_factor;
 pub use edge_continue::EdgeContinues;
-pub use keyboard::{Keys, TextOwner, XKB_START};
+pub use keyboard::{Keys, TextOwner};
 pub use lag::Lag;
 pub use switch::Switches;
 pub use synthetic::SyntheticPen;

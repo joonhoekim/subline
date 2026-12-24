@@ -337,7 +337,7 @@ fn the_text_outlives_the_app_that_copied_it() {
 
 #[test]
 fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
-    let c = Compositor::start("952x1520");
+    let c = Compositor::korean("952x1520").start();
     let mut app = App::open(&c, "test.paster");
     for t in ["안녕 세상", "another line", "안녕하세요"] {
         app.copy(t, false);

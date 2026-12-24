@@ -61,10 +61,10 @@ fn made_up_input_is_on_the_devices_clock() {
     );
 }
 
-/// `keyboard.xkb_layout` makes a new keymap at once: bindings follow the keys' new symbols, and a
+/// The layouts of `keyboard.languages` make a new keymap at once: bindings follow the keys' new symbols, and a
 /// layout xkb does not know leaves the one before.
 #[test]
-fn the_keymap_follows_the_layout_knob() {
+fn the_keymap_follows_the_languages() {
     const META: u32 = 125;
     const Y: u32 = 21;
     const Z: u32 = 44;
@@ -77,12 +77,12 @@ fn the_keymap_follows_the_layout_knob() {
     compositor.keys(&[META, Z]);
     assert!(!open(), "us: that key is z");
     compositor.configure(&format!(
-        "version = 1\n[keyboard]\nxkb_layout = \"de\"\n{bind}"
+        "version = 1\n[keyboard]\nlanguages = \"de\"\n{bind}"
     ));
     compositor.keys(&[META, Z]);
     wait_for("the German y", || open().then_some(()));
     compositor.configure(&format!(
-        "version = 1\n[keyboard]\nxkb_layout = \"no-such-layout\"\n{bind}"
+        "version = 1\n[keyboard]\nlanguages = \"de@no-such-layout\"\n{bind}"
     ));
     compositor.keys(&[META, Z]);
     wait_for("still German", || (!open()).then_some(()));

@@ -121,6 +121,8 @@ choices! {
     KeyboardAdjust { Resize = "resize", Pan = "pan" }
     /// `keyboard.input_method`: who composes text for apps.
     Composer { Auto = "auto", Builtin = "builtin", External = "external" }
+    /// `keyboard.right_alt_language`: whether the right Alt switches languages.
+    RightAltLanguage { Auto = "auto", On = "on", Off = "off" }
     /// `keys.mod`: the key the shell's bindings hold.
     ModKey { Super = "super", Alt = "alt" }
     /// `night.schedule`.

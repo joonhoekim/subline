@@ -175,7 +175,7 @@ The physical keyboard uses the same built-in Dubeolsik automaton.
 
 - The 한/영 state and the character being composed are shared by the on-screen keyboard and the physical keyboard. Changing it from either side is the same.
 - A character is decided by the key position, not the keysym. It is Dubeolsik regardless of the keymap or Caps Lock.
-- The key that switches is the `Hangul` keysym, and by default the right Alt is that key (xkb `korean:ralt_hangul`, [Input ownership](input.en.md)).
+- The key that switches is the [language key](languages.en.md#switching). With Korean in the list the right Alt is one too by default.
 - Keys pressed with Ctrl, Alt or Super, and keys that are not characters (Enter, arrow keys), go to the app as they are after the character being composed is committed. ⌫ during composition undoes one step.
 - When input focus changes, or the app is touched or clicked, the character being composed is committed (the cursor may be moved).
 - The Hanja key turns the Hangul just typed into Hanja ([Hanja conversion](hanja.en.md)).

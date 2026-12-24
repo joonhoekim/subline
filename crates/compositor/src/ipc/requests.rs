@@ -122,6 +122,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Attention(_)
         | Request::RenumberGrid { .. }
         | Request::DrawerButton { .. }
+        | Request::Language(_)
         | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
         | Request::Screenshot { .. }
@@ -441,6 +442,10 @@ impl Subline {
             Request::SettingsWritten => {
                 self.settings_load(false);
                 self.look_poll();
+                Ok(Response::Handled)
+            }
+            Request::Language(name) => {
+                self.languages_named(&name)?;
                 Ok(Response::Handled)
             }
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),

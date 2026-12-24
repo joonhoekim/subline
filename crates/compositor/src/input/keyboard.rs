@@ -13,6 +13,7 @@ use crate::{
     action::{Action, Bound, lookup},
     edge_mode::EdgeModeKey,
     hanja::HanjaKey,
+    languages::is_language_key,
     state::Subline,
 };
 
@@ -21,16 +22,13 @@ pub struct Keys {
     pub suppressed: Vec<u32>,
     /// Pressed keys the input method's grab took, whose release goes there too.
     pub grabbed: Vec<u32>,
-    /// A key the shell itself takes (a shell field, Hangul composition), repeated while held;
+    /// A key the shell itself takes (a shell field, a language's method), repeated while held;
     /// apps repeat their own keys.
     pub repeat: Option<KeyRepeat>,
     /// A volume or brightness key held, and when, repeating its step until let go.
     pub device_repeat: Option<(super::device_keys::DeviceKey, u64)>,
     pub mod_key: ModKey,
     pub bindings: Vec<crate::action::Binding>,
-    /// The xkb layout, variant and options the keymap was last made with, and whether right Ctrl
-    /// is the Hanja key.
-    xkb: ([&'static str; 3], bool),
 }
 
 impl Default for Keys {
@@ -42,7 +40,6 @@ impl Default for Keys {
             device_repeat: None,
             mod_key: ModKey::Super,
             bindings: crate::action::bindings(&[]).0,
-            xkb: (XKB_START, false),
         }
     }
 }
@@ -66,12 +63,12 @@ impl Keys {
 /// Who takes the keys no shortcut took, decided for each key in one place (`text_owner`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextOwner {
-    /// A shell field (home search, the greeter's password): every key, composed by the built-in
-    /// Hangul automaton, for the input method cannot reach the shell.
+    /// A shell field (home search, the greeter's password): every key, composed by the language's
+    /// method, for the outside one cannot reach the shell.
     Field,
     /// The input-method-v2 client, active and holding the keyboard grab.
     External,
-    /// The built-in Hangul composition (physical keys by position, and the OSK), into the
+    /// The language's own method (physical keys and the OSK), into the
     /// app's text input; keys it does not compose go on to the app.
     Builtin,
     /// No one composes: the outside input method owns text input but is not taking keys now.
@@ -86,12 +83,6 @@ pub struct KeyRepeat {
     started: u64,
 }
 
-/// The keymap the seat's keyboard starts with: `keyboard.xkb_*`'s defaults.
-pub const XKB_START: [&str; 3] = ["", "", "korean:ralt_hangul"];
-
-/// What `keyboard.rctrl_hanja` adds to the options.
-const RCTRL_HANJA: &str = "korean:rctrl_hanja";
-
 fn repeats(sym: Keysym) -> bool {
     !matches!(
         sym,
@@ -101,6 +92,7 @@ fn repeats(sym: Keysym) -> bool {
             | Keysym::Tab
             | Keysym::ISO_Left_Tab
             | Keysym::Hangul
+            | Keysym::Zenkaku_Hankaku
             | Keysym::Hangul_Hanja
     )
 }
@@ -116,51 +108,6 @@ impl Subline {
             return;
         }
         self.key_input(event.key_code(), event.state(), event.time(), true);
-    }
-
-    /// A new keymap from `keyboard.xkb_*` and `keyboard.rctrl_hanja` when they changed; one xkb cannot make leaves the old.
-    pub fn keyboard_layout_apply(&mut self) {
-        let s = &self.settings;
-        let names = [
-            s.text("keyboard.xkb_layout"),
-            s.text("keyboard.xkb_variant"),
-            s.text("keyboard.xkb_options"),
-        ];
-        let xkb = (names, s.flag("keyboard.rctrl_hanja"));
-        if xkb == self.input.keys.xkb {
-            return;
-        }
-        let ([layout, variant, options], hanja) = xkb;
-        let hanja = hanja.then_some(RCTRL_HANJA);
-        let options = [options]
-            .into_iter()
-            .filter(|o| !o.is_empty())
-            .chain(hanja)
-            .collect::<Vec<_>>()
-            .join(",");
-        let config = smithay::input::keyboard::XkbConfig {
-            layout,
-            variant,
-            options: (!options.is_empty()).then(|| options.clone()),
-            ..Default::default()
-        };
-        let keyboard = self.keyboard();
-        match keyboard.set_xkb_config(self, config) {
-            Ok(()) => {
-                tracing::info!(layout, variant, options, "keymap");
-                self.osk_follow_keymap(layout, variant, &options);
-                self.home
-                    .set_layouts(crate::typed::Layouts::of(layout, variant));
-                self.input.keys.xkb = xkb;
-            }
-            Err(err) => tracing::warn!(
-                layout,
-                variant,
-                options,
-                ?err,
-                "keymap: xkb could not make it; the one before stays"
-            ),
-        }
     }
 
     pub fn text_owner(&self) -> TextOwner {
@@ -189,6 +136,7 @@ impl Subline {
         let pressed = key_state == KeyState::Pressed;
         let millis = time.millis();
         let outer = self.osk_event_begin();
+        self.languages_key_begin();
         let action = self.keyboard().input(
             self,
             keycode,
@@ -196,14 +144,13 @@ impl Subline {
             SERIAL_COUNTER.next_serial(),
             time,
             |state, mods, keysym| {
-                tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
                     return state.key_released(code, mods, keysym.modified_sym(), millis);
                 }
                 // As with xkb's own repeat, a new key stops the one repeating.
                 state.input.keys.repeat = None;
                 let sym = keysym.modified_sym();
-                let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
+                let unshifted = state.languages.latin_sym(&keysym).unwrap_or(sym);
                 match state.key_pressed(code, mods, sym, unshifted, compose, millis) {
                     Press::Forward => FilterResult::Forward,
                     Press::Stop => FilterResult::Intercept(None),
@@ -234,6 +181,7 @@ impl Subline {
                 }
             },
         );
+        self.languages_key_end(action.is_none());
         match action {
             Some(Some(Then::Bound(bound))) => self.perform_bound(bound),
             Some(Some(Then::Zone(zone))) => self.edge_zone_perform(zone),
@@ -294,10 +242,15 @@ impl Subline {
         let owner = self.keyboard_owner();
         if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
             self.switcher_cancel();
+            let evdev = code.saturating_sub(8);
+            if self.languages.has_layouts() && is_language_key(evdev, sym) {
+                self.languages_key();
+                return Press::Taken;
+            }
             if self.lock.holder() == Some(crate::lock::Holder::Client) {
                 return Press::Forward;
             }
-            self.lock_key(code.saturating_sub(8), mods, sym);
+            self.lock_key(evdev, mods, sym);
             return Press::Taken;
         }
         let found = lookup(
@@ -322,7 +275,14 @@ impl Subline {
         {
             return Press::Forward;
         }
-        if let Some(press) = self.sheet_key(found.as_ref(), mods, sym) {
+        // Letters the shell's sheets and menus go by are Latin ones, whatever the layout.
+        let letter = match (sym.key_char(), unshifted.key_char()) {
+            (Some(typed), Some(latin)) if !typed.is_ascii() && latin.is_ascii_alphabetic() => {
+                unshifted
+            }
+            _ => sym,
+        };
+        if let Some(press) = self.sheet_key(found.as_ref(), mods, letter) {
             return press;
         }
         if found.is_none() {
@@ -337,7 +297,7 @@ impl Subline {
             Some(bound) => Press::Bound(bound),
             None if owner.is_layer() => Press::Forward,
             None => self
-                .shell_key(mods, sym)
+                .shell_key(mods, letter)
                 .unwrap_or_else(|| self.text_key(code, mods, sym, compose, millis)),
         }
     }
@@ -514,7 +474,6 @@ impl Subline {
             return;
         };
         self.input.keys.suppressed.swap_remove(i);
-        tracing::debug!(code, "key: held on to the app");
         let time = InputTime::from_micros(self.input_now());
         let keyboard = self.keyboard();
         keyboard.input_forward(

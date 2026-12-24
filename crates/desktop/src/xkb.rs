@@ -11,7 +11,7 @@ use std::{
 /// A layout, or one of its variants.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
-    /// As `keyboard.xkb_layout` takes it: "us".
+    /// As xkb names it: "us".
     pub name: String,
     /// Empty for the layout itself.
     pub variant: String,

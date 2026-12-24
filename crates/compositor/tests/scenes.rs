@@ -97,10 +97,6 @@ fn home_search() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);
     wait_for("home", || (c.state().view == View::Home).then_some(()));
-    if c.state().osk_hangul {
-        c.key(100);
-        wait_for("Latin", || (!c.state().osk_hangul).then_some(()));
-    }
     // a p p 1
     for code in [30, 25, 25, 57, 2] {
         c.key(code);

@@ -253,7 +253,7 @@ mod tests {
             "done here: kept as done"
         );
         assert!(walk.tick(&f, t + SHOWN + PASSED));
-        assert_eq!(walk.step().unwrap().id, "hangul");
+        assert_eq!(walk.step().unwrap().id, "language");
         walk.back(&f, t);
         assert_eq!(walk.step().unwrap().id, "osk");
         assert!(

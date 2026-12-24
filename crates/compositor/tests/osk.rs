@@ -22,7 +22,7 @@ const KEY_PRESSED: [u8; 3] = [88, 92, 103];
 const PREVIEW: [u8; 3] = [100, 105, 117];
 
 fn typing_compositor() -> (Compositor, TestWindow) {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -31,7 +31,7 @@ fn typing_compositor() -> (Compositor, TestWindow) {
 
 #[test]
 fn typing_hangul_on_the_osk() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -65,7 +65,7 @@ fn typing_hangul_on_the_osk() {
 
 #[test]
 fn right_edge_swipe_calls_the_keyboard_and_taps_stay_with_the_app() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
     wait_for("first buffer", || {
         (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
@@ -105,7 +105,7 @@ fn right_pull(from: f64, xs: &[f64]) -> Vec<(u64, u32, &'static str, (f64, f64))
 
 #[test]
 fn the_right_edge_pulls_the_keyboard_in_with_the_finger_and_a_flick_carries_it() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
     wait_for("first buffer", || {
         (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
@@ -203,7 +203,7 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
     const CTRL_KEY: u32 = 29;
     const C: u32 = 46;
     const LEFT: u32 = 105;
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -247,7 +247,7 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
 
 #[test]
 fn a_character_is_the_key_under_the_lift() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -263,7 +263,7 @@ fn a_character_is_the_key_under_the_lift() {
 fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
     const SHIFT_KEY: u32 = 42;
     const LEFT: u32 = 105;
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
@@ -325,7 +325,7 @@ fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
 fn landscape_right_edge_calls_recorded_on_the_device() {
     // Five calls recorded raw (2026-10-08); the nested session missed most of them because
     // GNOME holds touches at that edge, so they are checked here without it.
-    let compositor = Compositor::new("1520x952").rotation(90).start();
+    let compositor = Compositor::korean("1520x952").rotation(90).start();
     compositor.replay("edge-right-landscape.jsonl");
     assert!(compositor.state().osk, "five toggles leave the keyboard up");
 }
@@ -453,7 +453,7 @@ const SEARCH: (f64, f64) = (476.0 / 952.0, 176.0 / 1520.0);
 
 #[test]
 fn shown_manually_the_keyboard_comes_only_when_called() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     compositor.tap(SEARCH);
     assert!(
         compositor.state().osk,
@@ -497,7 +497,7 @@ fn control_center(compositor: &Compositor) {
 
 #[test]
 fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .args(&["--physical-keyboard"])
         .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
@@ -546,7 +546,7 @@ fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
 
 #[test]
 fn the_keyboard_tiles_detail_chooses_when_it_comes_by_itself() {
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .args(&["--physical-keyboard"])
         .start();
     control_center(&compositor);
@@ -601,7 +601,7 @@ const ESC: u32 = 1;
 /// A typing window in the grid's middle cell, zoomed out to the whole grid, with the keyboard
 /// called up by hand so its Esc can be pressed there.
 fn in_the_whole_grid(config: &str) -> (Compositor, TestWindow) {
-    let compositor = Compositor::new("952x1520").config(config).start();
+    let compositor = Compositor::korean("952x1520").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.action(Action::Overview);
@@ -641,7 +641,7 @@ fn esc_steps_out_of_the_overview_when_set() {
 
 #[test]
 fn esc_leaves_the_fitted_overview_at_once() {
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .config("version = 1\n[overview]\nesc = true\nfit = true\n")
         .start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
@@ -705,12 +705,14 @@ const LANGUAGE: (usize, f64) = (4, 3.875);
 
 /// A typing window under a keyboard set to its Latin letters, with `config` read.
 fn latin(config: &str) -> (Compositor, TestWindow) {
-    let compositor = Compositor::new("952x1520").config(config).start();
+    let compositor = Compositor::korean("952x1520").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     compositor.tap(at(LANGUAGE.0, LANGUAGE.1));
-    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    wait_for("Latin", || {
+        (compositor.state().language != "ko").then_some(())
+    });
     compositor.wait_still();
     (compositor, w)
 }
@@ -723,7 +725,7 @@ fn typed(w: &TestWindow, want: &str) {
 
 #[test]
 fn latin_keys_follow_a_qwertz_keymap() {
-    let (compositor, w) = latin("version = 1\n[keyboard]\nxkb_layout = \"de\"\n");
+    let (compositor, w) = latin("version = 1\n[keyboard]\nlanguages = \"ko, de\"\n");
     compositor.keep("osk-de");
     // By position: US y is QWERTZ z, US z is y, US [ is ü.
     compositor.tap(letter('y'));
@@ -737,14 +739,16 @@ fn latin_keys_follow_a_qwertz_keymap() {
 
 #[test]
 fn latin_keys_follow_an_azerty_keymap() {
-    let (compositor, w) = latin("version = 1\n[keyboard]\nxkb_layout = \"fr\"\n");
+    let (compositor, w) = latin("version = 1\n[keyboard]\nlanguages = \"ko, fr\"\n");
     compositor.keep("osk-fr");
     compositor.tap(letter('q'));
     compositor.tap(letter('a'));
     compositor.tap(at(0, 2.5));
     typed(&w, "aqé");
     compositor.tap(at(LANGUAGE.0, LANGUAGE.1));
-    wait_for("Hangul", || compositor.state().osk_hangul.then_some(()));
+    wait_for("Hangul", || {
+        (compositor.state().language == "ko").then_some(())
+    });
     compositor.wait_still();
     compositor.keep("osk-fr-hangul");
     compositor.tap(letter('q'));
@@ -783,7 +787,7 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
 
 #[test]
 fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .config("version = 1\n[keyboard]\nadjust = \"pan\"\n")
         .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
@@ -832,7 +836,7 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
 
 #[test]
 fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -895,13 +899,20 @@ fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
     let s = wait_for("the menu open", || {
         Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
     });
-    let latin = s.osk_menu.iter().find(|r| r.name == "latin").unwrap().rect;
+    let latin = s
+        .osk_menu
+        .iter()
+        .find(|r| r.name == "language:en")
+        .unwrap()
+        .rect;
     compositor.pointer_to((
         (latin[0] + latin[2] / 2) as f64 / 952.0,
         (latin[1] + latin[3] / 2) as f64 / 1520.0,
     ));
     compositor.click();
-    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    wait_for("Latin", || {
+        (compositor.state().language != "ko").then_some(())
+    });
 }
 
 #[test]
@@ -927,7 +938,7 @@ fn windows_make_room_for_the_keyboard_by_resizing() {
 
 #[test]
 fn panning_for_an_app_that_tells_no_cursor_brings_up_where_it_was_pressed() {
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .config("version = 1\n[keyboard]\nadjust = \"pan\"\nshow = \"manual\"\n")
         .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
@@ -1071,7 +1082,7 @@ fn a_physical_backspace_held_takes_the_syllable_apart_then_the_app_deletes_on() 
 /// takes text, Hangul is as it was.
 #[test]
 fn where_only_keys_go_the_keyboard_shows_what_they_type() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let plain = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
     wait_for("first buffer", || {
         (plain.drawn_width.load(Ordering::Relaxed) > 0).then_some(())
@@ -1085,7 +1096,7 @@ fn where_only_keys_go_the_keyboard_shows_what_they_type() {
     compositor.wait_still();
     let state = compositor.state();
     assert!(
-        state.osk_hangul && state.osk_latin_only,
+        state.language == "ko" && state.osk_latin_only,
         "Hangul picked, Latin shown over a window that takes keys only"
     );
     compositor.tap(letter('q'));

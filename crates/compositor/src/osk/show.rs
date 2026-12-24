@@ -283,7 +283,7 @@ impl Subline {
             }
         }
         if !now {
-            self.osk.automaton = Automaton::new();
+            self.languages.drop_composed();
         }
         self.hanja_forget();
         self.input_method_sync();
@@ -329,12 +329,9 @@ impl Subline {
     /// The letters the keyboard is to show: which board belongs to the language in use is said
     /// here alone.
     fn osk_board_pick(&self) -> Arc<Letters> {
-        let boards = &self.osk.boards;
-        if self.osk.hangul {
-            boards.korean.clone()
-        } else {
-            boards.keymap.clone()
-        }
+        let boards = &self.osk.boards[self.languages.at()];
+        let bare = self.languages_secret() && boards.letters.composed();
+        if bare { &boards.plain } else { &boards.letters }.clone()
     }
 
     /// A touch or key event begins: until `osk_event_end`, given what this returns, the board
@@ -350,7 +347,7 @@ impl Subline {
 
     /// The board follows the language picked and the place typed into, unless an event is being
     /// handled. When the letters change, what fingers held is let go of: they landed on other keys.
-    pub(super) fn osk_board_settle(&mut self) {
+    pub fn osk_board_settle(&mut self) {
         if self.osk.busy {
             return;
         }
@@ -385,18 +382,9 @@ impl Subline {
         self.osk.board.let_go();
     }
 
-    /// Latin keys, or Hangul back.
-    pub fn osk_latin(&mut self, latin: bool) {
-        self.compose_flush();
-        self.osk.hangul = !latin;
+    /// The letters show, not shifted, whatever page was up.
+    pub fn osk_letters_back(&mut self) {
         self.osk.board.letters_back();
-        self.osk_board_settle();
-    }
-
-    /// Hangul picked with 한/영, for the keyboard and the physical keyboard's composition; where
-    /// only keys go the keyboard shows Latin all the same (`osk_latin_only`).
-    pub fn osk_hangul(&self) -> bool {
-        self.osk.hangul
     }
 
     pub fn osk_latin_only(&self) -> bool {

@@ -431,10 +431,20 @@ impl Subline {
         );
     }
 
-    fn input_method_grab(&mut self, grab: ZwpInputMethodKeyboardGrabV2) {
-        let keyboard = self.keyboard();
+    /// The keymap changed: the grab reads its keys with the new one.
+    pub fn input_method_keymap(&mut self) {
+        let grab = self.input_method.bound.as_mut().and_then(|bound| {
+            bound.mods = None;
+            bound.grab.clone()
+        });
+        if let Some(grab) = grab {
+            self.input_method_keymap_send(&grab);
+        }
+    }
+
+    fn input_method_keymap_send(&mut self, grab: &ZwpInputMethodKeyboardGrabV2) {
         // Safety: the keymap is only read into a file within the call.
-        let keymap = keyboard.with_xkb_state(self, |context| unsafe {
+        let keymap = self.keyboard().with_xkb_state(self, |context| unsafe {
             KeymapFile::new(context.xkb().lock().unwrap().keymap())
         });
         if let Err(err) = keymap.with_fd(false, |fd, size| {
@@ -442,6 +452,11 @@ impl Subline {
         }) {
             tracing::warn!(?err, "input method: keymap not sent");
         }
+    }
+
+    fn input_method_grab(&mut self, grab: ZwpInputMethodKeyboardGrabV2) {
+        let keyboard = self.keyboard();
+        self.input_method_keymap_send(&grab);
         let s = &self.settings;
         grab.repeat_info(
             s.number("keyboard.repeat_rate") as i32,

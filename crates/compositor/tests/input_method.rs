@@ -15,7 +15,7 @@ const CTRL: u32 = 29;
 const CTRL_MASK: u32 = 4;
 
 fn typing(config: &str) -> (Compositor, TestWindow) {
-    let compositor = Compositor::new("1280x800").config(config).start();
+    let compositor = Compositor::korean("1280x800").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -193,7 +193,7 @@ fn the_built_in_composition_comes_back_when_the_input_method_goes() {
 
 #[test]
 fn the_osk_types_keys_into_the_input_method() {
-    let compositor = Compositor::start("952x1520");
+    let compositor = Compositor::korean("952x1520").start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())

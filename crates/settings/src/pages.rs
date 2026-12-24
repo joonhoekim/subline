@@ -279,8 +279,8 @@ pub static PAGES: &[Page] = &[
             Group {
                 title: || tr!("keyboard-layout"),
                 keys: &[
-                    "keyboard.xkb_layout",
-                    "keyboard.xkb_variant",
+                    "keyboard.languages",
+                    "keyboard.right_alt_language",
                     "keyboard.xkb_options",
                     "keyboard.rctrl_hanja",
                 ],

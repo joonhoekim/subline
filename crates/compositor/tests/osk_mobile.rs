@@ -13,7 +13,7 @@ use subline_osk_layout::{Action, Style};
 const MOBILE: &str = "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n";
 
 fn typing() -> (Compositor, TestWindow) {
-    let compositor = Compositor::new("952x1520").config(MOBILE).start();
+    let compositor = Compositor::korean("952x1520").config(MOBILE).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -93,7 +93,7 @@ fn ctrl_c_through_the_function_page() {
 
 #[test]
 fn the_keyboard_as_tall_as_set() {
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nheight_portrait = 1.4\n")
         .start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
@@ -101,7 +101,9 @@ fn the_keyboard_as_tall_as_set() {
     compositor.wait_still();
     let tall = |c| key_sized(Style::Mobile, Layer::Latin, 350.0, move |_, a| types(a, c));
     compositor.tap(mobile(Layer::Hangul, "한/영"));
-    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    wait_for("Latin", || {
+        (compositor.state().language != "ko").then_some(())
+    });
     // q on the taller board stands over where a's row is on the default one.
     compositor.tap(tall('q'));
     compositor.tap(tall('z'));
@@ -120,7 +122,7 @@ fn the_keyboard_as_tall_as_set() {
 #[test]
 fn each_key_class_is_told_as_its_sound() {
     use subline_ipc::{Event, FeedbackKind, Request, Response, Socket};
-    let compositor = Compositor::new("952x1520")
+    let compositor = Compositor::korean("952x1520")
         .config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nsound = true\n")
         .start();
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);

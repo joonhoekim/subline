@@ -1,6 +1,7 @@
 //! What a finger or a key on the keyboard does: landing on a key, its repeat and long press, popups, typing and the Hangul composition.
 
 use super::*;
+use crate::languages::is_language_key;
 
 /// Whether a key (evdev) only changes what the others do: Ctrl, Shift, Alt, Caps Lock, Super.
 pub fn is_modifier(evdev: u32) -> bool {
@@ -11,24 +12,18 @@ impl Subline {
     /// Finishes the syllable being composed where it was typed: before focus moves, and before a
     /// click or tap that may move the cursor.
     pub fn compose_flush(&mut self) {
-        let rest = self.osk.automaton.flush();
+        let rest = self.languages.flush();
         if !rest.is_empty() {
             self.type_text(&rest, "");
         }
         self.hanja_forget();
     }
 
-    /// A physical key on its way to the app: the OSK's Hangul state and automaton serve the
-    /// physical keyboard too, by key position. Returns whether the key was taken.
+    /// A physical key on its way to the app: the language's method is the on-screen keyboard's
+    /// too. Returns whether the key was taken.
     pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
-        if sym == Keysym::Hangul
-            && (self.lock.locked() || self.field.as_ref().is_some_and(|f| f.secret()))
-        {
-            return true;
-        }
-        if sym == Keysym::Hangul {
-            self.compose_flush();
-            self.osk.hangul = !self.osk.hangul;
+        if is_language_key(evdev, sym) {
+            self.languages_key();
             return true;
         }
         // Some layouts have no keysym for the key's own code. Either may be right Ctrl's, a modifier
@@ -39,30 +34,29 @@ impl Subline {
         if is_modifier(evdev) || !self.typing() {
             return false;
         }
-        let letter = us_char(evdev, mods.shift).filter(|c| c.is_ascii_alphabetic());
-        match letter {
-            Some(c) if self.composing() && !(mods.ctrl || mods.alt || mods.logo) => {
-                let step = self.osk.automaton.key(c);
-                let mut commit = step.commit;
-                if !step.consumed {
-                    commit.push(c);
-                }
-                self.type_text(&commit, &step.preedit);
-                true
+        if evdev == code::BACKSPACE
+            && !self.languages.composed().is_empty()
+            && !(mods.ctrl || mods.alt)
+        {
+            let preedit = self.languages.backspace();
+            self.type_text("", &preedit);
+            return true;
+        }
+        if self.composing() && !(mods.ctrl || mods.alt || mods.logo) {
+            let step = self.languages.key(subline_languages::Key {
+                us: us_char(evdev, mods.shift),
+                text: sym.key_char().filter(|c| !c.is_control()),
+            });
+            if step.taken {
+                self.type_text(&step.commit, &step.preedit);
+                return true;
             }
-            _ if evdev == code::BACKSPACE
-                && !self.osk.automaton.is_empty()
-                && !(mods.ctrl || mods.alt) =>
-            {
-                let preedit = self.osk.automaton.backspace().preedit;
-                self.type_text("", &preedit);
-                true
-            }
-            _ => {
-                self.compose_flush();
-                false
+            if !step.commit.is_empty() {
+                self.type_text(&step.commit, "");
             }
         }
+        self.compose_flush();
+        false
     }
 
     /// What the keyboard keeps of display `output`'s bottom, from its top down, while windows make
@@ -239,9 +233,9 @@ impl Subline {
         self.osk.board.hold_used = true;
         let code = match action {
             Some(Action::Key(code)) => code,
-            Some(Action::Backspace) if self.osk.automaton.is_empty() => code::BACKSPACE,
+            Some(Action::Backspace) if self.languages.composed().is_empty() => code::BACKSPACE,
             Some(Action::Backspace) => {
-                let preedit = self.osk.automaton.backspace().preedit;
+                let preedit = self.languages.backspace();
                 self.type_text("", &preedit);
                 self.osk.touch(slot).done = true;
                 self.osk_compose_repeat(slot, since);
@@ -283,11 +277,11 @@ impl Subline {
                 {
                     return TimeoutAction::Drop;
                 }
-                if state.osk.automaton.is_empty() {
+                if state.languages.composed().is_empty() {
                     state.osk_send(code::BACKSPACE, KeyState::Pressed);
                     state.osk_send(code::BACKSPACE, KeyState::Released);
                 } else {
-                    let preedit = state.osk.automaton.backspace().preedit;
+                    let preedit = state.languages.backspace();
                     state.type_text("", &preedit);
                 }
                 state.request_redraw();
@@ -562,13 +556,13 @@ impl Subline {
     }
 
     fn osk_pressed(&mut self, action: &Action) {
-        // A password is typed in Latin letters: no Hangul behind the lock, nor for a secret field.
-        // Nor where the letters go out as keys: there Latin is what is typed.
-        if *action == Action::Language
-            && (self.lock.locked()
-                || self.field.as_ref().is_some_and(|f| f.secret())
-                || self.osk.board.keys_only)
-        {
+        if *action == Action::Language {
+            // Where the letters go out as keys, only what the layout types.
+            if self.osk.board.keys_only || self.languages_secret() {
+                self.languages_next_layout();
+            } else {
+                self.osk_language_go(self.languages.next());
+            }
             return;
         }
         // The outside input method composes from keys: characters go to it as their keys.
@@ -583,7 +577,7 @@ impl Subline {
             shift,
             ..Stroke::plain(code)
         };
-        if !matches!(action, Action::Shift | Action::Language) {
+        if *action != Action::Shift {
             osk.board.hold_used = true;
         }
         match action {
@@ -592,49 +586,48 @@ impl Subline {
                 stroke: Some(stroke),
                 ..
             }) if osk.board.mods.any() || !typing => {
-                commit = osk.automaton.flush();
+                commit = self.languages.flush();
                 preedit = Some(String::new());
                 key = Some(Stroke {
                     shift: stroke.shift || osk.board.mods.any() && osk.board.shifted(),
                     ..*stroke
                 });
             }
-            Action::Type(Typed {
-                gives: Gives::Us(c),
-                ..
-            }) if composing => {
-                let step = osk.automaton.key(*c);
-                commit = step.commit;
-                if !step.consumed {
-                    commit.push(*c);
-                }
-                preedit = Some(step.preedit);
-            }
             Action::Type(typed) => {
-                commit = osk.automaton.flush();
-                match &typed.gives {
-                    Gives::Text(text) => commit.push_str(text),
+                let (us, text) = match &typed.gives {
+                    Gives::Text(text) => (None, text.clone()),
                     Gives::Us(c) => {
                         let there = us_key(*c).and_then(|(code, shift)| {
                             osk.board.letters.keymap().text(code, usize::from(shift))
                         });
-                        match there {
-                            Some(text) => commit.push_str(text),
-                            None => commit.push(*c),
-                        }
+                        (Some(*c), there.map_or_else(|| c.to_string(), str::to_owned))
                     }
+                };
+                let step = if composing {
+                    let mut chars = text.chars();
+                    self.languages.key(subline_languages::Key {
+                        us,
+                        text: chars.next().filter(|_| chars.next().is_none()),
+                    })
+                } else {
+                    Default::default()
+                };
+                commit = step.commit;
+                if !step.taken {
+                    commit += &self.languages.flush();
+                    commit += &text;
                 }
-                preedit = Some(String::new());
+                preedit = Some(step.preedit);
             }
             // For a kana input method, of which there is none yet.
             Action::CycleKana => {}
             Action::Space if osk.board.mods.any() || !typing => {
-                commit = osk.automaton.flush();
+                commit = self.languages.flush();
                 preedit = Some(String::new());
                 key = Some(shifted(code::SPACE));
             }
             Action::Space => {
-                commit = osk.automaton.flush() + " ";
+                commit = self.languages.flush() + " ";
                 preedit = Some(String::new());
             }
             Action::Page(page) => osk.board.locked = *page,
@@ -643,19 +636,12 @@ impl Subline {
             | Action::Mod(_)
             | Action::Symbols
             | Action::Function
+            | Action::Language
             | Action::Shift => {}
             Action::Enter => {
-                commit = osk.automaton.flush();
+                commit = self.languages.flush();
                 preedit = Some(String::new());
                 key = Some(shifted(code::ENTER));
-            }
-            Action::Language => {
-                commit = osk.automaton.flush();
-                preedit = Some(String::new());
-                osk.hangul = !osk.hangul;
-                if external {
-                    key = Some(KEY_HANGEUL);
-                }
             }
         }
         if matches!(action, Action::Type(_)) {
@@ -669,6 +655,15 @@ impl Subline {
         }
         if let Some(stroke) = key {
             self.osk_tap_key(stroke);
+        }
+        self.osk_aim();
+    }
+
+    /// To language `to`, picked on the keyboard; an outside input method gets the key for it.
+    pub(super) fn osk_language_go(&mut self, to: usize) {
+        self.languages_go(to);
+        if self.text_owner() == crate::input::TextOwner::External {
+            self.osk_tap_key(KEY_HANGEUL);
         }
         self.osk_aim();
     }
@@ -695,7 +690,6 @@ impl Subline {
     }
 
     pub(crate) fn osk_send(&mut self, evdev: u32, state: KeyState) {
-        tracing::debug!(evdev, ?state, "osk key");
         self.key_input(
             Keycode::new(evdev + 8),
             state,

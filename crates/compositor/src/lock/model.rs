@@ -131,6 +131,8 @@ pub struct Panel {
     pub feedback: super::auth::Feedback,
     /// The top of the on-screen keyboard when it is up with the panel (logical y).
     pub keys_top: Option<i32>,
+    /// The keyboard layout's short name, where there is a choice.
+    pub layout: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

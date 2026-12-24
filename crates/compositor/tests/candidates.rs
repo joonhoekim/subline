@@ -25,7 +25,7 @@ const HANJA: u32 = 123;
 const STRIP: f64 = 44.0;
 
 fn typing(size: &str, config: &str) -> (Compositor, TestWindow) {
-    let c = Compositor::new(size).config(config).start();
+    let c = Compositor::korean(size).config(config).start();
     let w = TestWindow::open_typing_as(&c.wayland, "test.typing", 0xff202020, Typing::Silent);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())

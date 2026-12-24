@@ -6,6 +6,7 @@ use subline_sysinfo::Charge;
 
 use crate::theme::SPACE_XS;
 use crate::{
+    languages::Short,
     look::pal,
     providers::{Bluetooth, MonitorSample, Network, Providers},
     text::{Label, Paint},
@@ -294,6 +295,8 @@ pub enum Spot {
     Mark,
     /// The logins from other machines: their menu.
     Ssh,
+    /// The input language: the next one.
+    Language,
     Clock,
 }
 
@@ -309,6 +312,7 @@ impl Spot {
             Self::Power => "power",
             Self::Mark => "mark",
             Self::Ssh => "ssh",
+            Self::Language => "language",
             Self::Clock => "clock",
         }
     }
@@ -636,7 +640,7 @@ impl Mark {
     }
 }
 
-/// The top bar's right side: the monitor's readings, the marks, the clipboard's button, Bluetooth,
+/// The top bar's right side: the monitor's readings, the marks, the input language, the clipboard's button, Bluetooth,
 /// Wi-Fi, the battery and its percent, the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
@@ -645,6 +649,8 @@ pub struct Status {
     pub clipboard: bool,
     /// Before the rest: recording, a remote, SSH, airplane mode, do not disturb.
     pub marks: Vec<Mark>,
+    /// The input language, where there are several.
+    pub language: Option<Short>,
     pub volume: Option<Glyph>,
     pub bluetooth: Option<Glyph>,
     pub wifi: Option<Glyph>,
@@ -663,6 +669,8 @@ pub enum Piece<'a> {
     Rule,
     /// The SSH mark: its letters in an outline.
     Ssh(Ssh),
+    /// The input language's short name.
+    Language(&'a Short),
 }
 
 /// What the top bar marks beside the radios.
@@ -694,6 +702,7 @@ impl Status {
         shown: Marks,
         monitor: (Vec<Reading>, Frame),
         clipboard: bool,
+        language: Option<Short>,
     ) -> Self {
         let (monitor, frame) = monitor;
         let Marks {
@@ -731,6 +740,7 @@ impl Status {
             frame,
             clipboard,
             marks,
+            language,
             volume: sound.then(|| volume(&providers.audio)).flatten(),
             bluetooth: bluetooth(&providers.bluetooth),
             wifi: wifi(&providers.network),
@@ -753,7 +763,9 @@ impl Status {
             .chain(self.battery.as_ref().map(|(g, _)| g))
             .map(|g| g.name())
             .collect::<Vec<_>>();
-        self.marks.iter().map(|m| m.name()).chain(glyphs).collect()
+        let language = self.language.iter().map(|l| format!("language:{}", l.text));
+        let marks = self.marks.iter().map(|m| m.name());
+        marks.chain(language).chain(glyphs).collect()
     }
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
@@ -762,7 +774,8 @@ impl Status {
     /// a login coming or going changes no reading.
     pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> Placed<'_> {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
-        for piece in self.marks.iter().map(|m| m.piece()).chain(
+        let language = self.language.iter().map(Piece::Language);
+        for piece in self.marks.iter().map(|m| m.piece()).chain(language).chain(
             self.clipboard
                 .then_some(Glyph::Clipboard)
                 .into_iter()
@@ -803,6 +816,13 @@ impl Status {
                 Piece::Text(text, font, _) => paint.measure(text, font, line),
                 Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
                 Piece::Ssh(_) => ssh_size(paint),
+                Piece::Language(short) => short
+                    .all
+                    .iter()
+                    .map(|name| paint.measure(name, FONT_LABEL, line))
+                    .fold((0, 0).into(), |a: Size<i32, Logical>, b| {
+                        (a.w.max(b.w), a.h.max(b.h)).into()
+                    }),
                 Piece::Frame | Piece::Rule => (0, 0).into(),
             }
         };
@@ -915,18 +935,20 @@ impl Placed<'_> {
             monitor: self.monitor,
             clipboard: clipboard_at(&self.pieces),
             ssh: ssh_at(&self.pieces),
+            language: language_at(&self.pieces),
         }
     }
 }
 
 /// The right side as measured: how wide it is and how wide its readings are first, and where in
-/// it the clipboard's button and the SSH mark are (x and width).
+/// it the clipboard's button, the SSH mark and the input language are (x and width).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Width {
     pub width: i32,
     pub monitor: i32,
     pub clipboard: Option<(i32, i32)>,
     pub ssh: Option<(i32, i32)>,
+    pub language: Option<(i32, i32)>,
 }
 
 /// The SSH mark's box: its letters with room either side.
@@ -952,6 +974,7 @@ pub fn spots(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Vec<(Spot, i32,
         let spot = match piece {
             Piece::Glyph(glyph) => glyph.spot(),
             Piece::Ssh(_) => Some(Spot::Ssh),
+            Piece::Language(_) => Some(Spot::Language),
             Piece::Text(..) | Piece::Numeral(..) if i == last => Some(Spot::Clock),
             Piece::Text(..) | Piece::Numeral(..) => spots
                 .last()
@@ -983,6 +1006,14 @@ pub fn ssh_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(i32, i
     pieces
         .iter()
         .find(|(p, _)| matches!(p, Piece::Ssh(_)))
+        .map(|(_, r)| (r.loc.x, r.size.w))
+}
+
+/// The input language among placed pieces: x and width.
+fn language_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(i32, i32)> {
+    pieces
+        .iter()
+        .find(|(p, _)| matches!(p, Piece::Language(_)))
         .map(|(_, r)| (r.loc.x, r.size.w))
 }
 
@@ -1187,6 +1218,7 @@ mod tests {
                 frame: Frame::Group,
                 clipboard: true,
                 marks: ssh.map(Mark::Ssh).into_iter().collect(),
+                language: None,
                 volume: None,
                 bluetooth: None,
                 wifi: None,

@@ -1,11 +1,10 @@
 //! The on-screen keyboard's menu: the language key held (ABC where there is none) opens it over
-//! the keys, to choose the input method and to reach the keyboard's settings. It stays when the
+//! the keys, to choose the input language and to reach the keyboard's settings. It stays when the
 //! finger lifts, unless the finger slid onto a row; a row tapped does its thing, a tap anywhere
 //! else closes it.
 
 use smithay::utils::{Logical, Point};
 use subline_i18n::tr;
-use subline_osk_layout::Action;
 
 use crate::theme::SPACE_S;
 use crate::{
@@ -17,8 +16,8 @@ use crate::{
 /// What the menu offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
-    /// An input method: Hangul, or Latin letters.
-    Language { hangul: bool },
+    /// An input language, by its place in the list.
+    Language(usize),
     /// The Hanja for what is before the cursor.
     Hanja,
     /// The symbols panel.
@@ -27,13 +26,8 @@ pub enum Item {
     Settings,
 }
 
-const ITEMS: [Item; 5] = [
-    Item::Language { hangul: true },
-    Item::Language { hangul: false },
-    Item::Hanja,
-    Item::Symbols,
-    Item::Settings,
-];
+/// Under the languages.
+const ITEMS: [Item; 3] = [Item::Hanja, Item::Symbols, Item::Settings];
 
 #[derive(Default)]
 pub struct Menu {
@@ -63,10 +57,9 @@ impl Menu {
 }
 
 impl Item {
-    fn label(self) -> String {
+    fn label(self, s: &Subline) -> String {
         match self {
-            Self::Language { hangul: true } => tr!("osk-menu-hangul"),
-            Self::Language { hangul: false } => tr!("osk-menu-latin"),
+            Self::Language(i) => s.languages.title(&s.languages.sources()[i]),
             Self::Hanja => tr!("osk-menu-hanja"),
             Self::Symbols => tr!("osk-menu-symbols"),
             Self::Settings => tr!("osk-menu-settings"),
@@ -74,25 +67,24 @@ impl Item {
     }
 
     /// The name tests and IPC know a row by.
-    fn name(self) -> &'static str {
+    fn name(self, s: &Subline) -> String {
         match self {
-            Self::Language { hangul: true } => "hangul",
-            Self::Language { hangul: false } => "latin",
-            Self::Hanja => "hanja",
-            Self::Symbols => "symbols",
-            Self::Settings => "settings",
+            Self::Language(i) => format!("language:{}", s.languages.sources()[i].id),
+            Self::Hanja => "hanja".to_owned(),
+            Self::Symbols => "symbols".to_owned(),
+            Self::Settings => "settings".to_owned(),
         }
     }
 
-    /// The input method in use is marked.
+    /// The language in use is marked.
     fn mark(self, s: &Subline) -> Option<bool> {
         match self {
-            Self::Language { hangul } => (s.osk_hangul() == hangul).then_some(true),
+            Self::Language(i) => (s.languages.at() == i).then_some(true),
             Self::Hanja | Self::Symbols | Self::Settings => None,
         }
     }
 
-    /// Behind the lock and over a password there is no choice of input method (it is Latin), nor
+    /// Behind the lock and over a password there is no choice of language (nothing composes), nor
     /// the settings app. Hanja are offered while there are some.
     fn shown(self, s: &Subline) -> bool {
         !s.osk_secret() && (self != Self::Hanja || s.hanja_ready())
@@ -101,7 +93,8 @@ impl Item {
 
 impl Subline {
     fn osk_menu_items(&self) -> Vec<Item> {
-        ITEMS.into_iter().filter(|i| i.shown(self)).collect()
+        let languages = (0..self.languages.sources().len()).map(Item::Language);
+        languages.chain(ITEMS).filter(|i| i.shown(self)).collect()
     }
 
     /// The open menu, over the keyboard at the key it came from.
@@ -116,7 +109,7 @@ impl Subline {
             view.loc.x + SPACE_S,
             view.loc.x + view.size.w - SPACE_S - MENU_W,
         );
-        let choices: Vec<_> = items.into_iter().map(|i| (i, i.label())).collect();
+        let choices: Vec<_> = items.into_iter().map(|i| (i, i.label(self))).collect();
         Some(PlacedMenu::over(
             x,
             rect.loc.y,
@@ -182,10 +175,12 @@ impl Subline {
 
     fn osk_menu_act(&mut self, item: Item) {
         match item {
-            Item::Language { hangul } if hangul != self.osk_hangul() => {
-                self.osk_press(&Action::Language)
+            Item::Language(i) if i != self.languages.at() => {
+                let outer = self.osk_event_begin();
+                self.osk_language_go(i);
+                self.osk_event_end(outer);
             }
-            Item::Language { .. } => {}
+            Item::Language(_) => {}
             Item::Hanja => {
                 self.hanja_toggle();
             }
@@ -202,7 +197,7 @@ impl Subline {
         menu.rows
             .into_iter()
             .map(|r| subline_ipc::ControlHit {
-                name: r.choice.name().to_owned(),
+                name: r.choice.name(self),
                 rect: [
                     r.rect.loc.x - view.loc.x,
                     r.rect.loc.y - view.loc.y,

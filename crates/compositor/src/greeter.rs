@@ -48,6 +48,8 @@ pub struct Greeter {
     pressed: Option<Point<f64, Logical>>,
     /// The look the user picked last logged in with, which the screen is drawn in.
     pub look: Option<Look>,
+    /// The keyboard layout's short name, where there is a choice.
+    pub layout: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +114,7 @@ impl Greeter {
             picker: None,
             pressed: None,
             look,
+            layout: None,
         }
     }
 }
@@ -201,7 +204,7 @@ impl Subline {
     pub fn greeter_start(&mut self) {
         self.greeter = Some(Greeter::new(&self.loop_handle));
         self.field = Some(Field::new(Purpose::Password));
-        self.osk_latin(true);
+        self.languages_apply();
         self.osk_wake();
         self.look_follow();
     }
@@ -232,6 +235,10 @@ impl Subline {
     {
         let keys = self.greeter_keys(here);
         let typed = self.field.as_ref().map_or(0, Field::chars);
+        let layout = self.languages.layout_mark();
+        if let Some(greeter) = &mut self.greeter {
+            greeter.layout = layout;
+        }
         self.parts(here, |p| match &mut p.greeter {
             Some(greeter) => {
                 let battery = battery(p.providers);
@@ -449,6 +456,8 @@ impl Greeter {
             if self.login() {
                 cx.redraw();
             }
+        } else if self.layout.is_some() && layout.layout_mark().to_f64().contains(pos) {
+            cx.fx.push(Fx::NextLayout);
         } else if layout.password.to_f64().contains(pos) {
             cx.fx.push(Fx::OskShow);
         }
@@ -623,6 +632,7 @@ impl Greeter {
             typed,
             shake: self.wrong.map_or(0.0, |at| shake(at, cx.frame)),
             feedback,
+            layout: self.layout.clone(),
         });
 
         let mut elements = Vec::new();

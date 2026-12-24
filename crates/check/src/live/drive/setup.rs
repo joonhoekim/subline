@@ -21,7 +21,7 @@ impl Live {
         if state.screen_off {
             self.send(&Request::ScreenPower(true))?;
         }
-        // A known start: no panel, dock or overview over the view, and Latin keys. What was open
+        // A known start: no panel, dock or overview over the view, and English keys. What was open
         // comes back at the end.
         self.calm()?;
         let latin = self.latin()?;
@@ -34,7 +34,7 @@ impl Live {
             (state.control_center, "control center"),
             (state.notifications, "the panel"),
             (state.dock && state.view == View::Cell, "the dock"),
-            (state.osk_hangul && latin, "Hangul keys"),
+            (latin, "the input language"),
         ];
         let found: Vec<&str> = found
             .iter()
@@ -145,13 +145,9 @@ impl Live {
             let _ = self.send(&Request::action(Action::ToggleDock));
             self.settle();
         }
-        if let Some(key) = self.hangul_key.take() {
-            if self.hangul_in_search {
-                self.hangul_at_home(key)?;
-            } else {
-                self.keys(&[key])?;
-            }
-            notes.push("Hangul keys again".into());
+        if self.state()?.language != initial.language {
+            self.send(&Request::Language(initial.language.clone()))?;
+            notes.push(format!("{} typed again", initial.language));
         }
         if self.transform()? != self.initial_transform {
             errors.push(format!(
@@ -185,11 +181,16 @@ impl Live {
         for (now, was, what) in [
             (now.control_center, initial.control_center, "control center"),
             (now.notifications, initial.notifications, "the panel"),
-            (now.osk_hangul, initial.osk_hangul, "Hangul keys"),
         ] {
             if now != was {
                 errors.push(format!("{what} {now}, was {was}"));
             }
+        }
+        if now.language != initial.language {
+            errors.push(format!(
+                "the input language {}, was {}",
+                now.language, initial.language
+            ));
         }
         let session = state_home().join("subline/session.json");
         if let (Ok(a), Ok(b)) = (

@@ -49,6 +49,7 @@ mod input_pad;
 mod invariants;
 mod ipc;
 mod keyboard_focus;
+mod languages;
 mod latency;
 mod launch;
 mod launches;

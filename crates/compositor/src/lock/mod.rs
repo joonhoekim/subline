@@ -97,7 +97,7 @@ pub struct Lock {
     /// The power menu in the corner of the own lock.
     power: power::PowerMenu,
     /// The on-screen keyboard typed Hangul before the lock, which types a password in Latin.
-    hangul: bool,
+    language: Option<crate::languages::Kept>,
     /// The unlock panel's last touch, on the power policy's clock, and whether a timer waits to
     /// see it left alone (`lock.panel_idle`).
     panel_touched: Instant,
@@ -157,7 +157,7 @@ impl Default for Lock {
             wake: None,
             panel_touched: Instant::now(),
             panel_timer: false,
-            hangul: false,
+            language: None,
             black: SolidColorBuffer::default(),
         }
     }
@@ -269,8 +269,9 @@ impl Subline {
         self.dnd_cancel();
         self.touch_cancel_all();
         self.ssh_menu_drop();
-        self.lock.hangul = self.osk_hangul();
-        self.osk_latin(true);
+        // One lock may take over from another: what it kept stays.
+        let language = self.languages_plain();
+        self.lock.language.get_or_insert(language);
         self.lock.phase = Phase::Locked(Held {
             holder: Holder::Own,
             showing: Showing::Pending {
@@ -333,7 +334,7 @@ impl Subline {
             return;
         };
         tracing::info!(?holder, "session unlocked");
-        let hangul = self.lock.hangul;
+        let language = self.lock.language.take();
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
         let (style, solids, answers, panel_timer) = (
             std::mem::take(&mut self.lock.style),
@@ -366,7 +367,9 @@ impl Subline {
             ..Lock::default()
         };
         self.osk.unpin();
-        self.osk_latin(!hangul);
+        if let Some(language) = language {
+            self.languages_back(&language);
+        }
         self.request_redraw();
         self.relayout();
         self.keyboard_focus_update();

@@ -21,7 +21,7 @@ pub struct Layouts {
 }
 
 impl Layouts {
-    /// Of `keyboard.xkb_layout` and `keyboard.xkb_variant`; empty is xkb's own default.
+    /// Of xkb's lists of layouts and variants; empty is xkb's own default.
     pub fn of(layout: &str, variant: &str) -> Self {
         Self {
             layout: layout.to_owned(),

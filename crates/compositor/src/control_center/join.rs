@@ -132,7 +132,7 @@ struct Open {
     stage: Stage,
     /// It starts on Latin keys, as most names and every password are; whether they were Hangul
     /// before.
-    hangul: bool,
+    language: Option<crate::languages::Kept>,
 }
 
 enum Stage {
@@ -476,7 +476,7 @@ impl Subline {
             peek: false,
             reveal: Reveal::at(0.0),
             stage: Stage::Up(None),
-            hangul: false,
+            language: None,
         });
         self.join_focus(focus);
     }
@@ -522,16 +522,15 @@ impl Subline {
             peek: true,
             reveal: Reveal::at(0.0),
             stage: Stage::Up(None),
-            hangul: false,
+            language: None,
         });
     }
 
     fn join_up(&mut self, mut open: Open) {
         open.reveal
             .aim(true, Instant::now(), self.recognizer.config.spring_omega);
-        open.hangul = self.osk_hangul();
+        open.language = Some(self.languages_plain());
         self.join.open = Some(open);
-        self.osk_latin(true);
         self.request_redraw();
     }
 
@@ -563,7 +562,7 @@ impl Subline {
         };
         open.stage = Stage::Going;
         open.reveal.aim(false, Instant::now(), omega);
-        let hangul = open.hangul;
+        let language = open.language.take();
         if self
             .field
             .as_ref()
@@ -571,7 +570,9 @@ impl Subline {
         {
             self.field = None;
         }
-        self.osk_latin(!hangul);
+        if let Some(language) = language {
+            self.languages_back(&language);
+        }
         self.osk_wake();
         self.request_redraw();
     }

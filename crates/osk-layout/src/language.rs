@@ -644,6 +644,12 @@ impl Letters {
         ))
     }
 
+    /// With the language's name in place of the file's or the keymap's.
+    pub fn named(mut self, name: &str) -> Self {
+        name.clone_into(&mut self.language.name);
+        self
+    }
+
     pub fn id(&self) -> &BoardId {
         &self.id
     }

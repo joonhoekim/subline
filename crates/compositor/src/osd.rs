@@ -45,6 +45,8 @@ pub enum OsdKind {
     Mic,
     /// The user's shaders set aside (false) or back.
     Shaders(bool),
+    /// The input language switched to.
+    Language,
 }
 
 impl OsdKind {
@@ -54,6 +56,7 @@ impl OsdKind {
             OsdKind::Brightness => "brightness",
             OsdKind::Mic => "mic",
             OsdKind::Shaders(_) => "shaders",
+            OsdKind::Language => "language",
         }
     }
 }
@@ -68,6 +71,8 @@ pub struct Osd {
     reveal: Reveal,
     /// The bar as drawn, on its way to the level.
     level: Option<Slide>,
+    /// The language's name.
+    pub language: String,
 }
 
 impl Osd {
@@ -118,7 +123,7 @@ fn level_of(kind: OsdKind, providers: &Providers) -> Option<f64> {
         OsdKind::Volume if audio.muted => Some(0.0),
         OsdKind::Volume => Some(audio.volume.unwrap_or(0.0)),
         OsdKind::Brightness => Some(providers.brightness().unwrap_or(0.0)),
-        OsdKind::Mic | OsdKind::Shaders(_) => None,
+        OsdKind::Mic | OsdKind::Shaders(_) | OsdKind::Language => None,
     }
 }
 
@@ -263,6 +268,7 @@ impl Osd {
             }
             OsdKind::Mic => "audio-input-microphone-symbolic",
             OsdKind::Shaders(_) => "video-display-symbolic",
+            OsdKind::Language => "input-keyboard-symbolic",
         };
         let coming = self.reveal.value(now).clamp(0.0, 1.0);
         self.reveal.settled(now, SETTLED);
@@ -291,6 +297,7 @@ impl Osd {
             let text = match self.kind {
                 OsdKind::Shaders(true) => tr!("osd-shaders-on"),
                 OsdKind::Shaders(false) => tr!("osd-shaders-off"),
+                OsdKind::Language => self.language.clone(),
                 _ if audio.mic_muted == Some(true) => tr!("osd-mic-off"),
                 _ => tr!("osd-mic-on"),
             };

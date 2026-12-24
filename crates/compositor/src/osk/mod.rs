@@ -8,7 +8,7 @@ use std::{
 
 use smithay::{
     backend::input::{InputTime, KeyState},
-    input::keyboard::{Keycode, Keysym, ModifiersState, xkb},
+    input::keyboard::{Keycode, Keysym, ModifiersState},
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -18,9 +18,8 @@ use subline_config::{
     sound_pack::{Class, KeyId},
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
-use subline_hangul::Automaton;
 use subline_osk_layout::{
-    Action, Arrangement, Board, Form, Gives, Key, Keymap, LEVELS, Language, Latch, Layer, Letters,
+    Action, Arrangement, Board, BoardId, Form, Gives, Key, Keymap, Language, Latch, Layer, Letters,
     Stroke, Style, Typed, View, code, hit, is_mark, us_char, us_key,
 };
 
@@ -168,21 +167,20 @@ struct Fade {
     at: Instant,
 }
 
-/// The boards the language key goes between.
+/// The boards of an input language.
 struct Boards {
-    korean: Arc<Letters>,
-    keymap: Arc<Letters>,
+    letters: Arc<Letters>,
+    /// Its layout's own letters, for where nothing composes.
+    plain: Arc<Letters>,
 }
 
 pub struct Osk {
     /// What the keys show. Its letters follow `osk_board_pick` once the event at hand is done.
     board: Board,
-    boards: Boards,
-    /// 한/영: the Korean board picked, for the physical keyboard's composition too.
-    hangul: bool,
+    /// One for each input language, in their order.
+    boards: Vec<Boards>,
     /// A touch or key event is being handled: the board stays as it is until it is done.
     busy: bool,
-    automaton: Automaton,
     /// Called up by hand (control center); stays until put away.
     manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
@@ -201,7 +199,7 @@ pub struct Osk {
     /// Counts changes of `arrangement` and `boards`.
     rearranged: u64,
     /// The language files read, by board, as last looked at.
-    languages: BTreeMap<&'static str, Chosen>,
+    languages: BTreeMap<String, Chosen>,
     /// `keyboard.osk_layout` as last chosen, and its file.
     shape: Chosen,
     pub menu: crate::osk::menu::Menu,
@@ -289,13 +287,14 @@ impl Shading {
 
 impl Default for Osk {
     fn default() -> Self {
-        let boards = Boards::of(Arc::new(Keymap::us()));
+        let letters = Arc::new(Letters::of_keymap(Arc::new(Keymap::us())));
         Self {
-            board: Board::new(boards.korean.clone()),
-            boards,
-            hangul: true,
+            board: Board::new(letters.clone()),
+            boards: vec![Boards {
+                plain: letters.clone(),
+                letters,
+            }],
             busy: false,
-            automaton: Automaton::new(),
             manual: false,
             dismissed: false,
             from_side: false,
@@ -317,31 +316,7 @@ impl Default for Osk {
     }
 }
 
-/// The Korean board's name, and its file's.
-const KOREAN: &str = "ko";
-
-impl Boards {
-    fn of(keymap: Arc<Keymap>) -> Self {
-        let korean = Letters::built_in(KOREAN, keymap.clone());
-        let keymap = Arc::new(Letters::of_keymap(keymap));
-        Self {
-            korean: korean.map_or_else(|| keymap.clone(), Arc::new),
-            keymap,
-        }
-    }
-}
-
 impl Osk {
-    /// The syllable or letter being composed, not in the app's text yet.
-    pub fn composed(&self) -> String {
-        self.automaton.preedit()
-    }
-
-    /// What is being composed is not typed after all.
-    pub fn compose_drop(&mut self) {
-        self.automaton = Automaton::new();
-    }
-
     /// 0 hidden, 1 fully up.
     pub fn reveal(&self, now: Instant) -> f64 {
         self.slide.value(now).clamp(0.0, 1.0)

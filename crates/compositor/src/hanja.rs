@@ -241,7 +241,7 @@ impl Subline {
         if self.text_input_secret() {
             return None;
         }
-        let composing = self.osk.composed();
+        let composing = self.languages.composed();
         if let Some(jamo) = composing.chars().next().filter(|c| !is_syllable(*c)) {
             let symbols = subline_hanja::symbols(jamo);
             let before = Before::Typed(String::new());
@@ -322,7 +322,7 @@ impl Subline {
             return;
         };
         self.request_redraw();
-        let composing = !self.osk.composed().is_empty();
+        let composing = !self.languages.composed().is_empty();
         let (text, taken) = match items {
             Items::Words(words) => match words.get(index) {
                 Some(c) => (c.hanja.to_owned(), c.hangul.chars().count()),
@@ -334,7 +334,7 @@ impl Subline {
             },
         };
         // The syllable composed is in no text yet: it goes with its preedit.
-        self.osk.compose_drop();
+        self.languages.drop_composed();
         let taken = taken - usize::from(composing);
         self.hanja.word.clear();
         match before {

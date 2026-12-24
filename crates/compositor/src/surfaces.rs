@@ -102,6 +102,8 @@ pub enum Fx {
     Redraw,
     /// The on-screen keyboard up, for the shell's own field.
     OskShow,
+    /// The next of the keyboard layouts, for the shell's password field.
+    NextLayout,
     Cue(crate::feedback::Cue),
     /// The dock called up or put away.
     DockShown(bool),
@@ -324,6 +326,7 @@ impl Subline {
             match fx {
                 Fx::Redraw => self.request_redraw(),
                 Fx::OskShow => self.osk_show(),
+                Fx::NextLayout => self.languages_next_layout(),
                 Fx::Cue(cue) => self.cue(cue),
                 Fx::DockShown(shown) => self.desk_mut().shell.dock = shown,
                 Fx::Launch(app, from) => {

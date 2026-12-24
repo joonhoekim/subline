@@ -170,6 +170,7 @@ impl Subline {
                 }
             },
             keys_top: self.osk_top().filter(|_| self.lock_keys_follow()),
+            layout: self.languages.layout_mark(),
         }
     }
 
@@ -355,13 +356,17 @@ impl Subline {
                         .filter(|_| here.osk && self.lock_keys_follow());
                     let layout = Layout::new(here.viewport, keys)
                         .unlocking(self.lock.unlock.reveal(self.frame));
-                    if self.lock.style.shared_panel()
-                        && self
-                            .lock
-                            .down_at
-                            .is_some_and(|at| layout.button.to_f64().contains(at))
-                    {
+                    let on = |rect: Rectangle<i32, Logical>| {
+                        self.lock.style.shared_panel()
+                            && self
+                                .lock
+                                .down_at
+                                .is_some_and(|at| rect.to_f64().contains(at))
+                    };
+                    if on(layout.button) {
                         self.lock_submit();
+                    } else if self.languages.has_layouts() && on(layout.layout_mark()) {
+                        self.languages_next_layout();
                     } else {
                         self.lock.keys_called = true;
                         self.osk_wake();

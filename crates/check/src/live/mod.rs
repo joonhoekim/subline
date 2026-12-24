@@ -63,10 +63,6 @@ pub struct Live {
     initial: Option<ShellState>,
     initial_transform: String,
     perf_was_on: bool,
-    /// The key that switched the built-in composition to Latin for the driving, to switch it back.
-    hangul_key: Option<&'static str>,
-    /// It was pressed in home's search: an input method of its own has the keys elsewhere.
-    hangul_in_search: bool,
     /// The logind session found locked and unlocked for the driving, to lock again after.
     relock: Option<String>,
 }
@@ -147,8 +143,6 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         initial: None,
         initial_transform: "normal".into(),
         perf_was_on: false,
-        hangul_key: None,
-        hangul_in_search: false,
         isolated,
         relock: None,
     };

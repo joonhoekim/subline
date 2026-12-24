@@ -89,6 +89,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+E", "spawn:xdg-open ~"),
     ("Mod+H", "focus-default-cell"),
     ("Mod+Space", "home"),
+    ("Mod+Shift+Space", "next-language"),
     ("Mod+D", "toggle-dock"),
     ("Mod+O", "overview"),
     ("Mod+Tab", "overview-whole"),
@@ -480,6 +481,10 @@ impl Subline {
             }
             Action::Symbols => {
                 self.symbols_toggle();
+                false
+            }
+            Action::NextLanguage => {
+                self.languages_next();
                 false
             }
             Action::Hanja => {

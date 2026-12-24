@@ -172,14 +172,13 @@ impl Subline {
     }
 
     pub fn composing(&self) -> bool {
-        self.osk_hangul() && !self.lock.locked() && !self.field.as_ref().is_some_and(|f| f.secret())
+        self.languages.composes() && !self.languages_secret()
     }
 
     /// The field takes every key: there is no app behind it.
     pub fn field_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
-        let ctrl = |c: char| {
-            mods.ctrl && !mods.alt && sym.key_char().is_some_and(|k| k.eq_ignore_ascii_case(&c))
-        };
+        let latin = self.languages.latin_char(evdev);
+        let ctrl = |c: char| mods.ctrl && !mods.alt && latin == Some(c);
         if ctrl('a') {
             if let Some(field) = &mut self.field {
                 field.selected = !field.secret() && field.chars() > 0;

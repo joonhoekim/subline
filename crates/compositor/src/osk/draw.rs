@@ -443,6 +443,7 @@ impl Subline {
             hints,
             skin,
             fill: panel_fill,
+            layouts: self.languages.has_layouts(),
         };
         let board = &self.osk.board;
         let view = View::new(&self.osk.arrangement, board, form, looks.size());
@@ -609,7 +610,11 @@ impl Subline {
                     let side = (row_h * 0.36 * keys_drawn.text_scale.unwrap_or(1.0))
                         .round()
                         .clamp(12.0, 40.0) as u8;
-                    let alpha = if board.keys_only { 0.35 } else { 1.0 };
+                    let alpha = if board.keys_only && !looks.layouts {
+                        0.35
+                    } else {
+                        1.0
+                    };
                     labels.push(Mark::Glyph {
                         glyph: Glyph::Globe {
                             color: ink,
@@ -622,7 +627,10 @@ impl Subline {
                 Action::Space if keys_drawn.space_label == Some(false) => {}
                 Action::Space => {
                     let name = if board.keys_only && board.letters.composed() {
-                        tr!("osk-latin-only")
+                        tr!(
+                            "osk-keys-only",
+                            language = board.letters.language().name.as_str()
+                        )
                     } else {
                         board.letters.language().name.clone()
                     };
@@ -735,8 +743,8 @@ impl Subline {
         let hints = self.settings.flag("keyboard.long_press");
         let mut boards = Vec::new();
         let now = &self.osk.board.letters;
-        let others = [&self.osk.boards.korean, &self.osk.boards.keymap];
-        let others = others.into_iter().filter(|l| !Arc::ptr_eq(l, now));
+        let others = self.osk.boards.iter().map(|b| &b.letters);
+        let others = others.filter(|l| !Arc::ptr_eq(l, now));
         for letters in std::iter::once(now).chain(others) {
             let mut board = Board {
                 hold: None,
@@ -766,6 +774,7 @@ impl Subline {
             hints,
             skin: self.osk.skin.as_ref(),
             fill: true,
+            layouts: self.languages.has_layouts(),
         };
         for board in &boards {
             let view = View::new(&self.osk.arrangement, board, form, looks.size());
@@ -904,6 +913,8 @@ pub(super) struct Looks<'a> {
     skin: Option<&'a Skin>,
     /// The panel is filled, no shader doing it.
     fill: bool,
+    /// The language key does something where only keys go.
+    layouts: bool,
 }
 
 impl Looks<'_> {

@@ -119,6 +119,7 @@ pub struct Subline {
     pub text_inputs: crate::protocols::text_input::TextInputs,
     pub input_method: crate::protocols::input_method::InputMethod,
     pub osk: crate::osk::Osk,
+    pub languages: crate::languages::Languages,
     /// How far the view was last lifted for the focused text input's cursor, while there was a
     /// window and a cursor to lift for (IPC tells it).
     pub text_lift: Option<i32>,
@@ -189,12 +190,9 @@ impl Subline {
 
         let mut protocols = crate::protocols::Protocols::new(&dh);
         let mut seat = protocols.seat.new_wl_seat(&dh, "seat0");
-        // Right Alt is 한/영, as on Korean keyboards.
-        let [layout, variant, options] = crate::input::XKB_START;
+        // What `Languages` starts from.
         let xkb = smithay::input::keyboard::XkbConfig {
-            layout,
-            variant,
-            options: Some(options.into()),
+            layout: "us",
             ..Default::default()
         };
         // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
@@ -255,6 +253,7 @@ impl Subline {
             pressed_in: None,
             input_method: Default::default(),
             osk: Default::default(),
+            languages: Default::default(),
             field: None,
             clipboard: Default::default(),
             symbols: Default::default(),

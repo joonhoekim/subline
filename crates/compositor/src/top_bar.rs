@@ -8,7 +8,10 @@ use subline_ipc::{Action, View};
 
 use crate::look::{Role, role, role_f32};
 use crate::theme::{SPACE_L, SPACE_S, SPACE_XS};
-use crate::{look::pal, theme::FONT_SMALL};
+use crate::{
+    look::pal,
+    theme::{FONT_LABEL, FONT_SMALL},
+};
 use crate::{
     panel::PanelKind,
     render::ShellElement,
@@ -72,6 +75,8 @@ pub struct TopBarLayout {
     pub clipboard: Option<Rectangle<i32, Logical>>,
     /// The SSH mark, where it shows.
     pub ssh: Option<Rectangle<i32, Logical>>,
+    /// The input language's, where it shows.
+    pub language: Option<Rectangle<i32, Logical>>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
 }
@@ -375,6 +380,13 @@ fn chip_w(paint: &mut crate::text::Paint) -> i32 {
     SPACE_S + CHIP_ICON + SPACE_XS + text + SPACE_XS + more + SPACE_S
 }
 
+/// Whether `x` is on `r`, taken as wide as a finger needs.
+fn wide_at(r: Rectangle<i32, Logical>, x: f64) -> bool {
+    let centre = r.loc.x as f64 + r.size.w as f64 / 2.0;
+    let half = r.size.w.max(crate::theme::ROW) as f64 / 2.0;
+    (centre - half..=centre + half).contains(&x)
+}
+
 impl TopBar {
     /// `status_w`: the right side as measured.
     pub fn layout(
@@ -388,6 +400,7 @@ impl TopBar {
             monitor: monitor_w,
             clipboard: clip,
             ssh,
+            language,
         } = status_w;
         let view = cx.viewport;
         let layout = cx.layout;
@@ -405,7 +418,7 @@ impl TopBar {
                 (w, TOP_BAR_H).into(),
             )
         };
-        let (clipboard, ssh) = (clip.map(at), ssh.map(at));
+        let (clipboard, ssh, language) = (clip.map(at), ssh.map(at), language.map(at));
         let Left {
             home,
             boxes,
@@ -537,6 +550,7 @@ impl TopBar {
             monitor,
             clipboard,
             ssh,
+            language,
             bounds,
         }
     }
@@ -632,11 +646,7 @@ impl TopBar {
 
     /// The SSH mark, taken as wide as a finger needs.
     pub fn ssh_at(layout: &TopBarLayout, x: f64) -> bool {
-        layout.ssh.is_some_and(|r| {
-            let centre = r.loc.x as f64 + r.size.w as f64 / 2.0;
-            let half = r.size.w.max(crate::theme::ROW) as f64 / 2.0;
-            (centre - half..=centre + half).contains(&x)
-        })
+        layout.ssh.is_some_and(|r| wide_at(r, x))
     }
 
     pub fn tray_at(layout: &TopBarLayout, x: f64) -> bool {
@@ -934,6 +944,12 @@ impl TopBar {
             let at = rect.loc + Point::from((layout.status.loc.x, 0));
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
+                Piece::Language(short) => {
+                    let label = paint.label(&short.text, FONT_LABEL, pal().white, scale);
+                    let loc = label.centered_in(Rectangle::new(at, rect.size));
+                    elements.extend(label.shell(renderer, loc, scale, 1.0));
+                    continue;
+                }
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
                 Piece::Frame => paint.ring(
                     rect.size,
@@ -1137,6 +1153,7 @@ impl Subline {
                     crate::status::Frame::named(self.settings.choice("top_bar.monitor_frame")),
                 ),
                 self.top_bar_clipboard(),
+                self.languages.mark(),
             ),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
@@ -1277,6 +1294,7 @@ impl Subline {
                 self.request_redraw();
             }
             TopBarClick::Spot(crate::status::Spot::Ssh) => self.ssh_menu_toggle(here.display),
+            TopBarClick::Spot(crate::status::Spot::Language) => self.languages_next(),
             TopBarClick::Spot(spot) => {
                 use crate::{control_center::Detail, status::Spot};
                 let detail = match spot {
@@ -1286,7 +1304,7 @@ impl Subline {
                     Spot::Bluetooth => Some(Detail::Bluetooth),
                     Spot::Vpn => Some(Detail::Vpn),
                     Spot::Power => Some(Detail::Power),
-                    Spot::Mark | Spot::Ssh | Spot::Clock => None,
+                    Spot::Mark | Spot::Ssh | Spot::Language | Spot::Clock => None,
                 };
                 self.cc_open_at(detail);
                 self.request_redraw();
@@ -1432,6 +1450,12 @@ impl Subline {
     pub fn top_bar_ssh_at(&mut self, x: f64) -> bool {
         self.top_bar_layout_now()
             .is_some_and(|l| TopBar::ssh_at(&l, x))
+    }
+
+    /// The input language's mark on the top bar at hand, taken as wide as a finger needs.
+    pub fn top_bar_language_at(&mut self, x: f64) -> bool {
+        self.top_bar_layout_now()
+            .is_some_and(|l| l.language.is_some_and(|r| wide_at(r, x)))
     }
 
     pub fn top_bar_tray_at(&mut self, x: f64) -> bool {

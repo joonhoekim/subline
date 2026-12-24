@@ -222,6 +222,7 @@ tests = ["ongoing", "panel"]
 
 [[compositor]]
 paths = [
+  "crates/compositor/src/languages/",
   "crates/compositor/src/osk/",
   "crates/compositor/src/protocols/input_method.rs",
   "crates/compositor/src/protocols/text_input.rs",
@@ -239,6 +240,7 @@ tests = [
   "osk_skin",
   "input_method",
   "language",
+  "languages",
   "key_sounds",
   "hanja",
 ]

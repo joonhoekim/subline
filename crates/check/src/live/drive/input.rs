@@ -1,7 +1,7 @@
 use std::{path::Path, time::Duration};
 
 use subline_gesture::Trace;
-use subline_ipc::{Action, EdgeKind, EdgeOutcome, Event, Request, Response, View};
+use subline_ipc::{EdgeKind, EdgeOutcome, Event, Request, Response, View};
 
 use crate::inject::Command as Inject;
 
@@ -12,54 +12,18 @@ use crate::live::{
 };
 
 impl Live {
-    /// The built-in composition switched to Latin, so typed letters stay letters; whether it was
-    /// switched. The Hangul key, or right Alt where it is the Hangul key (korean:ralt_hangul).
+    /// English as the input language, so typed letters stay letters; whether it was switched.
     pub(super) fn latin(&mut self) -> Result<bool, String> {
-        if !self.state()?.osk_hangul {
+        let state = self.state()?;
+        let english = |id: &str| id.split([':', '@']).next() == Some("en");
+        if english(&state.language) {
             return Ok(false);
         }
-        for key in ["hangul", "ralt"] {
-            self.keys(&[key])?;
-            if !self.state()?.osk_hangul {
-                self.hangul_key = Some(key);
-                return Ok(true);
-            }
-        }
-        // An input method of its own (fcitx5, ibus) has the keys over an app, and the Hangul
-        // key with them. The shell's fields still type with the built-in composition, so it is
-        // switched in one: home's search.
-        self.hangul_in_search = true;
-        for key in ["hangul", "ralt"] {
-            self.hangul_at_home(key)?;
-            if !self.state()?.osk_hangul {
-                self.hangul_key = Some(key);
-                return Ok(true);
-            }
-        }
-        self.hangul_in_search = false;
-        Err("the built-in composition stays Hangul: neither the Hangul key nor right Alt switches it, over an app or in home's search".into())
-    }
-
-    /// `key` pressed in home's search, begun with a letter and given up with Esc; then back
-    /// where it was.
-    pub(super) fn hangul_at_home(&mut self, key: &'static str) -> Result<(), String> {
-        let away = self.view()? != View::Home;
-        if away {
-            self.send(&Request::action(Action::Home))?;
-            self.until("home", Duration::from_secs(3), |s| {
-                s.view().ok().filter(|v| *v == View::Home)
-            })?;
-            self.settle();
-        }
-        self.keys(&["a"])?;
-        self.keys(&[key])?;
-        self.keys(&["esc"])?;
-        self.settle();
-        if away && self.view()? == View::Home {
-            self.send(&Request::action(Action::Home))?;
-            self.settle();
-        }
-        Ok(())
+        let Some(id) = state.languages.iter().find(|id| english(id)) else {
+            return Err(format!("no English among {}", state.languages.join(", ")));
+        };
+        self.send(&Request::Language(id.clone()))?;
+        Ok(true)
     }
 
     pub(in crate::live) fn d_inject(&mut self) -> Step {

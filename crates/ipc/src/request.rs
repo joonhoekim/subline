@@ -211,6 +211,9 @@ pub enum Request {
     SettingsWritten,
     /// The rows home's search found besides apps, while it shows them.
     HomeFound,
+    /// Types in this input language, by its id in the state's `languages` or as
+    /// `keyboard.languages` writes it.
+    Language(String),
     /// Opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`,
     /// `spawn:<command>`) at `place`, else where its binding would; answered at once with the id
     /// its window will have. A place moves no display's view and not the keyboard.

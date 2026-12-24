@@ -32,7 +32,7 @@ const KOREA: [u32; 11] = [18, 24, 34, 37, 31, 30, 38, 31, 19, 49, 19];
 const HAN: [u32; 3] = [34, 37, 31];
 
 fn typing(typing: Typing) -> (Compositor, TestWindow) {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     let w = TestWindow::open_typing_as(&c.wayland, "test.typing", 0xff202020, typing);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())

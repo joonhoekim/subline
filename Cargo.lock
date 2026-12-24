@@ -2305,6 +2305,7 @@ dependencies = [
  "subline-i18n",
  "subline-ime",
  "subline-ipc",
+ "subline-languages",
  "subline-layout",
  "subline-look",
  "subline-motion",

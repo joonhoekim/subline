@@ -30,7 +30,7 @@ fn put(compositor: &Compositor, text: &str) {
 }
 
 fn typing(config: &str) -> (Compositor, TestWindow) {
-    let compositor = Compositor::new("952x1520").config(config).start();
+    let compositor = Compositor::korean("952x1520").config(config).start();
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -94,13 +94,13 @@ fn lift(compositor: &Compositor, at: (f64, f64)) {
 
 #[test]
 fn a_keymap_without_a_file_has_a_board_of_its_letters() {
-    let config = format!("{MOBILE}xkb_layout = \"ru\"\n");
+    let config = format!("{MOBILE}languages = \"ko, ru\"\n");
     let (compositor, w) = typing(&config);
-    if compositor.state().osk_hangul {
+    if compositor.state().language == "ko" {
         compositor.tap(common::keys::mobile(common::keys::Layer::Hangul, "한/영"));
     }
     wait_for("the keymap's", || {
-        (!compositor.state().osk_hangul).then_some(())
+        (compositor.state().language == "ru").then_some(())
     });
     compositor.wait_still();
     // ф ы: the first two of the second of three rows of 12, 11 and 9.
@@ -187,7 +187,9 @@ fn a_finger_on_a_key_of_the_board_before_types_nothing() {
     let (q, _) = key(&ko, Layer::Letters, "ㅂ");
     compositor.replay_events(&[(0, 0, "down", q)]);
     compositor.key_once(KEY_HANGEUL);
-    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    wait_for("Latin", || {
+        (compositor.state().language != "ko").then_some(())
+    });
     compositor.replay_events(&[(50_000, 0, "up", q)]);
     compositor.wait_still();
     compositor.tap(q);
@@ -211,7 +213,7 @@ fn boards_come_up_in_both_orientations() {
         "cangjie",
     ];
     for (size, name) in [("952x1520", "portrait"), ("1520x952", "landscape")] {
-        let compositor = Compositor::new(size).config(&config).start();
+        let compositor = Compositor::korean(size).config(&config).start();
         let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
         wait_for("text input entered", || {
             w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -223,7 +225,9 @@ fn boards_come_up_in_both_orientations() {
             compositor.keep(&format!("board-{id}-{name}"));
         }
         compositor.key_once(KEY_HANGEUL);
-        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+        wait_for("Latin", || {
+            (compositor.state().language != "ko").then_some(())
+        });
         compositor.keep_still(&format!("board-en-{name}"));
     }
 }

@@ -8,6 +8,7 @@ use std::{
     thread::JoinHandle,
 };
 
+use smithay::input::keyboard::xkb;
 use smithay_client_toolkit::{
     activation::{ActivationHandler, ActivationState, RequestData},
     compositor::{CompositorHandler, CompositorState, Region},
@@ -69,6 +70,12 @@ pub struct TextLog {
     pub keys: std::sync::Mutex<Vec<(u32, bool)>>,
     /// The depressed modifiers last told.
     pub mods: AtomicU32,
+    /// The locked ones, and the layout, with how often a layout was told.
+    pub locked: AtomicU32,
+    pub group: AtomicU32,
+    pub groups_told: AtomicU32,
+    /// What the keys gave, read with the keymap and modifiers told.
+    pub typed: std::sync::Mutex<String>,
 }
 
 #[derive(Default)]
@@ -406,6 +413,7 @@ struct State {
     seat: SeatState,
     wl_touch: Option<wl_touch::WlTouch>,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
+    xkb: Option<xkb::State>,
     wl_pointer: Option<wl_pointer::WlPointer>,
     gestures: Option<ZwpPointerGesturesV1>,
     pointer: Arc<PointerLog>,
@@ -539,6 +547,7 @@ fn run(
         seat: SeatState::new(&globals, &qh),
         wl_touch: None,
         wl_keyboard: None,
+        xkb: None,
         wl_pointer: None,
         gestures: globals.bind(&qh, 1..=3, ()).ok(),
         pointer,
@@ -1029,9 +1038,40 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
                 let pressed =
                     key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
                 state.text.keys.lock().unwrap().push((key, pressed));
+                if let Some(xkb) = state.xkb.as_ref().filter(|_| pressed) {
+                    let text = xkb.key_get_utf8((key + 8).into());
+                    state.text.typed.lock().unwrap().push_str(&text);
+                }
             }
-            wl_keyboard::Event::Modifiers { mods_depressed, .. } => {
-                state.text.mods.store(mods_depressed, Ordering::Relaxed)
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                state.text.mods.store(mods_depressed, Ordering::Relaxed);
+                state.text.locked.store(mods_locked, Ordering::Relaxed);
+                if state.text.group.swap(group, Ordering::Relaxed) != group {
+                    state.text.groups_told.fetch_add(1, Ordering::Relaxed);
+                }
+                if let Some(xkb) = &mut state.xkb {
+                    xkb.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
+                }
+            }
+            wl_keyboard::Event::Keymap { fd, size, .. } => {
+                let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+                // Safety: the compositor's keymap is sealed; nothing changes it while it is read.
+                let keymap = unsafe {
+                    xkb::Keymap::new_from_fd(
+                        &context,
+                        fd,
+                        size as usize,
+                        xkb::KEYMAP_FORMAT_TEXT_V1,
+                        xkb::KEYMAP_COMPILE_NO_FLAGS,
+                    )
+                };
+                state.xkb = keymap.ok().flatten().map(|k| xkb::State::new(&k));
             }
             _ => {}
         }

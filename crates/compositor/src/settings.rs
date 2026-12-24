@@ -264,7 +264,7 @@ impl Subline {
             s.number("keyboard.repeat_delay_ms") as i32,
         );
         self.keyboard().change_repeat_info(rate, delay);
-        self.keyboard_layout_apply();
+        self.languages_apply();
         if (0..self.grids.len()).any(|g| self.grids.get(g).grid() != self.settings.grid_size(g)) {
             self.seams_let_go_all();
         }

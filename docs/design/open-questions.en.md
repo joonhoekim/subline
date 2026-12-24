@@ -120,7 +120,7 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 
 ### More status marks for the top bar
 
-- **Now**: Screen color (grayscale, inversion, white point, night light), performance mode and input language are not shown in the top bar.
+- **Now**: Screen color (grayscale, inversion, white point, night light) and performance mode are not shown in the top bar.
 - **When to revisit**: When forgetting that something was left on has caused trouble, or when there is room left on the right of the top bar.
 - **What is known**: The criterion for choosing is "something that causes trouble if you forget it is on, or that tells why the screen looks like this". Putting up all four screen colors is a lot. One mark is one name in `top_bar.marks` and one picture, and what has a tile shares the tile's picture.
 - **Document**: [Top bar](top-bar.en.md)

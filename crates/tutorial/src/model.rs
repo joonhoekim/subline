@@ -81,7 +81,7 @@ pub enum Fact {
     Maximized,
     /// The current cell's tiles are split another way.
     Mode,
-    Hangul,
+    Language,
     /// The window that had the focus is in another cell.
     Place,
     /// Another grid on the same display.
@@ -106,7 +106,7 @@ impl Cond {
                 "width" => Fact::Width,
                 "maximized" => Fact::Maximized,
                 "mode" => Fact::Mode,
-                "hangul" => Fact::Hangul,
+                "language" => Fact::Language,
                 "place" => Fact::Place,
                 "grid" => Fact::Grid,
                 "arrangement" => Fact::Arrangement,
@@ -162,7 +162,7 @@ impl Cond {
             Cond::Changed(Fact::Width) => now.focused == then.focused && now.width != then.width,
             Cond::Changed(Fact::Maximized) => now.maximized != then.maximized,
             Cond::Changed(Fact::Mode) => now.cell == then.cell && now.mode != then.mode,
-            Cond::Changed(Fact::Hangul) => now.hangul != then.hangul,
+            Cond::Changed(Fact::Language) => now.language != then.language,
             Cond::Changed(Fact::Place) => {
                 now.focused.is_some() && now.focused == then.focused && now.place != then.place
             }
@@ -180,7 +180,8 @@ pub struct Facts {
     pub panel: Option<String>,
     pub detail: bool,
     pub osk: bool,
-    pub hangul: bool,
+    /// The input language, by its id.
+    pub language: String,
     pub capture: bool,
     pub picker: bool,
     pub windows: usize,
