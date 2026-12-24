@@ -20,6 +20,13 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 - **What is known**: A synthesized key is the layout's letter. If an external input method (fcitx5) is attached, it composes.
 - **Document**: [On-screen keyboard](osk.en.md)
 
+### Inserting the Space that ends a word together with it
+
+- **Now**: The composed word is inserted as text and the Space after it is sent as a key. They are sent in order, but GTK, Qt and Firefox insert text at once and queue keys, so in what is typed while the app stalls the word overtakes the Space (`안녕 하세` becomes `안녕하세  `).
+- **When to revisit**: When spaces out of place in busy apps come up often.
+- **What is known**: Inserting the Space as text too keeps the order, but the app then sees no Space key, which changes apps that use it as a shortcut or to complete a word.
+- **Document**: [Languages and typing](languages.en.md)
+
 ### The Dubeolsik jamo arrangement of the split on-screen keyboard
 
 - **Now**: Consonants go to the left half and vowels to the right half, and a row with room also puts the consonant in the middle (ㅎ, ㅍ) on the right.

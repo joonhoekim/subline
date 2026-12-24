@@ -15,6 +15,7 @@ use crate::{
     edge_mode::EdgeModeKey,
     hanja::HanjaKey,
     languages::{Press as KeyPress, accent, is_language_key},
+    protocols::text_input::Content,
     state::Subline,
 };
 
@@ -89,8 +90,9 @@ pub enum FieldTold {
     Awaited(u64),
 }
 
-/// An app may have nothing to tell.
-const FIELD_TOLD_WITHIN: Duration = Duration::from_millis(100);
+/// An app may have nothing to tell, and then the keys of this long are typed without a method:
+/// shorter than anyone goes on typing after a click.
+const FIELD_TOLD_WITHIN: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy)]
 pub struct KeyRepeat {
@@ -143,7 +145,10 @@ impl Subline {
     /// A click, a tap or Tab went to the app: engines and the outside input method hear nothing
     /// until it tells what is typed into, or has had the time to.
     pub fn field_untold(&mut self) {
-        if self.text_inputs.focus().is_none() {
+        // A terminal has one field.
+        if self.text_inputs.focus().is_none()
+            || self.text_inputs.content() == Some(Content::Terminal)
+        {
             return;
         }
         let since = self.input_now();

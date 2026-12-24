@@ -312,6 +312,9 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         else {
             return;
         };
+        // Its commit may come only with the next change (Firefox's comes with the first letter
+        // typed): what is composed by then belongs to the lifetime that begins here.
+        let again = i.enabled && i.pending.enable != Some(false);
         match request {
             zwp_text_input_v3::Request::Enable => {
                 // Enabling starts from a clean state (text-input-v3).
@@ -319,6 +322,9 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                     enable: Some(true),
                     ..Pending::default()
                 };
+                if again && state.text_inputs.focused(resource) {
+                    state.text_input_changed(true, true);
+                }
             }
             zwp_text_input_v3::Request::Disable => i.pending.enable = Some(false),
             zwp_text_input_v3::Request::SetCursorRectangle {
@@ -371,14 +377,13 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                 let after = state.text_inputs.life();
                 let active = after.as_ref().is_some_and(|(id, _)| *id == resource.id());
                 let anew = active && pending.enable == Some(true);
-                if before != after || anew {
-                    let (was, now) = (before.is_some(), after.is_some());
-                    state.text_input_changed(was, now);
-                    // Enabled again while enabled: its field was tapped, which calls back a
-                    // keyboard put away.
-                    if was && anew && state.osk.dismissed() {
-                        state.osk_wake();
-                    }
+                // Enabled again while enabled: its field was tapped, which calls back a keyboard
+                // put away.
+                if before.is_some() && anew && state.osk.dismissed() {
+                    state.osk_wake();
+                }
+                if before != after {
+                    state.text_input_changed(before.is_some(), after.is_some());
                 } else if active {
                     if pending.cursor.is_some() {
                         state.relayout();

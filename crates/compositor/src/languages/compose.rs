@@ -168,6 +168,7 @@ impl Subline {
                 self.type_text(&rest, "");
             }
         }
+        self.input_method_finish();
         self.hanja_forget();
     }
 

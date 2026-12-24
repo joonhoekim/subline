@@ -92,6 +92,8 @@ pub enum Heard {
     Preedit(String),
     /// A button or a finger.
     Press,
+    /// The keyboard went elsewhere.
+    Left,
 }
 
 /// What a field says is typed into it.
@@ -147,6 +149,8 @@ pub struct PointerLog {
 pub enum Ask {
     /// The text input enabled again, as a toolkit does when its focused field is tapped.
     Enable,
+    /// The same with its commit left for the next change, as Firefox does when a button is let go.
+    EnableUncommitted,
     /// Its text input goes to another field of its own, at that moment.
     Field(Moment, Content),
     /// Fullscreen, on the output of that name if one is given.
@@ -656,6 +660,11 @@ fn run(
                     state.text_commit(input);
                 }
             }
+            Some(Ask::EnableUncommitted) => {
+                if let Some(input) = &state.text_input {
+                    input.enable();
+                }
+            }
             Some(Ask::Field(moment, content)) => {
                 state.field_next = Some((moment, content));
                 state.field_go(Moment::Now);
@@ -1113,6 +1122,9 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
                     )
                 };
                 state.xkb = keymap.ok().flatten().map(|k| xkb::State::new(&k));
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                state.text.heard.lock().unwrap().push(Heard::Left);
             }
             _ => {}
         }

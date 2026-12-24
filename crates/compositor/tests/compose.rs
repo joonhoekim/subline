@@ -7,7 +7,7 @@ use std::{path::Path, sync::atomic::Ordering};
 
 use common::{
     Compositor,
-    client::{Ask, ContentHint, ContentPurpose, Heard, Moment, TestWindow},
+    client::{Ask, ContentHint, ContentPurpose, Heard, Moment, TestWindow, Typing},
     keys, wait_for,
 };
 use subline_ipc::{Action, Request, Response, View};
@@ -302,6 +302,47 @@ fn a_click_comes_after_the_word_before_it() {
     preedit(&w, "´");
     c.click();
     committed(&w, "한´");
+}
+
+/// Firefox enables its text input again as a button is let go, and commits that with what it says
+/// of the first letter composed.
+#[test]
+fn a_word_begun_after_the_field_was_enabled_anew_stays() {
+    let c = Compositor::new("1280x800")
+        .args(&["--physical-keyboard"])
+        .languages("ko")
+        .start();
+    let w = TestWindow::open_typing_as(&c.wayland, "test.typing", 0xff202020, Typing::Telling);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    c.wait_still();
+    w.ask_now(Ask::EnableUncommitted);
+    for (code, shown) in HAN.into_iter().zip(["ㅎ", "하", "한"]) {
+        c.key(code);
+        preedit(&w, shown);
+        w.caught_up();
+    }
+    c.key(SPACE);
+    committed(&w, "한");
+}
+
+/// kitty takes no text once the keyboard left it.
+#[test]
+fn the_word_comes_before_the_keyboard_leaves() {
+    let (c, w) = typing("ko");
+    types(&c, &HAN);
+    preedit(&w, "한");
+    let _other = c.window("test.other");
+    let order = wait_for("the keyboard gone", || {
+        let heard = w.text.heard.lock().unwrap().clone();
+        heard.contains(&Heard::Left).then_some(heard)
+    });
+    let last = order.iter().rposition(|h| *h == Heard::Left).unwrap();
+    assert!(
+        matches!(&order[last - 1], Heard::Commit(text, _) if text == "한"),
+        "{order:?}"
+    );
 }
 
 #[test]

@@ -65,6 +65,8 @@ struct BoundMethod {
     done: u32,
     active: Option<Active>,
     incoming: Incoming,
+    /// What it shows of the word it composes.
+    shown: String,
     grab: Option<ZwpInputMethodKeyboardGrabV2>,
     /// What the grab was last told of the modifiers.
     mods: Option<SerializedMods>,
@@ -171,6 +173,7 @@ impl Subline {
         if same {
             return;
         }
+        bound.shown.clear();
         if bound.active.take().is_some() {
             bound.object.deactivate();
             bound.object.done();
@@ -447,12 +450,26 @@ impl Subline {
             );
         }
         let (preedit, begin, end) = incoming.preedit.unwrap_or_default();
+        bound.shown.clone_from(&preedit);
         self.text_inputs.deliver(
             incoming.delete,
             incoming.commit.as_deref().unwrap_or(""),
             &preedit,
             (begin, end),
         );
+    }
+
+    /// What the input method composes is typed as it shows, and it starts anew.
+    pub fn input_method_finish(&mut self) {
+        let Some(bound) = &mut self.input_method.bound else {
+            return;
+        };
+        let shown = std::mem::take(&mut bound.shown);
+        if !shown.is_empty() {
+            self.text_inputs.send(&shown, "");
+            self.text_inputs.renew();
+            self.input_method_sync();
+        }
     }
 
     /// The keymap changed: the grab reads its keys with the new one.
@@ -559,6 +576,7 @@ impl Dispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodManagerData {
                 done: 0,
                 active: None,
                 incoming: Incoming::default(),
+                shown: String::new(),
                 grab: None,
                 mods: None,
             });

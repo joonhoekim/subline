@@ -272,6 +272,33 @@ fn the_keys_are_its_again_a_while_after_a_click_the_app_says_nothing_of() {
     });
 }
 
+/// It has one field: nothing to wait for.
+#[test]
+fn a_key_right_after_a_click_in_a_terminal_is_its() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    let before = im.log.dones.load(Ordering::Relaxed);
+    let terminal = (ContentHint::None, ContentPurpose::Terminal);
+    w.ask_now(Ask::Field(Moment::Now, terminal));
+    wait_for("the terminal's field", || {
+        (im.log.dones.load(Ordering::Relaxed) > before && im.log.active.load(Ordering::Relaxed))
+            .then_some(())
+    });
+    compositor.wait_still();
+    compositor.pointer_to((0.5, 0.4));
+    compositor.click();
+    compositor.key(G);
+    wait_for("the key's release in the grab", || {
+        im.log
+            .keys
+            .lock()
+            .unwrap()
+            .contains(&(G, false))
+            .then_some(())
+    });
+    assert_eq!(*w.text.typed.lock().unwrap(), "");
+}
+
 #[test]
 fn text_for_the_field_before_is_dropped() {
     let (compositor, w) = typing("version = 1\n");

@@ -80,6 +80,8 @@ impl Subline {
         };
         let keyboard = self.keyboard();
         if keyboard.current_focus() != focus {
+            // kitty takes no text once the keyboard left it.
+            self.compose_flush();
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
             self.attention_seen();
             self.pointer_refocus();
