@@ -81,6 +81,29 @@ What each zone does is written in `[edges]` of the config under the zone's name 
 - Binding window switching (`cycle-windows`) only goes to the next window per swipe. Whether to have a separate screen for choosing from the edge is not decided ([Open questions](open-questions.en.md)).
 - Whether to change the default assignment is not decided either ([Open questions](open-questions.en.md)).
 
+### Choosing by keyboard
+
+Edge mode (`edge-mode`, Mod+A by default) calls the action of an edge zone without touch. It shows the twelve zones where they are, each with its key and the name of its action, and arrows in eight directions in the middle of the screen. A key is always the direction as seen from the middle of the screen, and IJKL and the arrow keys are the same.
+
+1. The first key chooses the edge: up, left, down, right.
+2. The next key chooses a zone of that edge. The same direction as the edge is the middle zone, and a direction to the side is the zone on that side. A diagonal can also be pressed as two keys together.
+
+| Zone | Keys |
+| --- | --- |
+| Top left | I, then J (or J and I together) |
+| Top middle | I, then I |
+| Left bottom | J, then K (or J and K together) |
+| Left middle | J, then J |
+
+- A direction to the side is decided as it is pressed. The same direction is decided on release: whichever key of a diagonal lands first, it does not go to the middle zone by mistake.
+- The opposite direction switches to that edge. Backspace takes back the chosen edge, and Esc closes.
+- Mod can stay held or be released. It never closes because time has passed.
+- The chosen zone does the action bound in `[edges]` once. For a drawer, that zone's drawer comes out.
+- A zone without an action is dim. Choosing it only gives the refusal tick, and the mode stays.
+- Pressing a zone with a finger or the mouse chooses it too. Pressing anywhere else closes the mode.
+- Pressing another shortcut closes the mode and runs that shortcut. Other keys do not go to the app.
+- It appears on the display that has the keyboard, and not while locked.
+
 ## Three and four fingers
 
 Inside the screen, it is decided by the number of fingers that landed together within the decision window ([Input ownership](input.en.md)). What they do is bindings, and below are the defaults.

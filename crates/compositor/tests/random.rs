@@ -34,7 +34,7 @@ impl Rng {
     }
 }
 
-const ACTIONS: [Action; 20] = [
+const ACTIONS: [Action; 21] = [
     Action::FocusLeft,
     Action::FocusRight,
     Action::FocusUp,
@@ -55,6 +55,7 @@ const ACTIONS: [Action; 20] = [
     Action::ToggleFullscreen,
     Action::SendToDrawer,
     Action::ToggleDrawer,
+    Action::EdgeMode,
 ];
 
 const DRAWER_BUTTONS: [&str; 4] = ["take-out", "maximize", "hide", "close"];

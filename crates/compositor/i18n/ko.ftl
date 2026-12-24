@@ -384,3 +384,16 @@ control-never = 안 함
 control-minutes = { $n }분
 drawer-empty-title = 서랍
 drawer-opening = 여는 중…
+
+edge-mode-edge = 엣지를 고르세요
+edge-mode-third = 여기서 본 방향으로 구역을 고르세요
+edge-mode-hint = IJKL 또는 방향키 · Esc로 닫기
+edge-mode-nothing = 없음
+edge-mode-drawer = 빈 서랍
+edge-mode-in-drawer = 서랍: { $what }
+edge-mode-terminal = 터미널
+edge-mode-files = 파일
+edge-mode-browser = 브라우저
+edge-mode-cell = 칸 { $at }
+edge-mode-grid = 격자 { $n }
+edge-mode-send-to-grid = 창을 격자 { $n }로

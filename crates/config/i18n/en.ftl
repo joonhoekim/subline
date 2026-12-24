@@ -38,6 +38,7 @@ action-overview-whole = At a Glance
 action-control-center = Control center
 action-notifications = Notifications
 action-toggle-keyboard = Show or hide on-screen keyboard
+action-edge-mode = Edge zones by keys
 action-screenshot = Screen capture
 action-screenshot-window = Take a screenshot of the window
 action-pick-color = Pick a colour from the screen

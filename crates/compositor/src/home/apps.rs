@@ -108,6 +108,20 @@ impl Home {
         self.apps().get(index)
     }
 
+    /// The name of the app that `command` starts, if it is just one's own.
+    pub fn name_of_command(&mut self, command: &str) -> Option<String> {
+        self.apps()
+            .iter()
+            .find(|a| a.exec == command)
+            .map(|a| a.name.clone())
+    }
+
+    /// The name of the app `app_id` is.
+    pub fn name_of_app(&mut self, app_id: &str) -> Option<String> {
+        let index = self.find(app_id)?;
+        self.app(index).map(|a| a.name.clone())
+    }
+
     /// The app a window's app_id (or a desktop file id) belongs to: by desktop file id, then
     /// StartupWMClass, then the ids' last segments, as icons are found.
     pub fn find(&mut self, app_id: &str) -> Option<usize> {

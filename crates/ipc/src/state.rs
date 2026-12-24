@@ -415,6 +415,9 @@ pub struct ShellState {
     pub capture: Option<CaptureState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picker: Option<PickerState>,
+    /// The edge zones to pick by keys, while they are up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge_mode: Option<EdgeModeState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tutorial: Option<TutorialState>,
     /// The tray's items and, on the focused display, its tab, while there are items.
@@ -734,6 +737,27 @@ pub struct AutoBrightness {
     pub offset: i32,
     /// Times it set the backlight.
     pub sets: u64,
+}
+
+/// Edge mode, while it is up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeModeState {
+    pub output: String,
+    /// The edge picked: "top", "bottom", "left" or "right".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<String>,
+    pub zones: Vec<EdgeModeZone>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeModeZone {
+    /// As the settings name it: "top.left".
+    pub zone: String,
+    /// What it does, in words; none for a zone that does nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub does: Option<String>,
+    /// Where it is told of, from the display's corner.
+    pub rect: [i32; 4],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

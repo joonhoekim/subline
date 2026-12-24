@@ -28,6 +28,10 @@
       "en": "Switch windows backwards",
       "ko": "창 바꾸기 (거꾸로)"
     },
+    "edge-mode": {
+      "en": "Edge zones by keys",
+      "ko": "키보드로 엣지 구역 고르기"
+    },
     "focus-default-cell": {
       "en": "Switch to the default cell",
       "ko": "기본 칸으로"
@@ -521,6 +525,10 @@
     [
       "Mod+Shift+grave",
       "send-to-drawer"
+    ],
+    [
+      "Mod+A",
+      "edge-mode"
     ]
   ],
   "defaults": {
@@ -1451,6 +1459,7 @@
     "skip": {
       "cycle-windows": "Alt+Tab, as in every desktop",
       "cycle-windows-back": "Alt+Tab, as in every desktop",
+      "edge-mode": "its own screen tells its keys; the shortcuts page has it",
       "focus-display-down": "as focus-display-up",
       "focus-display-up": "as left and right, which the grids chapter names; its words tell up and down",
       "focus-right": "the other way of focus-left",

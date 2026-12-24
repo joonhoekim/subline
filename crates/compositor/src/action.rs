@@ -112,6 +112,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Alt+Shift+Tab", "cycle-windows-back"),
     ("Mod+grave", "toggle-drawer"),
     ("Mod+Shift+grave", "send-to-drawer"),
+    ("Mod+A", "edge-mode"),
 ];
 
 /// What an edge zone bound to `text` does: the pull of the actions that have one (the overview's
@@ -417,6 +418,10 @@ impl Subline {
             }
             Action::PickColor => {
                 self.picker_toggle();
+                false
+            }
+            Action::EdgeMode => {
+                self.edge_mode_toggle();
                 false
             }
             Action::Tutorial => {

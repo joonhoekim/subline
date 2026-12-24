@@ -115,6 +115,10 @@ paths = ["crates/compositor/src/drawer/"]
 tests = ["drawer", "drawer_home", "dock"]
 
 [[compositor]]
+paths = ["crates/compositor/src/edge_mode.rs"]
+tests = ["edge_mode"]
+
+[[compositor]]
 paths = ["crates/compositor/src/empty.rs", "crates/compositor/src/empty_art.rs"]
 tests = ["empty"]
 

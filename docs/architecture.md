@@ -324,12 +324,13 @@ sequenceDiagram
 
 1. 시스템 키(`system_key`: VT 바꾸기, 세션 나가기, 셰이더 끄기, 끌기 중 Esc)
 2. 잠금: 바인딩 없이 잠금 클라이언트로
-3. 단축키를 막은 표면(keyboard-shortcuts-inhibit): 그대로 앱으로
-4. 셸 위에 열린 판(`sheet_key`): 창 바꾸기는 바인딩보다 먼저, 다른 판은 바인딩이 없는 키만
-5. 앱 단축키(`portal/shortcuts.rs`)
-6. 바인딩(`action.rs`). 키보드 소유자가 layer면 이 다음 바로 앱으로
-7. 셸의 키(`shell_key`: 열린 패널, 홈(빈 서랍 안의 홈도)과 오버뷰)
-8. 글(`text_key`): 소유자(`text_owner()`)는 셸 입력칸(늘 내장 한글), 외부 입력기, 내장 한글, 앱 가운데 하나다.
+3. 엣지 모드(`edge_mode_key`): 방향 키와 그 밖의 키를 갖고, 다른 바인딩이면 닫히고 넘긴다
+4. 단축키를 막은 표면(keyboard-shortcuts-inhibit): 그대로 앱으로
+5. 셸 위에 열린 판(`sheet_key`): 창 바꾸기는 바인딩보다 먼저, 다른 판은 바인딩이 없는 키만
+6. 앱 단축키(`portal/shortcuts.rs`)
+7. 바인딩(`action.rs`). 키보드 소유자가 layer면 이 다음 바로 앱으로
+8. 셸의 키(`shell_key`: 열린 패널, 홈(빈 서랍 안의 홈도)과 오버뷰)
+9. 글(`text_key`): 소유자(`text_owner()`)는 셸 입력칸(늘 내장 한글), 외부 입력기, 내장 한글, 앱 가운데 하나다.
 
 잡기가 키를 쥔 채 사라지면 그 키를 떼는 것은 앱으로 간다: 입력기가 돌려준 modifier를 앱이 놓아야 한다.
 
@@ -404,7 +405,7 @@ sequenceDiagram
 | 자리 (앞에서 뒤) | 파일 |
 | --- | --- |
 | `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` |
-| `Chooser`, `Capture`, `Picker`, `Join` | `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
+| `EdgeMode`, `Chooser`, `Capture`, `Picker`, `Join` | `edge_mode.rs`, `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
 | `Overlay` | `layers.rs` |
 | `TopBar` | `top_bar.rs`, `ssh_menu.rs` |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` |

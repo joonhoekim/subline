@@ -160,6 +160,7 @@ pub struct Subline {
     pub capture_mode: crate::capture_mode::CaptureMode,
     /// The colour picker, while it is up.
     pub picker: crate::picker::Picker,
+    pub edge_mode: crate::edge_mode::EdgeMode,
     /// The tour's card, while a tour is under way.
     pub tour: crate::tour::Tour,
     /// A client's drag and drop under way.
@@ -277,6 +278,7 @@ impl Subline {
             join: Default::default(),
             capture_mode: Default::default(),
             picker: Default::default(),
+            edge_mode: Default::default(),
             tour: Default::default(),
             dnd: None,
             screencast: Default::default(),

@@ -194,6 +194,7 @@ pub struct Parts<'a> {
     pub chooser: &'a mut crate::chooser::Chooser,
     pub capture_mode: &'a mut crate::capture_mode::CaptureMode,
     pub picker: &'a mut crate::picker::Picker,
+    pub edge_mode: &'a mut crate::edge_mode::EdgeMode,
     pub tour: &'a mut crate::tour::Tour,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
     pub home: &'a mut crate::home::Home,
@@ -253,6 +254,7 @@ impl Subline {
             chooser,
             capture_mode,
             picker,
+            edge_mode,
             tour,
             greeter,
             home,
@@ -281,6 +283,7 @@ impl Subline {
             chooser,
             capture_mode,
             picker,
+            edge_mode,
             tour,
             greeter: greeter.as_mut(),
             home,
@@ -381,6 +384,8 @@ pub enum SurfaceId {
     Osd,
     /// Alt+Tab's strip of windows.
     Switcher,
+    /// The edge zones to pick by keys: over all of the shell but the OSD and the cursor.
+    EdgeMode,
     /// The screen sharing picker, over all of the shell but the OSD while it is up.
     Chooser,
     /// Capture mode: over all of the shell but the OSD and the cursor, alone on its display.
@@ -478,33 +483,34 @@ pub const SURFACES: &[Surface] = &[
     row(DragIcon, None, None, None, None),
     row(Osd, Some("cursor+osd"), None, None, None),
     row(Switcher, Some("switcher"), None, None, Some(7)),
-    row(Chooser, None, Some(0), None, Some(5)),
-    row(Capture, None, Some(1), None, Some(9)),
-    row(Picker, None, Some(2), None, Some(10)),
-    row(Join, None, Some(3), None, Some(12)),
-    row(Overlay, Some("overlay"), Some(8), None, None),
-    row(TopBar, Some("top_bar"), Some(4), Some(7), None),
-    row(Panel, Some("panel"), Some(7), Some(0), Some(4)),
-    row(Banner, None, Some(5), None, None),
+    row(EdgeMode, None, Some(0), None, Some(14)),
+    row(Chooser, None, Some(1), None, Some(5)),
+    row(Capture, None, Some(2), None, Some(9)),
+    row(Picker, None, Some(3), None, Some(10)),
+    row(Join, None, Some(4), None, Some(12)),
+    row(Overlay, Some("overlay"), Some(9), None, None),
+    row(TopBar, Some("top_bar"), Some(5), Some(7), None),
+    row(Panel, Some("panel"), Some(8), Some(0), Some(4)),
+    row(Banner, None, Some(6), None, None),
     row(Launch, Some("banner+launch"), None, None, Some(3)),
-    row(Tour, None, Some(6), None, Some(11)),
+    row(Tour, None, Some(7), None, Some(11)),
     row(MoveMap, Some("moves"), None, Some(6), None),
-    row(Osk, Some("osk"), Some(9), None, Some(0)),
+    row(Osk, Some("osk"), Some(10), None, Some(0)),
     row(InputPad, Some("input pad"), None, None, None),
-    row(Modal, Some("modal"), Some(10), None, Some(2)),
-    row(Dock, Some("dock"), Some(11), Some(3), None),
-    row(Pip, Some("pip"), Some(12), None, Some(6)),
-    row(DrawerHome, None, Some(13), None, None),
-    row(DrawerBar, None, Some(14), None, None),
-    row(Drawer, Some("drawer"), Some(15), None, Some(13)),
+    row(Modal, Some("modal"), Some(11), None, Some(2)),
+    row(Dock, Some("dock"), Some(12), Some(3), None),
+    row(Pip, Some("pip"), Some(13), None, Some(6)),
+    row(DrawerHome, None, Some(14), None, None),
+    row(DrawerBar, None, Some(15), None, None),
+    row(Drawer, Some("drawer"), Some(16), None, Some(13)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(16), None, None),
-    row(Home, Some("home"), Some(18), None, Some(1)),
+    row(Top, Some("top"), Some(17), None, None),
+    row(Home, Some("home"), Some(19), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(17), Some(5), None),
-    row(Overview, Some("overview"), Some(19), Some(2), None),
-    row(Windows, None, Some(20), Some(4), Some(8)),
+    row(Tiles, None, Some(18), Some(5), None),
+    row(Overview, Some("overview"), Some(20), Some(2), None),
+    row(Windows, None, Some(21), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -593,6 +599,7 @@ impl Subline {
     fn surface_covers(&mut self, here: &Here, id: SurfaceId, pos: Point<f64, Logical>) -> bool {
         let output = &here.output;
         match id {
+            EdgeMode => self.edge_mode.over(output),
             Chooser => self.chooser.up_on(output),
             Capture => self.capture_mode.over(output),
             Picker => self.picker.over(output),
@@ -705,6 +712,7 @@ impl Subline {
 
     fn surface_claims(&mut self, here: Option<&Here>, id: SurfaceId, event: TouchEvent) -> bool {
         match id {
+            EdgeMode => here.is_some_and(|here| self.edge_mode.claims(&here.output, event)),
             Chooser => here.is_some_and(|here| self.chooser.claims(&here.output, event)),
             Capture => here.is_some_and(|here| self.capture_mode.claims(&here.output, event)),
             Picker => here.is_some_and(|here| self.picker.claims(&here.output, event)),
@@ -740,6 +748,7 @@ impl Subline {
 
     fn surface_touch(&mut self, here: Option<&Here>, id: SurfaceId, t_us: u64, event: TouchEvent) {
         match (id, here) {
+            (EdgeMode, Some(here)) => self.edge_mode_touch(here, event),
             (Chooser, Some(here)) => self.parts(here, |p| p.chooser.touch(&mut p.cx, t_us, event)),
             (Capture, Some(here)) => self.parts(here, |p| p.capture_mode.touch(&mut p.cx, event)),
             (Picker, Some(here)) => self.parts(here, |p| p.picker.touch(&mut p.cx, event)),
@@ -821,6 +830,7 @@ impl Subline {
                 Capture => self.capture_mode_tick(),
                 Picker => self.picker_tick(),
                 Join => self.join_tick(now),
+                EdgeMode => self.edge_mode_tick(now),
                 Tour => self.tour_tick(now),
                 Pip => self.pip_tick(now),
                 Drawer => self.drawers_tick(now),
@@ -861,6 +871,7 @@ impl Subline {
             Chooser => self.chooser.animating(),
             Join => self.join.animating(),
             Switcher => self.switcher.animating(),
+            EdgeMode => self.edge_mode.animating(),
             Windows => self.window_fades.animating(),
             Pip => self.pip.animating(),
             Drawer => self.drawers.animating(),
@@ -903,6 +914,9 @@ impl Subline {
                 Switcher if keyboard => elements.extend(self.parts(here, |p| {
                     p.switcher
                         .render(&p.cx, &mut draw!(p, renderer, scale), p.home)
+                })),
+                EdgeMode => elements.extend(self.parts(here, |p| {
+                    p.edge_mode.render(&p.cx, &mut draw!(p, renderer, scale))
                 })),
                 Chooser => elements.extend(self.parts(here, |p| {
                     p.chooser
@@ -1069,17 +1083,18 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar,
-                Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, DrawerHome,
-                DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview, Windows,
-                Bottom, Background, Wallpaper
+                Cursor, DragIcon, Osd, Switcher, EdgeMode, Chooser, Capture, Picker, Join, Overlay,
+                TopBar, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip,
+                DrawerHome, DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
         assert_eq!(
             claim_order(),
             [
-                Chooser, Capture, Picker, Join, TopBar, Banner, Tour, Panel, Overlay, Osk, Modal,
-                Dock, Pip, DrawerHome, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows
+                EdgeMode, Chooser, Capture, Picker, Join, TopBar, Banner, Tour, Panel, Overlay,
+                Osk, Modal, Dock, Pip, DrawerHome, DrawerBar, Drawer, Top, Tiles, Home, Overview,
+                Windows
             ]
         );
         let modal: Vec<SurfaceId> = claim_order()
@@ -1102,7 +1117,7 @@ mod tests {
             ticks(),
             [
                 Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker,
-                Tour, Join, Drawer
+                Tour, Join, Drawer, EdgeMode
             ]
         );
         let drawn_in_modal: Vec<SurfaceId> =

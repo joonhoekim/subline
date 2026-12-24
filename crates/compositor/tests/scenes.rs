@@ -1203,6 +1203,22 @@ fn ssh_past() {
 
 #[test]
 #[ignore = "a scene: tools/scenes.sh"]
+fn edge_mode() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    drawn(&c, &[&a]);
+    c.action(Action::EdgeMode);
+    c.wait_still();
+    shoot(&c, &dir, "46-edge-mode", None);
+    // Up.
+    c.key_once(103);
+    c.wait_still();
+    shoot(&c, &dir, "47-edge-mode-top", None);
+}
+
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
 fn drawer_home() {
     let Some(dir) = kept() else { return };
     let c = Compositor::start(PORTRAIT);

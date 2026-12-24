@@ -161,6 +161,7 @@ impl Subline {
             lock_rotation: self.lock_rotation_state(),
             capture: self.capture_mode_state(),
             picker: self.picker_state(),
+            edge_mode: self.edge_mode_state(),
             tutorial: None,
             tray: None,
             clipboard: None,

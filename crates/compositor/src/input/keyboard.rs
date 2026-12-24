@@ -5,12 +5,13 @@ use smithay::{
     utils::SERIAL_COUNTER,
 };
 use std::time::Duration;
-use subline_config::ModKey;
+use subline_config::{EdgeZone, ModKey};
 
 use subline_ipc::View;
 
 use crate::{
     action::{Action, Bound, lookup},
+    edge_mode::EdgeModeKey,
     state::Subline,
 };
 
@@ -202,6 +203,9 @@ impl Subline {
                             Press::Bound(bound) => {
                                 return FilterResult::Intercept(Some(Then::Bound(bound)));
                             }
+                            Press::Zone(zone) => {
+                                return FilterResult::Intercept(Some(Then::Zone(zone)));
+                            }
                             Press::OverviewBack => {
                                 return FilterResult::Intercept(Some(Then::OverviewBack));
                             }
@@ -214,6 +218,7 @@ impl Subline {
         );
         match action {
             Some(Some(Then::Bound(bound))) => self.perform_bound(bound),
+            Some(Some(Then::Zone(zone))) => self.edge_zone_perform(zone),
             Some(Some(Then::OverviewBack)) => {
                 self.set_view(if self.desk().shell.whole && !self.overview_fits() {
                     View::Overview
@@ -248,12 +253,12 @@ impl Subline {
         };
         self.input.keys.suppressed.swap_remove(i);
         self.panel_key_up(sym);
-        FilterResult::Intercept(None)
+        FilterResult::Intercept(self.edge_mode_released(code).map(Then::Zone))
     }
 
-    /// Who takes a pressed key, in this order: the system's keys, a lock, a surface inhibiting
-    /// the shell's shortcuts, a sheet open over the shell, apps' global shortcuts, the shell's
-    /// bindings and keys, and last the text input.
+    /// Who takes a pressed key, in this order: the system's keys, a lock, edge mode, a surface
+    /// inhibiting the shell's shortcuts, a sheet open over the shell, apps' global shortcuts, the
+    /// shell's bindings and keys, and last the text input.
     fn key_pressed(
         &mut self,
         code: u32,
@@ -275,14 +280,6 @@ impl Subline {
             self.lock_key(code.saturating_sub(8), mods, sym);
             return Press::Taken;
         }
-        if self.desk().shell.view == View::Cell
-            && let crate::keyboard_focus::KeyboardOwner::Window(Some(s))
-            | crate::keyboard_focus::KeyboardOwner::Layer(s)
-            | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
-            && self.shortcuts_inhibited(s)
-        {
-            return Press::Forward;
-        }
         let found = lookup(
             &self.input.keys.bindings,
             self.input.keys.mod_key,
@@ -290,6 +287,21 @@ impl Subline {
             unshifted,
         )
         .map(|b| b.bound.clone());
+        match self.edge_mode_key(code, unshifted, found.as_ref()) {
+            EdgeModeKey::Pass => {}
+            EdgeModeKey::Forward => return Press::Forward,
+            EdgeModeKey::Taken => return Press::Taken,
+            EdgeModeKey::Zone(zone) => return Press::Zone(zone),
+        }
+        if self.desk().shell.view == View::Cell
+            && !self.edge_mode.is_open()
+            && let crate::keyboard_focus::KeyboardOwner::Window(Some(s))
+            | crate::keyboard_focus::KeyboardOwner::Layer(s)
+            | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
+            && self.shortcuts_inhibited(s)
+        {
+            return Press::Forward;
+        }
         if let Some(press) = self.sheet_key(found.as_ref(), mods, sym) {
             return press;
         }
@@ -500,6 +512,8 @@ enum Press {
     Typed,
     /// A binding's, done once the key has been handled.
     Bound(Bound),
+    /// An edge zone picked in edge mode, done once the key has been handled.
+    Zone(EdgeZone),
     /// Esc in the overview: one level back towards the cell view, once the key has been handled.
     OverviewBack,
     /// The input method's grab, which gets its release too.
@@ -511,5 +525,6 @@ enum Press {
 /// What is done once the key has been handled.
 enum Then {
     Bound(Bound),
+    Zone(EdgeZone),
     OverviewBack,
 }

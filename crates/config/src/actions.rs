@@ -57,6 +57,7 @@ impl Label for Action {
             Action::ControlCenter => tr!("action-control-center"),
             Action::Notifications => tr!("action-notifications"),
             Action::ToggleKeyboard => tr!("action-toggle-keyboard"),
+            Action::EdgeMode => tr!("action-edge-mode"),
             Action::Screenshot => tr!("action-screenshot"),
             Action::ScreenshotWindow => tr!("action-screenshot-window"),
             Action::PickColor => tr!("action-pick-color"),

@@ -387,3 +387,16 @@ control-never = Never
 control-minutes = { $n } min
 drawer-empty-title = Drawer
 drawer-opening = Opening…
+
+edge-mode-edge = Pick an edge
+edge-mode-third = Pick a third of it, as seen from here
+edge-mode-hint = IJKL or arrow keys · Esc closes
+edge-mode-nothing = Nothing
+edge-mode-drawer = Empty drawer
+edge-mode-in-drawer = { $what }, in a drawer
+edge-mode-terminal = Terminal
+edge-mode-files = Files
+edge-mode-browser = Browser
+edge-mode-cell = Cell { $at }
+edge-mode-grid = Grid { $n }
+edge-mode-send-to-grid = Window to grid { $n }

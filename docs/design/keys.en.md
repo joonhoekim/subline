@@ -48,6 +48,7 @@ Every shell action goes through one action layer. Gestures, shortcuts, edge zone
 | Grow the tile to fill the cell, again to revert | Four-finger spread | Mod+Shift+F |
 | Turn fullscreen on and off ([Fullscreen](fullscreen.en.md)) | — | Mod+F, F11 |
 | Toggle the on-screen keyboard | Swipe inward from the lower right zone | — |
+| Edge mode ([Choosing by keyboard](gestures.en.md#choosing-by-keyboard)) | Swipe from an edge zone | Mod+A |
 | Switch to recent windows (below) | — | Alt+Tab, Alt+Shift+Tab |
 | Open and close the drawer ([Drawer](drawer.en.md)) | Swipe from the edge zone the drawer is bound to, the drawer icon of the dock | Mod+\` |
 | Put the tile into the drawer, take the drawer's window out as a tile | Drop a tile on the drawer's place in the dock in the overview | Mod+Shift+\` |
@@ -97,7 +98,7 @@ Volume and media keys are listened to even while the screen is off (music keeps 
 Remote desktop or virtual machine windows can take the shell shortcuts for themselves with keyboard-shortcuts-inhibit.
 
 - A request is always granted. While that surface has the keyboard and the display shows the cell view, bindings (Mod combinations, F11, Alt+Tab) and the built-in Hangul composition are skipped and keys go to the app as they are.
-- While the overview, home or a panel is visible, the shell sees keys first.
+- While the overview, home, a panel or edge mode is visible, the shell sees keys first.
 - Keys that cannot be inhibited: VT switching, Ctrl+Alt+Backspace, Ctrl+Alt+Shift+Esc (the screen shader, also under the lock), the device's power and volume buttons and the function keys. These are handled before shortcuts in the key path. The shader key is not inhibited because a shader that made the screen unrecognizable must always be possible to turn off. Shell gestures of touch and the touchpad stay as they are too.
 - There is no key that withdraws the inhibit. The inhibit ends when the app releases it or focus leaves that window.
 

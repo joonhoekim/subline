@@ -39,6 +39,13 @@ impl Subline {
         })
     }
 
+    /// The app of the window in zone `zone`'s drawer.
+    pub fn drawer_app_at(&self, zone: subline_gesture::EdgeZone) -> Option<String> {
+        let slots = &self.drawers.slots;
+        let slot = slots.iter().find(|s| s.key == super::Key::Zone(zone))?;
+        crate::state::window_app_id(slot.window.as_ref()?)
+    }
+
     /// The drawer that shows home, out on the display at hand.
     pub fn drawer_launcher(&self) -> Option<usize> {
         let here = self.current_output()?;

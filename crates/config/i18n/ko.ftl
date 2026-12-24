@@ -38,6 +38,7 @@ action-overview-whole = 한눈에 보기
 action-control-center = 컨트롤 센터
 action-notifications = 알림
 action-toggle-keyboard = 화상 키보드 열고 닫기
+action-edge-mode = 키보드로 엣지 구역 고르기
 action-screenshot = 화면 캡처
 action-screenshot-window = 창 스크린샷 찍기
 action-pick-color = 화면에서 색 고르기

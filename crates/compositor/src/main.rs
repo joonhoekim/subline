@@ -20,6 +20,7 @@ mod dnd;
 mod dock;
 mod draw;
 mod drawer;
+mod edge_mode;
 mod empty;
 mod empty_art;
 mod feedback;

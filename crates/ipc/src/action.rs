@@ -121,6 +121,9 @@ actions! {
     ControlCenter = "control-center", Shell, gesture;
     Notifications = "notifications", Shell, gesture;
     ToggleKeyboard = "toggle-keyboard", Shell, gesture;
+    /// The edge zones by keys: a way (IJKL or an arrow) picks an edge, a second one a third of it
+    /// as seen from the middle of the screen. Again, it closes.
+    EdgeMode = "edge-mode", Shell, keys;
     /// Capture mode on the display at hand: a region, a window, the display or every display,
     /// a photo or a video.
     Screenshot = "screenshot", Tools, keys;

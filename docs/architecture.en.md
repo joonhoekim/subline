@@ -324,12 +324,13 @@ sequenceDiagram
 
 1. System keys (`system_key`: switching VTs, leaving the session, turning shaders off, Esc during a drag)
 2. Lock: to the lock client, without bindings
-3. A surface that inhibits shortcuts (keyboard-shortcuts-inhibit): straight to the app
-4. A sheet open over the shell (`sheet_key`): the window switcher comes before bindings, other sheets get only keys that have no binding
-5. App shortcuts (`portal/shortcuts.rs`)
-6. Bindings (`action.rs`). If the keyboard owner is a layer, straight to the app after this
-7. The shell's keys (`shell_key`: an open panel, the home (in an empty drawer too) and the overview)
-8. Text (`text_key`): the owner (`text_owner()`) is one of the shell text field (always the built-in Hangul), an external input method, the built-in Hangul, and the app.
+3. Edge mode (`edge_mode_key`): it has the direction keys and the rest, and at another binding it closes and passes it on
+4. A surface that inhibits shortcuts (keyboard-shortcuts-inhibit): straight to the app
+5. A sheet open over the shell (`sheet_key`): the window switcher comes before bindings, other sheets get only keys that have no binding
+6. App shortcuts (`portal/shortcuts.rs`)
+7. Bindings (`action.rs`). If the keyboard owner is a layer, straight to the app after this
+8. The shell's keys (`shell_key`: an open panel, the home (in an empty drawer too) and the overview)
+9. Text (`text_key`): the owner (`text_owner()`) is one of the shell text field (always the built-in Hangul), an external input method, the built-in Hangul, and the app.
 
 If a grab disappears while holding a key, the release of that key goes to the app: the app has to let go of the modifier that the input method gave back.
 
@@ -404,7 +405,7 @@ What the shell stacks on a display is one table in `surfaces.rs` (`SURFACES`). E
 | Place (front to back) | File |
 | --- | --- |
 | `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` |
-| `Chooser`, `Capture`, `Picker`, `Join` | `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
+| `EdgeMode`, `Chooser`, `Capture`, `Picker`, `Join` | `edge_mode.rs`, `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
 | `Overlay` | `layers.rs` |
 | `TopBar` | `top_bar.rs`, `ssh_menu.rs` |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` |
