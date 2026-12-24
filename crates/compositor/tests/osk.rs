@@ -4,8 +4,9 @@ use std::sync::atomic::Ordering;
 
 use common::{
     Compositor,
-    client::TestWindow,
+    client::{Ask, ContentHint, ContentPurpose, Moment, TestWindow},
     keys::{self, at, cell, letter},
+    shell::{Anchor, KeyboardInteractivity, Layer, LayerSpec, TestLayer},
     wait_for,
 };
 use subline_ipc::{Action, Event, FeedbackKind, Request, Response, Socket, View};
@@ -1126,4 +1127,72 @@ fn where_only_keys_go_the_keyboard_shows_what_they_type() {
     wait_for("한 composing", || {
         (*typing.text.preedit.lock().unwrap() == "한").then_some(())
     });
+}
+
+/// ⌫ of the app is down, and stays so.
+fn backspace_held(c: &Compositor, w: &TestWindow) {
+    c.replay_events(&[(0, 0, "down", at(BACKSPACE.0, BACKSPACE.1))]);
+    wait_for("⌫ pressed", || {
+        let keys = w.text.keys.lock().unwrap();
+        keys.contains(&(14, true)).then_some(())
+    });
+}
+
+fn backspace_let_go(w: &TestWindow) {
+    wait_for("⌫ let go of", || {
+        let keys = w.text.keys.lock().unwrap();
+        keys.contains(&(14, false)).then_some(())
+    });
+}
+
+#[test]
+fn a_key_held_as_the_focus_goes_to_what_takes_no_text_is_let_go_of() {
+    let (compositor, w) = typing_compositor();
+    backspace_held(&compositor, &w);
+    let launcher = TestLayer::open(
+        &compositor.wayland,
+        LayerSpec {
+            layer: Layer::Top,
+            anchor: Anchor::TOP,
+            size: (400, 200),
+            exclusive: 0,
+            keyboard: KeyboardInteractivity::Exclusive,
+            color: 0xff00ff00,
+            popup: false,
+        },
+    );
+    wait_for("the launcher's keyboard", || {
+        let entered = &launcher.input.keyboard_entered;
+        entered.load(Ordering::Relaxed).then_some(())
+    });
+    compositor.state();
+    backspace_let_go(&w);
+    let to_launcher = launcher.input.keys.lock().unwrap().clone();
+    assert!(!to_launcher.contains(&(14, true)), "{to_launcher:?}");
+}
+
+const PLAIN: (ContentHint, ContentPurpose) = (ContentHint::None, ContentPurpose::Normal);
+
+#[test]
+fn a_key_held_in_one_field_is_not_the_next_ones() {
+    let (compositor, w) = typing_compositor();
+    backspace_held(&compositor, &w);
+    w.ask_now(Ask::Field(Moment::Now, PLAIN));
+    backspace_let_go(&w);
+}
+
+#[test]
+fn a_letter_landed_on_in_one_field_is_not_typed_into_the_next() {
+    let (compositor, w) = typing_compositor();
+    let g = letter('g');
+    compositor.replay_events(&[(0, 0, "down", g)]);
+    w.ask_now(Ask::Field(Moment::Now, PLAIN));
+    w.caught_up();
+    compositor.replay_events(&[(0, 0, "up", g)]);
+    compositor.tap(letter('k'));
+    let shown = wait_for("a letter", || {
+        let preedit = w.text.preedit.lock().unwrap().clone();
+        ["ㅏ", "하"].contains(&preedit.as_str()).then_some(preedit)
+    });
+    assert_eq!(shown, "ㅏ");
 }

@@ -83,6 +83,8 @@ pub struct TextLog {
     pub heard: std::sync::Mutex<Vec<Heard>>,
     /// The text input's commits, which its done events count.
     pub states: AtomicU32,
+    /// How often it said what `Ask::SayPressed` asked for.
+    pub said: AtomicU32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,12 +147,25 @@ pub struct PointerLog {
     pub at: std::sync::Mutex<(f64, f64)>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    First,
+    Other,
+}
+
+/// Requests to a text input; the test's `states` does not count their commits.
+pub type Say = Box<dyn FnOnce(&ZwpTextInputV3) + Send>;
+
 /// What the window asks of the compositor next.
 pub enum Ask {
     /// The text input enabled again, as a toolkit does when its focused field is tapped.
     Enable,
     /// The same with its commit left for the next change, as Firefox does when a button is let go.
     EnableUncommitted,
+    /// What it says of its text input, or of a second one of its own, made as first asked for.
+    Say(Input, Say),
+    /// The same as a button or a finger lands on it next.
+    SayPressed(Input, Say),
     /// Its text input goes to another field of its own, at that moment.
     Field(Moment, Content),
     /// Fullscreen, on the output of that name if one is given.
@@ -222,6 +237,8 @@ pub enum Typing {
     Late,
     /// That it is a password.
     Password,
+    /// Says nothing as the focus comes back to it.
+    Once,
 }
 
 /// How a window that hears the preferred fractional scale draws below 1. Either way it declares
@@ -455,6 +472,8 @@ struct State {
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
+    other_input: Option<ZwpTextInputV3>,
+    say_next: Option<(Input, Say)>,
     field_next: Option<(Moment, Content)>,
     typing: Option<Typing>,
     /// Its text when it last told it.
@@ -590,6 +609,8 @@ fn run(
         touch,
         text,
         text_input: None,
+        other_input: None,
+        say_next: None,
         field_next: None,
         typing,
         told: String::new(),
@@ -665,6 +686,16 @@ fn run(
                     input.enable();
                 }
             }
+            Some(Ask::Say(input, say)) => {
+                if input == Input::Other && state.other_input.is_none() {
+                    let manager: ZwpTextInputManagerV3 =
+                        globals.bind(&qh, 1..=1, TextInputData).unwrap();
+                    let seat = state.seat.seats().next().unwrap();
+                    state.other_input = Some(manager.get_text_input(&seat, &qh, TextInputData));
+                }
+                state.say(input, say);
+            }
+            Some(Ask::SayPressed(input, say)) => state.say_next = Some((input, say)),
             Some(Ask::Field(moment, content)) => {
                 state.field_next = Some((moment, content));
                 state.field_go(Moment::Now);
@@ -1298,7 +1329,19 @@ impl State {
         }
     }
 
+    fn say(&self, input: Input, say: Say) {
+        let input = match input {
+            Input::First => &self.text_input,
+            Input::Other => &self.other_input,
+        };
+        say(input.as_ref().expect("a text input"));
+    }
+
     fn pressed(&mut self) {
+        if let Some((input, say)) = self.say_next.take() {
+            self.say(input, say);
+            self.text.said.fetch_add(1, Ordering::Relaxed);
+        }
         self.text.heard.lock().unwrap().push(Heard::Press);
         self.field_go(Moment::Pressed);
     }
@@ -1318,7 +1361,7 @@ impl State {
             Some(Typing::Password) => {
                 ti.set_content_type(ContentHint::None, ContentPurpose::Password)
             }
-            Some(Typing::Silent) | None => {}
+            Some(Typing::Silent | Typing::Once) | None => {}
         }
     }
 }
@@ -1333,6 +1376,11 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
+            // The second one is only told what to say; and one enables once alone that way.
+            zwp_text_input_v3::Event::Enter { .. }
+                if state.text_input.as_ref() != Some(ti)
+                    || state.typing == Some(Typing::Once)
+                        && state.text.entered.load(Ordering::Relaxed) => {}
             zwp_text_input_v3::Event::Enter { .. } => {
                 ti.enable();
                 state.text_tell(ti);

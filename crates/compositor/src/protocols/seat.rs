@@ -37,12 +37,12 @@ impl SeatHandler for Subline {
         self.request_redraw();
     }
 
+    /// Called with the keyboard locked: nothing here may send a key (`keyboard_focus_update`).
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
         set_data_device_focus(dh, seat, client.clone());
         set_primary_focus(dh, seat, client);
-        self.text_input_focus(focused.cloned());
     }
 }
 

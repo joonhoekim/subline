@@ -50,6 +50,8 @@ pub struct Engines {
     told: Vec<Engine>,
     lost: Vec<Instant>,
     composition: Option<Composition>,
+    /// Until when all that one press asks is to be answered.
+    until: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -165,7 +167,7 @@ impl Subline {
         match &self.languages.engines.stage {
             Stage::Off => self.engine_start(),
             Stage::Ready(_) => {
-                self.engine_opened(Instant::now() + ANSWER_WITHIN);
+                self.engine_opened(self.engine_deadline());
             }
             Stage::Starting(_) | Stage::GivenUp | Stage::Forgetting(_) => {}
         }
@@ -240,7 +242,7 @@ impl Subline {
                     Stage::Starting(running) => Stage::Ready(running),
                     other => other,
                 };
-                self.engine_opened(Instant::now() + ANSWER_WITHIN);
+                self.engine_opened(self.engine_deadline());
             }
             Ok(_) => {}
             Err(lost) => self.engine_lost(lost),
@@ -372,6 +374,30 @@ impl Subline {
         }
     }
 
+    /// What `ask` asks of an engine shares one deadline: a press is not to wait twice.
+    pub fn engine_budget<T>(&mut self, ask: impl FnOnce(&mut Self) -> T) -> T {
+        let until = self.engine_deadline();
+        let outer = self.languages.engines.until.replace(until);
+        let done = ask(self);
+        self.languages.engines.until = outer;
+        done
+    }
+
+    fn engine_deadline(&self) -> Instant {
+        let until = self.languages.engines.until;
+        until.unwrap_or_else(|| Instant::now() + ANSWER_WITHIN)
+    }
+
+    /// `keyboard.learn` went off: a word begun while it was on is typed as it is shown, for the
+    /// engine would learn from the rest of it.
+    pub fn engine_learn_follow(&mut self) {
+        let engines = &self.languages.engines;
+        let learning = engines.open.as_ref().is_some_and(|(_, learn)| *learn);
+        if engines.is_open() && learning && !self.settings.flag("keyboard.learn") {
+            self.compose_flush();
+        }
+    }
+
     /// Whether an engine composes what is typed now: never what is or may be a secret.
     fn engine_at_hand(&self) -> bool {
         let told = self.field.is_some() || self.input.keys.field_told == FieldTold::Known;
@@ -384,7 +410,7 @@ impl Subline {
         if !self.engine_at_hand() || key.text.is_none() && !composing {
             return false;
         }
-        let deadline = Instant::now() + ANSWER_WITHIN;
+        let deadline = self.engine_deadline();
         if !self.engine_opened(deadline) {
             return false;
         }
@@ -437,7 +463,7 @@ impl Subline {
     }
 
     fn engine_tell(&mut self, request: &Request) {
-        if let Some(state) = self.engine_ask(request, Instant::now() + ANSWER_WITHIN) {
+        if let Some(state) = self.engine_ask(request, self.engine_deadline()) {
             self.engine_show(state);
         }
     }
@@ -467,7 +493,7 @@ impl Subline {
     pub fn engine_finish(&mut self) -> Option<String> {
         let composition = self.languages.engines.composition.take()?;
         self.candidates_drop();
-        self.engine_ask(&Request::Reset, Instant::now() + ANSWER_WITHIN);
+        self.engine_ask(&Request::Reset, self.engine_deadline());
         (composition.place == self.place()).then_some(composition.rest)
     }
 

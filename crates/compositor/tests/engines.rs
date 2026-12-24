@@ -1083,3 +1083,89 @@ fn every_engine_of_the_languages_is_one_the_helper_knows() {
         }
     }
 }
+
+#[test]
+fn learning_turned_off_in_a_word_types_it_and_the_rest_is_not_learned() {
+    let d = typing("ja@us");
+    let (c, w) = (&d.c, &d.w);
+    types(c, &[A, B]);
+    preedit(w, "AB");
+    c.configure("version = 1\n[keyboard]\nlanguages = \"ja@us\"\nlearn = false\n");
+    c.key(C);
+    preedit(w, "C");
+    committed(w, "AB");
+    let asked = d.record.asked();
+    let last = |what: fn(&Asked) -> bool| asked.iter().rposition(what);
+    let private = last(|a| matches!(a, Asked::Open { learn: false, .. }));
+    assert!(private.is_some() && private < last(|a| matches!(a, Asked::Key { .. })));
+}
+
+/// Beside a compositor of its own a helper whose every answer comes late once `slow` is there.
+struct SlowHelper(PathBuf);
+
+impl SlowHelper {
+    fn new() -> Self {
+        common::with_ime();
+        let binary = common::binary();
+        let name = format!("slow-helper-{}", std::process::id());
+        let dir = binary.with_file_name(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let slow = Self(dir);
+        // The helper is looked for beside what runs: a link of its own, not a symbolic one.
+        std::fs::hard_link(&binary, slow.compositor()).unwrap();
+        let helper = slow.0.join("subline-ime");
+        let script = format!(
+            "#!/bin/sh\nPATH='{}'\n'{}' \"$@\" | while IFS= read -r line; do\n\
+             [ -e '{}' ] && sleep 0.15\nprintf '%s\\n' \"$line\"\ndone\n",
+            std::env::var("PATH").unwrap(),
+            binary.with_file_name("subline-ime").display(),
+            slow.flag().display(),
+        );
+        std::fs::write(&helper, script).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(&helper, mode).unwrap();
+        slow
+    }
+
+    fn compositor(&self) -> PathBuf {
+        self.0.join("subline")
+    }
+
+    fn flag(&self) -> PathBuf {
+        self.0.join("slow")
+    }
+}
+
+impl Drop for SlowHelper {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Ending the word and opening the next engine: each answer alone is in time, both are not.
+#[test]
+fn a_language_switch_waits_for_one_deadline_alone() {
+    let slow = SlowHelper::new();
+    let record = Record::new();
+    let bin = slow.compositor();
+    let c = Compositor::new("1280x800")
+        .args(&["--physical-keyboard"])
+        .envs(&[("SUBLINE_IME_FAKE", &record.0)])
+        .bin(&bin)
+        .languages("ja@us, zh-Hans")
+        .start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    ready(&c);
+    c.wait_still();
+    types(&c, &[A, B]);
+    preedit(&w, "AB");
+    std::fs::write(slow.flag(), "").unwrap();
+    c.action(Action::NextLanguage);
+    committed(&w, "AB");
+    wait_for("the helper given up and begun anew", || {
+        (record.begun() == 2).then_some(())
+    });
+}

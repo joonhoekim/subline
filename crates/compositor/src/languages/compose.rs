@@ -75,6 +75,10 @@ impl Subline {
     /// Whether the composition took the key. If not, what was composed is typed, and the key is
     /// the receiver's.
     pub fn compose(&mut self, press: &Press) -> bool {
+        self.engine_budget(|state| state.compose_press(press))
+    }
+
+    fn compose_press(&mut self, press: &Press) -> bool {
         match self.text_owner() {
             TextOwner::Field | TextOwner::Builtin => {}
             TextOwner::External | TextOwner::App => return false,
@@ -90,7 +94,7 @@ impl Subline {
         {
             return self.hanja_toggle();
         }
-        if is_modifier(press.code) || !self.typing() {
+        if is_modifier(press.code, press.sym) || !self.typing() {
             return false;
         }
         if press.shortcut {
@@ -198,9 +202,19 @@ impl Subline {
         self.input.keys.repeat = None;
     }
 
+    /// What was typed into is over, or begins anew: nothing begun for it goes on. The one place
+    /// that says so, of an app's field, the shell's and the lock's.
+    pub fn typed_into_over(&mut self) {
+        self.compose_drop();
+        self.osk_touches_drop();
+    }
+
     /// The shell's field, or none. Whoever was typed into gets what was composed for it first.
     pub fn field_to(&mut self, field: Option<Field>) {
         self.compose_flush();
+        if self.typing() {
+            self.typed_into_over();
+        }
         self.input.keys.repeat = None;
         self.field = field;
     }

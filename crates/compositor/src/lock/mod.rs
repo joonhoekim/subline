@@ -336,6 +336,7 @@ impl Subline {
             return;
         };
         tracing::info!(?holder, "session unlocked");
+        self.lock_untype();
         let language = self.lock.language.take();
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
         let (style, solids, answers, panel_timer) = (
@@ -449,6 +450,7 @@ impl Subline {
         if self.lock.holds(Holder::Client) && !self.lock.client.alive() {
             tracing::warn!("the lock client went without unlocking: the own lock stands in");
             self.lock.hold_by(Holder::StandingIn);
+            self.lock_untype();
             self.lock.unlock.reset();
             self.keyboard_focus_update();
             self.request_redraw();
@@ -461,6 +463,7 @@ impl Subline {
             what,
             "the lock screen failed: the session stays locked, black"
         );
+        self.lock_untype();
         self.lock.hold_by(Holder::Broken);
         self.lock.unlock.reset();
         self.osk.unpin();

@@ -420,6 +420,7 @@ impl Subline {
             }
             Pulled::Released { open, velocity } => {
                 if !open {
+                    self.lock_untype();
                     self.lock.unlock.clear();
                     self.lock.keys_called = false;
                 }
@@ -486,7 +487,14 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// What was begun of a password goes with what was typed of it. Before the lock does: an
+    /// accent waiting is not the app's behind it.
+    pub(super) fn lock_untype(&mut self) {
+        self.typed_into_over();
+    }
+
     fn lock_close(&mut self) {
+        self.lock_untype();
         let omega = self.recognizer.config.spring_omega;
         self.lock.unlock.aim(false, Instant::now(), omega);
         self.lock_client_keys(false);
@@ -685,6 +693,7 @@ impl Subline {
     /// The screen went off: the panel goes down and what was typed with it.
     pub fn lock_screen_off(&mut self) {
         if self.lock.locked() {
+            self.lock_untype();
             self.lock.unlock.reset();
             self.lock_client_keys(false);
             self.osk_aim();

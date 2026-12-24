@@ -89,16 +89,16 @@ The shell composes when what receives the text is a field of the shell's or an a
 ### Accents
 
 - When an app's text-input is enabled, the shell combines dead keys. From GTK 4.20 on, the app does not combine them and leaves it to the compositor.
-- While combining, the accent is shown as preedit, and if a key comes that does not combine, both are dropped (the same as libX11). What ends a composition, such as a click, a language switch or the lock, types the accent by itself.
+- While combining, the accent is shown as preedit, and if a key comes that does not combine, both are dropped (the same as libX11). What ends a composition, such as a click, a language switch or the lock, types the accent by itself. An accent begun on the lock screen is dropped as its panel closes or the session unlocks.
 - The table is the one of the current input language, not of the system's language: ´ and c make ç in Brazilian Portuguese and ć in other languages.
 - An app without text-input is sent the dead key as it is. Such an app combines it itself.
 - Layouts where one key makes two letters (the vowels of Khmer, لا of Arabic) work with the same table.
 
 ### Committing and order
 
-- The shell asks the engine and **waits for the answer** before it handles the next input. So keys, clicks and focus do not overtake one another, and an answer that comes late does not go into another field. The answer usually comes within 1 ms, and within a frame or two even when every CPU is busy. Past the limit of 200 ms the [engine is taken to be dead](#conversion-engines).
+- The shell asks the engine and **waits for the answer** before it handles the next input. So keys, clicks and focus do not overtake one another, and an answer that comes late does not go into another field. The answer usually comes within 1 ms, and within a frame or two even when every CPU is busy. Past the limit of 200 ms the [engine is taken to be dead](#conversion-engines). All that one key or one switch of the language asks shares that limit.
 - Before a click, a tap, a switch of the language, a screen lock or a move of the focus by the shell, what was being composed is first committed in its place **as it is shown**. Segments already chosen stay as chosen, and the spaces shown in Pinyin are taken out.
-- When the app closes or changes its field by itself, what was being composed is dropped. The place to insert it is already gone.
+- When the app closes or changes its field by itself, what was being composed is dropped. The place to insert it is already gone. A key held on the on-screen keyboard is released too, and that finger types nothing into the next field.
 - With nothing being composed, keys such as the arrows, Enter and ⌫ go straight on without asking the engine. Space is asked about: in Japanese it inserts a full-width space.
 - What inserts text later, such as candidates, composition and Hanja, is bound to the field it began in. If the field changes, even within the same app, it is dropped.
 
@@ -157,7 +157,7 @@ A method missing from the installed data cannot be chosen in the settings app, w
 ### What is learned
 
 - The engines remember the words chosen and put them first the next time. This is only in `$XDG_DATA_HOME/subline/ime` (`~/.local/share/subline/ime` by default) and does not leave the machine.
-- With `keyboard.learn` off nothing is remembered. "Forget Learned Words" in the settings app and `subline msg forget-typing` delete all of it and say whether they did. If another session is using it, it is not deleted and they say so.
+- With `keyboard.learn` off nothing is remembered. Turned off in the middle of a composition, it commits what was being composed as it is shown, and learns nothing from then on. "Forget Learned Words" in the settings app and `subline msg forget-typing` delete all of it and say whether they did. If another session is using it, it is not deleted and they say so.
 - Only the user can read the directory, and only one helper uses it at a time. If another session's helper is using it, this session does not learn.
 - The shell and the helper do not leave typed text in logs, and the helper leaves no core dump.
 
@@ -206,7 +206,7 @@ An app without text-input can only be sent keys. In such an app the on-screen ke
 | What is added | File | What is changed with it |
 | --- | --- | --- |
 | A language: its name (in itself, English and Korean), default layout, other layouts, methods, time zones, the locale of its Compose table | An entry of `crates/languages/data/languages.toml` | Nothing |
-| A rule table | `crates/languages/data/methods/<table>.toml`. The source and the license are on its first line | Its name in the list of tables in `crates/languages/src/rules.rs`, and `crates/languages/tests/words/<table>.tsv` with the keys and the text that has to come out on each line |
+| A rule table | `crates/languages/data/methods/<table>.toml`. The source and the license are on its first line | Its name in the list of tables in `crates/languages/src/rules.rs`, and `crates/languages/tests/words/<table>.tsv` with the keys and the text that has to come out on each line. If the method's name is new, the words the settings app shows for it (`method_label` in `crates/settings/src/languages.rs`) |
 | A board of the on-screen keyboard | `crates/osk-layout/languages/<board>.toml` | Its name in the list of boards in `crates/osk-layout/src/language.rs`, and the language's letters in `crates/osk-layout/tests/languages.rs` |
 
 A language's entry and a board say whether a user who writes the language has checked it (`reviewed`). A language that has not been checked is shown as such in the settings app.

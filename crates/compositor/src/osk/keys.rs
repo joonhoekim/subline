@@ -2,10 +2,15 @@
 
 use super::*;
 use crate::languages::{Languages, Press};
+use smithay::input::keyboard::Keysym;
 
-/// Whether a key (evdev) only changes what the others do: Ctrl, Shift, Alt, Caps Lock, Super.
-pub fn is_modifier(evdev: u32) -> bool {
-    matches!(evdev, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126)
+/// Whether a key only changes what the others do: Ctrl, Shift, Alt, Caps Lock, Super. By what the
+/// layout makes of it, and by its place (evdev) where it makes nothing.
+pub fn is_modifier(evdev: u32, sym: Keysym) -> bool {
+    match sym {
+        Keysym::NoSymbol => matches!(evdev, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126),
+        sym => sym.is_modifier_key(),
+    }
 }
 
 impl Subline {
@@ -530,7 +535,10 @@ impl Subline {
                 stroke: Some(stroke),
                 ..
             }) if held || !typing => {
-                self.compose_flush();
+                // The outside one goes on composing with the key.
+                if !external {
+                    self.compose_flush();
+                }
                 self.osk_tap_key(Stroke {
                     shift: stroke.shift || held && shift,
                     ..*stroke

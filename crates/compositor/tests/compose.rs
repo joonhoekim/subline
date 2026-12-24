@@ -7,16 +7,18 @@ use std::{path::Path, sync::atomic::Ordering};
 
 use common::{
     Compositor,
-    client::{Ask, ContentHint, ContentPurpose, Heard, Moment, TestWindow, Typing},
+    client::{Ask, ContentHint, ContentPurpose, Heard, Input, Moment, TestWindow, Typing},
     keys, wait_for,
 };
-use subline_ipc::{Action, Request, Response, View};
+use subline_ipc::{Action, PowerHook, Request, Response, View};
 
 const ESC: u32 = 1;
 const BACKSPACE: u32 = 14;
 const ENTER: u32 = 28;
 const SPACE: u32 = 57;
 const RIGHT_ALT: u32 = 100;
+const CAPS: u32 = 58;
+const APOSTROPHE: u32 = 40;
 const HANGUL: u32 = 122;
 const HANJA: u32 = 123;
 const A: u32 = 30;
@@ -429,4 +431,132 @@ fn the_on_screen_keyboard_goes_the_same_way() {
     c.keep("osk-ta");
     c.tap(keys::at(2, 7.25));
     preedit(&w, "க");
+}
+
+/// Qt says both in one commit as it goes from one field to the next.
+#[test]
+fn a_field_disabled_and_enabled_at_once_does_not_get_the_word() {
+    let (c, w) = typing("ko");
+    types(&c, &HAN);
+    preedit(&w, "한");
+    let states = w.text.states.load(Ordering::Relaxed);
+    w.ask_now(Ask::Say(
+        Input::First,
+        Box::new(|ti| {
+            ti.disable();
+            ti.enable();
+            ti.commit();
+        }),
+    ));
+    assert_eq!(w.text.states.load(Ordering::Relaxed), states);
+    w.caught_up();
+    types(&c, &[R, SPACE]);
+    wait_for("ㄱ typed", || {
+        let committed = w.text.committed.lock().unwrap();
+        committed.ends_with('ㄱ').then_some(())
+    });
+    assert_eq!(*w.text.committed.lock().unwrap(), "ㄱ");
+}
+
+/// Sent before the app heard that the focus went.
+#[test]
+fn what_a_text_input_says_without_the_focus_does_not_wait_for_it() {
+    let c = Compositor::new("1280x800")
+        .args(&["--physical-keyboard"])
+        .languages("ko")
+        .start();
+    let w = TestWindow::open_typing_as(&c.wayland, "test.typing", 0xff202020, Typing::Once);
+    let enabled = |app: &str| {
+        let told = c.state().text_input;
+        told.filter(|t| t.app_id.as_deref() == Some(app))
+            .map(|t| t.enabled)
+    };
+    wait_for("the field", || {
+        (enabled("test.typing") == Some(true)).then_some(())
+    });
+    let other = c.window("test.other");
+    wait_for("the focus gone", || enabled("test.other"));
+    for commits in [true, false] {
+        w.ask_now(Ask::Say(
+            Input::First,
+            Box::new(move |ti| {
+                ti.enable();
+                if commits {
+                    ti.commit();
+                }
+            }),
+        ));
+    }
+    w.caught_up();
+    drop(other);
+    let told = wait_for("the focus back", || enabled("test.typing"));
+    assert!(!told, "enabled before the focus came");
+    w.ask_now(Ask::Say(Input::First, Box::new(|ti| ti.commit())));
+    w.caught_up();
+    assert_eq!(enabled("test.typing"), Some(false), "a commit of nothing");
+}
+
+fn locked(password: &'static str, config: &str) -> (Compositor, TestWindow) {
+    let c = Compositor::new("952x1520")
+        .args(&["--physical-keyboard"])
+        .envs(&[("SUBLINE_TEST_PASSWORD", Path::new(password))])
+        .config(config)
+        .languages("de")
+        .start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    c.action(Action::Lock);
+    wait_for("locked", || {
+        let s = c.state();
+        (s.locked && s.power.lock == "locked").then_some(())
+    });
+    (c, w)
+}
+
+#[test]
+fn no_app_has_the_text_focus_behind_the_lock() {
+    let (c, _w) = locked("a", "version = 1\n");
+    assert!(c.state().text_input.is_none());
+}
+
+#[test]
+fn an_accent_begun_on_the_lock_does_not_reach_the_app_behind_it() {
+    let (c, w) = locked("a", "version = 1\n");
+    c.key(ACUTE_DE);
+    c.send(Request::Power(PowerHook::Unlock));
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
+    c.wait_still();
+    types(&c, &[ACUTE_DE, E]);
+    wait_for("é typed", || {
+        let committed = w.text.committed.lock().unwrap();
+        committed.ends_with('é').then_some(())
+    });
+    assert_eq!(*w.text.committed.lock().unwrap(), "é");
+}
+
+#[test]
+fn an_accent_goes_with_the_panel_it_was_begun_on() {
+    let (c, _w) = locked("ea", "version = 1\n[lock]\npanel_idle = 10\n");
+    types(&c, &[A, ACUTE_DE]);
+    c.send(Request::Power(PowerHook::Advance { ms: 11_000 }));
+    assert_eq!(c.state().power.unlock.as_deref(), Some("locked"));
+    types(&c, &[E, A, ENTER]);
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
+}
+
+#[test]
+fn caps_lock_made_a_compose_key_composes() {
+    let c = Compositor::new("1280x800")
+        .args(&["--physical-keyboard"])
+        .config("version = 1\n[keyboard]\nlanguages = \"en\"\nxkb_options = \"compose:caps\"\n")
+        .start();
+    let w = TestWindow::open_typing(&c.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    c.wait_still();
+    types(&c, &[CAPS, APOSTROPHE, E]);
+    committed(&w, "é");
 }

@@ -45,10 +45,23 @@ pub struct ImLog {
     pub dones: AtomicU32,
     /// (evdev code, pressed) through the keyboard grab.
     pub keys: Mutex<Vec<(u32, bool)>>,
+    /// The grab's events in the order they came.
+    pub grabbed: Mutex<Vec<Grabbed>>,
+    /// The texts around the cursor it was told, in order.
+    pub surrounding: Mutex<Vec<String>>,
     /// Keymaps given to the grab.
     pub keymaps: AtomicU32,
     /// The text cursor, popup-local, last told to the popup.
     pub rectangle: Mutex<Option<(i32, i32, i32, i32)>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grabbed {
+    Keymap,
+    /// evdev code, pressed
+    Key(u32, bool),
+    /// The layout the modifiers came with.
+    Group(u32),
 }
 
 enum Command {
@@ -295,6 +308,9 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
             zwp_input_method_v2::Event::Done => {
                 state.log.dones.fetch_add(1, Ordering::Relaxed);
             }
+            zwp_input_method_v2::Event::SurroundingText { text, .. } => {
+                state.log.surrounding.lock().unwrap().push(text)
+            }
             zwp_input_method_v2::Event::Unavailable => {
                 state.log.unavailable.store(true, Ordering::Relaxed)
             }
@@ -319,6 +335,7 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
                 let text = String::from_utf8_lossy(&text);
                 assert!(text.contains("xkb_keymap"), "a keymap");
                 state.keymap = Some((fd, size));
+                state.log.grabbed.lock().unwrap().push(Grabbed::Keymap);
                 state.log.keymaps.fetch_add(1, Ordering::Relaxed);
             }
             zwp_input_method_keyboard_grab_v2::Event::Key {
@@ -328,7 +345,13 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
             } => {
                 let pressed = key_state
                     == WEnum::Value(wayland_client::protocol::wl_keyboard::KeyState::Pressed);
+                let grabbed = Grabbed::Key(key, pressed);
+                state.log.grabbed.lock().unwrap().push(grabbed);
                 state.log.keys.lock().unwrap().push((key, pressed));
+            }
+            zwp_input_method_keyboard_grab_v2::Event::Modifiers { group, .. } => {
+                let grabbed = Grabbed::Group(group);
+                state.log.grabbed.lock().unwrap().push(grabbed);
             }
             _ => {}
         }

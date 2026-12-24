@@ -96,12 +96,68 @@ impl Instance {
         self.surrounding = None;
         self.content = None;
     }
+
+    /// What `pending` says holds from here on. Text told of a secret is not kept, for the field may
+    /// stop being one while it stays (a password shown).
+    fn merge(&mut self, pending: &Pending) {
+        if let Some(enable) = pending.enable {
+            self.enabled = enable;
+            self.clear();
+        }
+        if pending.cursor.is_some() {
+            self.cursor = pending.cursor;
+        }
+        self.says_cause |= pending.cause.is_some();
+        if pending.surrounding.is_some() {
+            self.surrounding.clone_from(&pending.surrounding);
+        }
+        if pending.content.is_some() {
+            self.content = pending.content;
+        }
+        if Content::of(self.content) == Content::Secret {
+            self.surrounding = None;
+        }
+    }
+}
+
+/// The most of one string: a wayland message has 4096 bytes in all.
+const STRING_MOST: usize = 4000;
+
+/// `text` as it may be sent: a NUL in it would end this process.
+fn sendable(text: &str) -> String {
+    text.chars().filter(|c| *c != '\0').collect()
+}
+
+/// `text` in pieces that each fit one message.
+fn pieces(mut text: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    while !text.is_empty() {
+        let (first, rest) = text.split_at(text.floor_char_boundary(STRING_MOST));
+        pieces.push(first);
+        text = rest;
+    }
+    pieces
+}
+
+/// The preedit as it may be sent, with its cursor in it. A cursor of -1 is a hidden one.
+fn preedit_sendable(text: &str, (begin, end): (i32, i32)) -> (String, i32, i32) {
+    let mut shown = sendable(text);
+    shown.truncate(shown.floor_char_boundary(STRING_MOST));
+    let at = |at: i32| match usize::try_from(at) {
+        Ok(at) => {
+            let before = sendable(&text[..text.floor_char_boundary(at)]);
+            before.len().min(shown.len()) as i32
+        }
+        Err(_) => at,
+    };
+    let (begin, end) = (at(begin), at(end));
+    (shown, begin, end)
 }
 
 impl TextInputs {
     /// Counts the text inputs' lifetimes: a new one begins as the app enables, disables or changes
-    /// its text input, or says that a secret is typed into it, and as the focus moves. What is to
-    /// be typed later is for the one it began in alone.
+    /// its text input, or says that something else is typed into it, a secret or a terminal's, and
+    /// as the focus moves. What is to be typed later is for the one it began in alone.
     pub fn epoch(&self) -> u64 {
         self.epoch
     }
@@ -117,9 +173,16 @@ impl TextInputs {
     }
 
     /// What tells one lifetime of the active text input from the next, enabling anew aside.
-    fn life(&self) -> Option<(ObjectId, bool)> {
+    fn life(&self) -> Option<(ObjectId, Content)> {
         let (active, _) = self.active()?;
-        Some((active.id(), self.content() == Some(Content::Secret)))
+        Some((active.id(), self.content()?))
+    }
+
+    /// Another text input of the same client is enabled. One at a time is (text-input-v3).
+    fn rivalled(&self, object: &ZwpTextInputV3) -> bool {
+        let rival = |i: &&Instance| i.enabled && &i.object != object;
+        let mut rivals = self.instances.iter().filter(rival);
+        rivals.any(|i| i.object.id().same_client_as(&object.id()))
     }
 
     fn focused(&self, object: &ZwpTextInputV3) -> bool {
@@ -170,6 +233,7 @@ impl TextInputs {
             {
                 i.object.leave(&old);
                 i.enabled = false;
+                i.pending = Pending::default();
                 i.clear();
             }
         }
@@ -191,6 +255,10 @@ impl TextInputs {
         let Some(i) = self.instances.iter().find(|i| &i.object == object) else {
             return Pending::default();
         };
+        // Enabled anew, and still to say what: what it said is of the field before.
+        if i.pending.enable == Some(true) {
+            return Pending::default();
+        }
         Pending {
             enable: None,
             cursor: i.cursor,
@@ -224,7 +292,7 @@ impl TextInputs {
         delete: Option<(u32, u32)>,
         commit: &str,
         preedit: &str,
-        (begin, end): (i32, i32),
+        cursor: (i32, i32),
     ) {
         let Some(focus) = &self.focus else { return };
         let Some(i) = self
@@ -237,14 +305,17 @@ impl TextInputs {
         if let Some((before, after)) = delete {
             i.object.delete_surrounding_text(before, after);
         }
-        if !commit.is_empty() {
-            i.object.commit_string(Some(commit.to_owned()));
+        let commit = sendable(commit);
+        for (nth, piece) in pieces(&commit).into_iter().enumerate() {
+            // A second commit_string before done stands in the first one's place.
+            if nth > 0 {
+                i.object.done(i.serial);
+            }
+            i.object.commit_string(Some(piece.to_owned()));
         }
-        i.object.preedit_string(
-            (!preedit.is_empty()).then(|| preedit.to_owned()),
-            begin,
-            end,
-        );
+        let (shown, begin, end) = preedit_sendable(preedit, cursor);
+        i.object
+            .preedit_string((!shown.is_empty()).then_some(shown), begin, end);
         i.object.done(i.serial);
     }
 }
@@ -304,6 +375,8 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         _data_init: &mut DataInit<'_, Subline>,
     ) {
         let before = state.text_inputs.life();
+        let focused = state.text_inputs.focused(resource);
+        let rivalled = state.text_inputs.rivalled(resource);
         let Some(i) = state
             .text_inputs
             .instances
@@ -312,9 +385,14 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         else {
             return;
         };
-        // Its commit may come only with the next change (Firefox's comes with the first letter
-        // typed): what is composed by then belongs to the lifetime that begins here.
-        let again = i.enabled && i.pending.enable != Some(false);
+        // Sent before it heard that the focus left: only counted (text-input-v3). It enables again
+        // as the focus comes back.
+        if !focused {
+            if let zwp_text_input_v3::Request::Commit = request {
+                i.serial = i.serial.wrapping_add(1);
+            }
+            return;
+        }
         match request {
             zwp_text_input_v3::Request::Enable => {
                 // Enabling starts from a clean state (text-input-v3).
@@ -322,7 +400,10 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                     enable: Some(true),
                     ..Pending::default()
                 };
-                if again && state.text_inputs.focused(resource) {
+                // Its commit may come only with the next change (Firefox's comes with the first
+                // letter typed): what is composed by then belongs to the lifetime that begins here,
+                // whether or not it was disabled just before.
+                if i.enabled {
                     state.text_input_changed(true, true);
                 }
             }
@@ -354,28 +435,17 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
             }
             zwp_text_input_v3::Request::Commit => {
                 i.serial = i.serial.wrapping_add(1);
-                let pending = std::mem::take(&mut i.pending);
-                if let Some(enable) = pending.enable {
-                    i.enabled = enable;
-                    i.clear();
+                let mut pending = std::mem::take(&mut i.pending);
+                if rivalled {
+                    pending.enable = pending.enable.filter(|enable| !enable);
                 }
-                if let Some(cursor) = pending.cursor {
-                    i.cursor = Some(cursor);
-                }
-                i.says_cause |= pending.cause.is_some();
-                if pending.surrounding.is_some() {
-                    i.surrounding.clone_from(&pending.surrounding);
-                }
-                if pending.content.is_some() {
-                    i.content = pending.content;
-                }
-                // Only the focused client's text input counts: another client enabling or
-                // disabling its own must not touch the keyboard or what is being composed.
-                if state.text_inputs.focused(resource) {
-                    state.input.keys.field_told = FieldTold::Known;
-                }
+                i.merge(&pending);
                 let after = state.text_inputs.life();
                 let active = after.as_ref().is_some_and(|(id, _)| *id == resource.id());
+                // Of the client's others nothing is learned about the field.
+                if active || before != after {
+                    state.input.keys.field_told = FieldTold::Known;
+                }
                 let anew = active && pending.enable == Some(true);
                 // Enabled again while enabled: its field was tapped, which calls back a keyboard
                 // put away.
@@ -438,5 +508,28 @@ impl Subline {
     /// The app's field typed into now is a password or the like, as its content type says.
     pub fn text_input_secret(&self) -> bool {
         self.text_inputs.content() == Some(Content::Secret)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_string_is_sent_with_a_nul_or_longer_than_a_message() {
+        assert_eq!(sendable("a\0b\0"), "ab");
+        assert!(pieces("").is_empty());
+        let long = "가".repeat(3000);
+        let sent = pieces(&long);
+        assert!(sent.iter().all(|piece| piece.len() <= STRING_MOST));
+        assert_eq!(sent.concat(), long);
+
+        let end = long.len() as i32;
+        let (shown, begin, cut) = preedit_sendable(&long, (3, end));
+        assert!(shown.len() <= STRING_MOST && long.starts_with(&shown));
+        assert_eq!((begin, cut), (3, shown.len() as i32));
+        assert_eq!(preedit_sendable("a\0가", (2, 5)), ("a가".into(), 1, 4));
+        assert_eq!(preedit_sendable("가", (-1, -1)), ("가".into(), -1, -1));
+        assert_eq!(preedit_sendable("가", (1, 9)), ("가".into(), 0, 3));
     }
 }

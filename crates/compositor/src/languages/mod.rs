@@ -516,11 +516,13 @@ impl Subline {
         if to == self.languages.now {
             return;
         }
-        self.compose_flush();
-        self.languages.before = self.languages.now;
-        self.languages.turn(to);
-        self.engine_chosen();
-        self.engines_follow();
+        self.engine_budget(|state| {
+            state.compose_flush();
+            state.languages.before = state.languages.now;
+            state.languages.turn(to);
+            state.engine_chosen();
+            state.engines_follow();
+        });
         self.languages_settle();
         if self.languages.sources.len() > 2 && self.modal().is_none() {
             let title = self.languages.title(self.languages.now());
@@ -577,6 +579,7 @@ impl Subline {
         self.keyboard().with_xkb_state(self, |mut context| {
             context.set_layout(Layout(group as u32));
         });
+        self.input_method_mods();
     }
 
     /// The keyboard goes through a key: until `languages_key_end`, its keymap is not touched.
@@ -602,6 +605,7 @@ impl Subline {
             if !told {
                 keyboard.advertise_modifier_state(self);
             }
+            self.input_method_mods();
         }
         self.languages_group_set();
     }

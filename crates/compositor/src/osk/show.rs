@@ -1,6 +1,7 @@
 //! Where the keyboard is and whether it is wanted: its rect, the edge pull, showing and putting it away as text fields come and go.
 
 use super::*;
+use crate::input::FieldTold;
 use subline_config::KeyboardShow;
 
 impl Subline {
@@ -285,9 +286,10 @@ impl Subline {
             }
         }
         self.text_inputs.renew();
-        // What is typed into the shell's own field stays.
-        if self.field.is_none() {
-            self.compose_drop();
+        // What is typed into the shell's own field stays, and so does what a finger is about to
+        // type where nothing was typed into: Qt enables only as it hears of a key.
+        if was && self.field.is_none() {
+            self.typed_into_over();
         }
         self.input_method_sync();
         self.osk_aim();
@@ -295,16 +297,13 @@ impl Subline {
         self.relayout();
     }
 
-    /// Keyboard focus moved: finish the syllable being composed where it was typed.
+    /// The keyboard focus moved; what was composed was finished before (`keyboard_focus_update`).
     pub fn text_input_focus(
         &mut self,
         surface: Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>,
     ) {
-        if self.text_inputs.focus() != surface.as_ref() {
-            self.compose_flush();
-            self.input.keys.repeat = None;
-        }
         self.text_inputs.set_focus(surface);
+        self.input.keys.field_told = FieldTold::Known;
         self.input_method_sync();
         self.osk_aim();
         self.osk_board_settle();
@@ -382,7 +381,7 @@ impl Subline {
     }
 
     /// The fingers on the keys do nothing more, and what they held is released.
-    fn osk_touches_drop(&mut self) {
+    pub fn osk_touches_drop(&mut self) {
         let outer = std::mem::replace(&mut self.osk.busy, true);
         self.osk_release_held();
         self.osk.busy = outer;

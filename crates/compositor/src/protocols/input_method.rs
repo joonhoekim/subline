@@ -99,6 +99,23 @@ pub struct InputMethod {
     popups: Vec<Popup>,
 }
 
+impl BoundMethod {
+    fn tell_mods(&mut self, mods: SerializedMods) {
+        if let Some(grab) = &self.grab
+            && self.mods != Some(mods)
+        {
+            grab.modifiers(
+                SERIAL_COUNTER.next_serial().into(),
+                mods.depressed,
+                mods.latched,
+                mods.locked,
+                mods.layout_effective,
+            );
+            self.mods = Some(mods);
+        }
+    }
+}
+
 impl InputMethod {
     pub fn is_bound(&self) -> bool {
         self.bound.is_some()
@@ -250,16 +267,14 @@ impl Subline {
             code.saturating_sub(8),
             state,
         );
-        if bound.mods != Some(mods.serialized) {
-            let m = mods.serialized;
-            grab.modifiers(
-                SERIAL_COUNTER.next_serial().into(),
-                m.depressed,
-                m.latched,
-                m.locked,
-                m.layout_effective,
-            );
-            bound.mods = Some(m);
+        bound.tell_mods(mods.serialized);
+    }
+
+    /// The layout changed, not by a key the grab has: it reads the next one with it.
+    pub fn input_method_mods(&mut self) {
+        let mods = self.keyboard().modifier_state().serialized;
+        if let Some(bound) = &mut self.input_method.bound {
+            bound.tell_mods(mods);
         }
     }
 
@@ -480,6 +495,7 @@ impl Subline {
         });
         if let Some(grab) = grab {
             self.input_method_keymap_send(&grab);
+            self.input_method_mods();
         }
     }
 
@@ -496,25 +512,17 @@ impl Subline {
     }
 
     fn input_method_grab(&mut self, grab: ZwpInputMethodKeyboardGrabV2) {
-        let keyboard = self.keyboard();
         self.input_method_keymap_send(&grab);
         let s = &self.settings;
         grab.repeat_info(
             s.number("keyboard.repeat_rate") as i32,
             s.number("keyboard.repeat_delay_ms") as i32,
         );
-        let m = keyboard.modifier_state().serialized;
-        grab.modifiers(
-            SERIAL_COUNTER.next_serial().into(),
-            m.depressed,
-            m.latched,
-            m.locked,
-            m.layout_effective,
-        );
         if let Some(bound) = &mut self.input_method.bound {
-            bound.mods = Some(m);
+            bound.mods = None;
             bound.grab = Some(grab);
         }
+        self.input_method_mods();
     }
 
     fn input_method_gone(&mut self) {

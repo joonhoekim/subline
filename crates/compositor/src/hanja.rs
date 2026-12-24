@@ -270,7 +270,7 @@ impl Subline {
         let Some((at, count)) = self.candidates.hanja() else {
             return HanjaKey::Pass;
         };
-        if crate::osk::is_modifier(evdev) {
+        if crate::osk::is_modifier(evdev, sym) {
             return HanjaKey::Pass;
         }
         if mods.ctrl || mods.alt || mods.logo || mods.shift {

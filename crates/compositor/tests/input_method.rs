@@ -7,8 +7,8 @@ use std::sync::atomic::Ordering;
 
 use common::{
     Compositor,
-    client::{Ask, ContentHint, ContentPurpose, Moment, TestWindow},
-    input_method::InputMethod,
+    client::{Ask, ContentHint, ContentPurpose, Input, Moment, TestWindow},
+    input_method::{Grabbed, InputMethod},
     wait_for,
 };
 
@@ -320,4 +320,159 @@ fn text_for_the_field_before_is_dropped() {
             .then_some(())
     });
     assert_eq!(*w.text.committed.lock().unwrap(), "지금");
+}
+
+#[test]
+fn text_told_of_a_secret_stays_here_when_it_is_one_no_more() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    w.ask_now(Ask::Say(
+        Input::First,
+        Box::new(|ti| {
+            ti.enable();
+            ti.set_content_type(ContentHint::None, ContentPurpose::Password);
+            ti.set_surrounding_text("hunter2".into(), 7, 7);
+            ti.commit();
+        }),
+    ));
+    wait_for("the password's field", || {
+        (!im.log.active.load(Ordering::Relaxed)).then_some(())
+    });
+    w.ask_now(Ask::Say(
+        Input::First,
+        Box::new(|ti| {
+            ti.set_content_type(ContentHint::None, ContentPurpose::Normal);
+            ti.commit();
+        }),
+    ));
+    wait_for("the password shown", || {
+        im.log.active.load(Ordering::Relaxed).then_some(())
+    });
+    w.ask_now(Ask::Say(
+        Input::First,
+        Box::new(|ti| {
+            ti.set_surrounding_text("told anew".into(), 0, 0);
+            ti.commit();
+        }),
+    ));
+    let told = wait_for("the text told anew", || {
+        let told = im.log.surrounding.lock().unwrap().clone();
+        told.contains(&"told anew".to_owned()).then_some(told)
+    });
+    assert!(!told.contains(&"hunter2".to_owned()), "{told:?}");
+}
+
+/// Firefox enables as a button is let go, and says only with the first letter what is there.
+#[test]
+fn a_field_enabled_anew_is_not_told_with_the_text_of_the_one_before() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    w.ask_now(Ask::Say(
+        Input::First,
+        Box::new(|ti| {
+            ti.set_surrounding_text("before".into(), 0, 0);
+            ti.commit();
+        }),
+    ));
+    wait_for("the text before", || {
+        (*im.log.surrounding.lock().unwrap() == ["before"]).then_some(())
+    });
+    let dones = im.log.dones.load(Ordering::Relaxed);
+    w.ask_now(Ask::EnableUncommitted);
+    wait_for("the new lifetime", || {
+        (im.log.dones.load(Ordering::Relaxed) > dones && im.log.active.load(Ordering::Relaxed))
+            .then_some(())
+    });
+    w.ask_now(Ask::Say(
+        Input::First,
+        Box::new(|ti| {
+            ti.set_surrounding_text("after".into(), 0, 0);
+            ti.commit();
+        }),
+    ));
+    wait_for("the text after", || {
+        let told = im.log.surrounding.lock().unwrap();
+        (told.last().unwrap() == "after").then_some(())
+    });
+    assert_eq!(*im.log.surrounding.lock().unwrap(), ["before", "after"]);
+}
+
+/// What is typed into is told by the text input that has it alone. Tried until the key came within
+/// the while a key waits.
+#[test]
+fn another_text_input_of_the_app_does_not_tell_what_was_clicked_into() {
+    let (compositor, w) = typing("version = 1\n");
+    let _im = active(&compositor);
+    w.ask_now(Ask::Say(Input::Other, Box::new(|ti| ti.commit())));
+    compositor.pointer_to((0.5, 0.4));
+    let mut said = 0;
+    wait_for("a key in the app", || {
+        w.ask_now(Ask::SayPressed(Input::Other, Box::new(|ti| ti.commit())));
+        compositor.click();
+        said += 1;
+        wait_for("the other one's commit", || {
+            (w.text.said.load(Ordering::Relaxed) == said).then_some(())
+        });
+        compositor.key(G);
+        w.caught_up();
+        (!w.text.typed.lock().unwrap().is_empty()).then_some(())
+    });
+}
+
+#[test]
+fn letters_of_the_osk_go_on_with_the_input_methods_word() {
+    const K: u32 = 37;
+    let compositor = Compositor::korean("952x1520").start();
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    let im = active(&compositor);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let grabbed = |code| {
+        wait_for("the key in the grab", || {
+            let keys = im.log.keys.lock().unwrap();
+            keys.contains(&(code, false)).then_some(())
+        })
+    };
+    compositor.tap(common::keys::letter('g'));
+    grabbed(G);
+    im.text(None, Some("ㅎ"));
+    wait_for("preedit ㅎ", || {
+        (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(())
+    });
+    compositor.tap(common::keys::letter('k'));
+    grabbed(K);
+    im.text(Some("하"), None);
+    wait_for("the word", || {
+        let committed = w.text.committed.lock().unwrap();
+        committed.ends_with('하').then_some(())
+    });
+    assert_eq!(*w.text.committed.lock().unwrap(), "하");
+}
+
+#[test]
+fn the_grab_hears_of_a_layout_before_the_next_key() {
+    let compositor = Compositor::new("1280x800")
+        .args(&["--physical-keyboard"])
+        .languages("en, ru")
+        .start();
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || {
+        w.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    let im = active(&compositor);
+    compositor.action(subline_ipc::Action::NextLanguage);
+    wait_for("Russian", || {
+        let grabbed = im.log.grabbed.lock().unwrap();
+        (grabbed.last() == Some(&Grabbed::Group(1))).then_some(())
+    });
+    // The keymap changes under it.
+    im.log.grabbed.lock().unwrap().clear();
+    compositor.configure("version = 1\n[keyboard]\nlanguages = \"de, en, ru\"\n");
+    wait_for("Russian in the new keymap", || {
+        let grabbed = im.log.grabbed.lock().unwrap();
+        (*grabbed == [Grabbed::Keymap, Grabbed::Group(2)]).then_some(())
+    });
 }
