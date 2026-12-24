@@ -20,6 +20,16 @@ in
       description = "The subline package (compositor, settings app, session entry).";
     };
     greeter = lib.mkEnableOption "subline as greetd's login screen, listing every installed session";
+    fonts = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [
+        pkgs.noto-fonts
+        pkgs.noto-fonts-cjk-sans
+        pkgs.noto-fonts-color-emoji
+      ];
+      defaultText = lib.literalExpression "[ pkgs.noto-fonts pkgs.noto-fonts-cjk-sans pkgs.noto-fonts-color-emoji ]";
+      description = "Fonts for the scripts of every input language, which the shell and apps fall back to. An empty list leaves the system's fonts as they are.";
+    };
     uwsm = lib.mkEnableOption "a second session entry started through uwsm, which then sets up the systemd environment";
   };
 
@@ -91,6 +101,8 @@ in
             Restart = "on-failure";
           };
         };
+
+        fonts.packages = cfg.fonts;
 
         # The accent colour is told to GTK apps through gsettings.
         programs.dconf.enable = lib.mkDefault true;

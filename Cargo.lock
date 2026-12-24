@@ -2267,6 +2267,8 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+ "unicode-script",
+ "unicode-segmentation",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",

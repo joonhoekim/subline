@@ -17,7 +17,7 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::Here,
-    text::{Block, Face},
+    text::{Block, Face, Han},
     theme::{FONT, FONT_SMALL, RADIUS, ROW, SPACE_M, SPACE_S, SPACE_XS},
 };
 
@@ -327,7 +327,7 @@ impl Subline {
                         HANJA,
                         pal().white,
                         scale,
-                        Face::Hanja,
+                        Face::Han(Han::Korean),
                         &mut every,
                     );
                     if let Some(label) = hanja {
