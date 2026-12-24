@@ -16,6 +16,8 @@ subline-desktop = { path = "../desktop" }
 subline-look = { path = "../look" }
 subline-gesture = { path = "../gesture" }
 subline-hangul = { path = "../hangul" }
+subline-hanja = { path = "../hanja" }
+subline-symbols = { path = "../symbols" }
 subline-i18n = { path = "../i18n" }
 subline-layout = { path = "../layout" }
 subline-motion = { path = "../motion" }

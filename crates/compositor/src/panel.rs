@@ -7,6 +7,7 @@ pub(crate) mod monitor;
 mod ongoing;
 mod place;
 mod shell;
+mod symbols;
 pub(crate) use ongoing::Spot;
 mod tabs;
 mod timer;
@@ -26,6 +27,7 @@ use tabs::{banded, header_h, region_at, snap_tab, stepped, tab_header_elements, 
 pub use calendar::CalendarView;
 pub use clipboard::ClipView;
 pub use media::MediaView;
+pub use symbols::SymbolView;
 pub use tray::TrayView;
 
 use crate::{look::pal, theme::RADIUS_LARGE};
@@ -38,12 +40,13 @@ use crate::{
 };
 
 /// Where a panel comes out: the notifications from the top bar's centre, control center and the
-/// clipboard history from its right.
+/// clipboard history and the symbols from its right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelKind {
     ControlCenter,
     Notifications,
     Clipboard,
+    Symbols,
 }
 
 /// What a panel shows. The notification center holds its pages as tabs.
@@ -58,6 +61,7 @@ pub enum PageId {
     Tray,
     ControlCenter,
     Clipboard,
+    Symbols,
 }
 
 impl PageId {
@@ -75,6 +79,7 @@ impl PageId {
             PageId::Tray => "tray",
             PageId::ControlCenter => "control-center",
             PageId::Clipboard => "clipboard",
+            PageId::Symbols => "symbols",
         }
     }
 }
@@ -199,6 +204,7 @@ pub struct Panel {
     pub calendar: CalendarView,
     pub tray: TrayView,
     pub clips: ClipView,
+    pub symbols: SymbolView,
     pub strip: ongoing::StripView,
     pub timer: timer::TimerView,
     pub monitor: monitor::MonitorView,
@@ -328,6 +334,7 @@ impl Panel {
             PanelKind::Notifications => self.tab,
             PanelKind::ControlCenter => PageId::ControlCenter,
             PanelKind::Clipboard => PageId::Clipboard,
+            PanelKind::Symbols => PageId::Symbols,
         }
     }
 
@@ -352,6 +359,8 @@ pub struct PageKit<'a> {
     pub cc: Option<crate::control_center::CcFacts>,
     /// Made only while the clipboard panel shows.
     pub clip: Option<crate::clipboard::ClipFacts>,
+    /// Made only while the symbols panel shows.
+    pub symbols: Option<std::rc::Rc<crate::symbols::SymbolFacts>>,
     /// Windows waiting for attention, at the top of the notifications.
     pub attention: Vec<crate::attention::AttentionRow>,
     /// What is under way, as it stands at the frame's time.
@@ -379,6 +388,7 @@ impl Panel {
             PageId::Tray => self.tray_size(cx, kit, paint, max_h),
             PageId::ControlCenter => self.cc_size(cx, kit),
             PageId::Clipboard => self.clip_size(cx, kit),
+            PageId::Symbols => symbols::size(cx),
         }
     }
 
@@ -423,6 +433,7 @@ impl Panel {
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
             (PageId::Monitor, input) => self.monitor_input(cx, kit, paint, input),
             (PageId::Clipboard, input) => self.clip_input(cx, kit, paint, input),
+            (PageId::Symbols, input) => self.symbols_input(cx, kit, paint, input),
             (PageId::ControlCenter, PageInput::Down { slot, pos }) => {
                 self.cc_down(cx, kit, paint, slot, pos);
                 true
@@ -474,6 +485,7 @@ impl Panel {
             PageId::Tray => self.tray_elements(cx, kit, draw, rect),
             PageId::ControlCenter => self.cc_elements(cx, kit, draw, rect),
             PageId::Clipboard => self.clip_elements(cx, kit, draw, rect),
+            PageId::Symbols => self.symbols_elements(cx, kit, draw, rect),
         }
     }
 

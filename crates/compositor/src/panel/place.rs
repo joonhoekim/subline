@@ -43,7 +43,7 @@ impl Panel {
                     size,
                 )
             }
-            PanelKind::ControlCenter | PanelKind::Clipboard => {
+            PanelKind::ControlCenter | PanelKind::Clipboard | PanelKind::Symbols => {
                 let mut size = self.page_size(self.page_of(kind), cx, kit, paint, view.size.h);
                 size.h += header;
                 let margin = crate::control_center::MARGIN;

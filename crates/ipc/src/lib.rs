@@ -28,8 +28,9 @@ pub use state::{
     ChooserState, ClipboardEntry, ClipboardRow, ClipboardState, ColorDisplay, ColorState,
     ControlHit, ControlRow, ControlState, ControlTile, DisplayGrid, DrawerState, EdgeModeState,
     EdgeModeZone, GridState, InputPad, JoinState, MoveMap, Notification, Ongoing, OngoingKind,
-    PickerRow, PickerState, PipState, PowerState, Settling, ShellState, Switcher, TextInputState,
-    TileState, TopBarGrid, TrayItem, TrayRow, TrayState, TutorialState, View, Window,
+    PickerRow, PickerState, PipState, PowerState, Settling, ShellState, Switcher, SymbolCell,
+    SymbolsState, TextInputState, TileState, TopBarGrid, TrayItem, TrayRow, TrayState,
+    TutorialState, View, Window,
 };
 pub use subline_layout::{
     CellAt,

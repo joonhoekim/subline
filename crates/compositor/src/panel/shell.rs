@@ -10,6 +10,7 @@ use smithay::{
 use subline_gesture::TouchEvent;
 
 use super::*;
+use crate::field::Purpose;
 use crate::providers::Consumer;
 
 /// The panels of the displays, for the shell.
@@ -110,6 +111,12 @@ impl Subline {
             .get(here.display)
             .is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Clipboard))
             .then(|| self.clip_facts());
+        let symbols = self
+            .displays
+            .list
+            .get(here.display)
+            .is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Symbols))
+            .then(|| self.symbol_facts());
         let attention = self.attention_rows();
         let ongoing = self.ongoing_rows(here.frame);
         let timers = timer::TimerFacts {
@@ -127,6 +134,7 @@ impl Subline {
                 providers: &mut *p.providers,
                 cc,
                 clip,
+                symbols,
                 attention,
                 ongoing,
                 pointer,
@@ -165,17 +173,56 @@ impl Subline {
         }))
     }
 
+    pub fn panel_close(&mut self, kind: PanelKind) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        for panel in self.panels_mut() {
+            if panel.wants(kind) {
+                panel.settle(kind, false, now, omega);
+            }
+        }
+        self.panel_fields_follow();
+    }
+
+    /// What is typed in a panel's field, the letter being composed too.
+    pub fn panel_filter(&self, purpose: Purpose) -> Option<String> {
+        self.field
+            .as_ref()
+            .filter(|f| f.purpose == purpose)
+            .map(|f| f.shown())
+    }
+
+    /// A panel's field is there exactly while the panel is out or on its way.
+    pub fn panel_fields_follow(&mut self) {
+        let wanted = [
+            (PanelKind::Clipboard, Purpose::Filter),
+            (PanelKind::Symbols, Purpose::Symbols),
+        ]
+        .into_iter()
+        .find(|(kind, _)| self.panels().any(|p| p.wants(*kind)))
+        .map(|(_, purpose)| purpose);
+        let there = self.field.as_ref().map(|f| f.purpose);
+        if wanted.map_or(there.is_none_or(|p| !p.in_panel()), |w| there == Some(w)) {
+            return;
+        }
+        self.compose_flush();
+        self.field = wanted.map(crate::field::Field::new);
+        self.keyboard_focus_update();
+        self.request_redraw();
+    }
+
     /// Every page's motion, on every display; and the tabs: one turned off is left.
     pub fn pages_tick(&mut self, now: Instant) {
         self.notes_tick(now);
         self.cc_tick();
-        self.clipboard_follow();
+        self.panel_fields_follow();
+        self.symbols_tick();
         let tabs = self.panel_tabs(PanelKind::Notifications);
         for panel in self.panels_mut() {
             panel.tabs_tick(&tabs, now);
             let in_sight = panel.sees_page(&tabs, PageId::Calendar, now);
             panel.calendar_tick(in_sight, now);
             panel.clips.tick(now);
+            panel.symbols.tick(panel.shown(PanelKind::Symbols), now);
             let shown = panel.shown(PanelKind::Notifications);
             panel.timer.tick(shown, now);
             panel.monitor.tick(shown, now);
@@ -270,6 +317,7 @@ impl Subline {
                 p.slide.motion.is_moving()
                     || p.calendar.animating()
                     || p.clips.animating()
+                    || p.symbols.animating()
                     || p.strip.animating()
                     || p.timer.animating()
                     || p.monitor.animating()

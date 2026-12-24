@@ -16,6 +16,7 @@ graph LR
   gesture["subline-gesture"]
   osk["subline-osk-layout"]
   hangul["subline-hangul"]
+  symbols["subline-symbols"]
   sysinfo["subline-sysinfo"]
   i18n["subline-i18n"]
   layoutc["subline-layout"]
@@ -31,11 +32,12 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
   settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
+  symbols --> hangul
   cursor --> config & desktop
   layoutc --> grid & geom
   grid --> geom
@@ -53,6 +55,7 @@ graph LR
 | `subline-gesture` | 터치 인식기, 엣지 구역과 사다리, 터치패드 제스처, 가장자리에서 스크롤 이어 가기 |
 | `subline-osk-layout` | 화상 키보드 배열과 히트, 모양 파일, 내장 배열 |
 | `subline-hangul` | 두벌식 오토마타 |
+| `subline-symbols` | 특수문자와 이모지의 표, 이름으로 찾기 |
 | `subline-sysinfo` | /proc·sysfs와 로그인 기록(wtmp) 읽기 |
 | `subline-i18n` | 언어 고르기, Fluent 카탈로그, `tr!` |
 | `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`: 이분할 `bsp`, 주 타일 `main_tiles`), 설정이 주는 나눔 정책 `Policy`, 세션 저장 형식과 복원 규칙, 배치 문서 |
@@ -144,7 +147,7 @@ graph TB
     shell["shell.rs 보기 상태"]
     screens1["home/·overview/·scene.rs·tiles.rs·empty.rs<br/>dock/·top_bar.rs·status.rs"]
     panel["panel.rs·panel/·notify/·control_center/"]
-    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard"]
+    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols"]
     modal["greeter.rs·lock/"]
     layers["layers.rs"]
   end
@@ -451,6 +454,7 @@ sequenceDiagram
 - **알림**의 규칙은 `Notes`·`NotesView`의 메서드다. 진행률 알림은 목록과 따로 `Notes.ongoing`에 들어 제자리에서 바뀐다.
 - **control center**의 타일은 `control_center/tiles.rs`의 표 `TILES`, 머리줄 단추·슬라이더·전원 메뉴는 `items.rs`의 표다. 타일의 이름과 차례는 `subline_config::ControlTile`이라 설정 앱도 그것을 `match`한다. 핫스팟 비밀번호는 `Passphrase` 형이라 로그에 나오지 않는다.
 - **클립보드 기록**은 `Subline.clipboard`(메모리에만)가 들고, `new_selection` 다음 idle에서 제 스레드로 글을 읽는다. 셸이 쥔 선택(`field::ShellSelection`)은 기록에 들지 않는다.
+- **특수문자와 이모지**(`symbols.rs`, `panel/symbols.rs`)는 패널이 열릴 때 표를 읽고, 한 프레임에 새로 그리는 글자 수를 `Paint::faced`로 제한한다. 다 닫히면 글리프 캐시를 버린다.
 
 ### 셸 키트
 

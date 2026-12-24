@@ -206,6 +206,7 @@ impl Subline {
                 state.panel_rect = self.panel_rect_state();
                 state.top_bar_ongoing = self.top_bar_ongoing_state();
                 state.clipboard = self.clipboard_state();
+                state.symbols = self.symbols_state();
                 let (listed, drop) = self.dock_drawers_state();
                 for drawer in &mut state.drawers {
                     drawer.dock = listed

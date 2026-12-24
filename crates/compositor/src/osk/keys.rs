@@ -66,10 +66,7 @@ impl Subline {
             != subline_config::KeyboardAdjust::Resize
             || !self.osk.is_up()
             || self.lock.locked()
-            || self
-                .field
-                .as_ref()
-                .is_some_and(|f| f.purpose != crate::field::Purpose::Filter)
+            || self.field.as_ref().is_some_and(|f| !f.purpose.in_panel())
         {
             return 0;
         }

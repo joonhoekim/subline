@@ -49,7 +49,7 @@ use wayland_protocols::wp::presentation_time::client::{
 };
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-    zwp_text_input_v3::{self, ZwpTextInputV3},
+    zwp_text_input_v3::{self, ContentHint, ContentPurpose, ZwpTextInputV3},
 };
 use wayland_protocols::wp::viewporter::client::{
     wp_viewport::WpViewport, wp_viewporter::WpViewporter,
@@ -59,9 +59,12 @@ use wayland_protocols::xdg::shell::client::xdg_positioner;
 /// What the compositor typed into this window: text-input-v3 text and wl_keyboard keys.
 #[derive(Default)]
 pub struct TextLog {
+    /// Less what it was told to delete (`deleted`) from its end.
     pub committed: std::sync::Mutex<String>,
     pub preedit: std::sync::Mutex<String>,
     pub entered: AtomicBool,
+    /// The bytes it was told to delete, before and after its cursor.
+    pub deleted: std::sync::Mutex<Vec<(u32, u32)>>,
     /// (evdev code, pressed)
     pub keys: std::sync::Mutex<Vec<(u32, bool)>>,
     /// The depressed modifiers last told.
@@ -144,7 +147,7 @@ pub struct Spec {
     /// side and the default input region covers all of it.
     pub shadow: i32,
     /// It takes text input (text-input-v3).
-    pub typing: bool,
+    pub typing: Option<Typing>,
     /// Once it is up, a dialog of its own (set_parent) drawn at this size until told one.
     pub dialog: Option<(u32, u32)>,
     /// Asks to hear when each of its buffers is shown.
@@ -164,6 +167,17 @@ pub struct Spec {
     /// It hears the preferred fractional scale and, below 1, draws at it so; at 1 and above it
     /// draws at 1. Its popups hear the scale too, and draw at 1 whatever it is.
     pub fractional: Option<Fractional>,
+}
+
+/// What a window that takes text input says of its text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Typing {
+    /// Nothing, as a terminal.
+    Silent,
+    /// All of it, as GTK.
+    Telling,
+    /// That it is a password.
+    Password,
 }
 
 /// How a window that hears the preferred fractional scale draws below 1. Either way it declares
@@ -229,12 +243,16 @@ impl TestWindow {
     }
 
     pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::open_typing_as(wayland_socket, app_id, color, Typing::Silent)
+    }
+
+    pub fn open_typing_as(wayland_socket: &Path, app_id: &str, color: u32, typing: Typing) -> Self {
         Self::open_spec(
             wayland_socket,
             app_id,
             color,
             Spec {
-                typing: true,
+                typing: Some(typing),
                 ..Spec::default()
             },
         )
@@ -373,6 +391,13 @@ impl Drop for TestWindow {
     }
 }
 
+#[derive(Default)]
+struct PendingText {
+    commit: String,
+    preedit: String,
+    delete: Option<(u32, u32)>,
+}
+
 struct State {
     registry: RegistryState,
     output: OutputState,
@@ -385,7 +410,8 @@ struct State {
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
-    pending_text: (String, String),
+    typing: Option<Typing>,
+    pending_text: PendingText,
     shm: Shm,
     pool: SlotPool,
     window: Window,
@@ -515,6 +541,7 @@ fn run(
         touch,
         text,
         text_input: None,
+        typing,
         pending_text: Default::default(),
         pool: SlotPool::new(64 * 64 * 4, &shm).unwrap(),
         shm,
@@ -554,7 +581,7 @@ fn run(
         ));
     }
     let manager: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, TextInputData).ok();
-    if let (true, Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
+    if let (Some(_), Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
         state.text_input = Some(manager.get_text_input(&seat, &qh, TextInputData));
     }
     while !stop.load(Ordering::Relaxed) && !state.closed.load(Ordering::Relaxed) {
@@ -1154,6 +1181,22 @@ impl wayland_client::Dispatch<ZwpTextInputManagerV3, TextInputData> for State {
     }
 }
 
+impl State {
+    fn text_tell(&self, ti: &ZwpTextInputV3) {
+        match self.typing {
+            Some(Typing::Telling) => {
+                let text = self.text.committed.lock().unwrap();
+                let end = text.len() as i32;
+                ti.set_surrounding_text(text.clone(), end, end);
+            }
+            Some(Typing::Password) => {
+                ti.set_content_type(ContentHint::None, ContentPurpose::Password)
+            }
+            Some(Typing::Silent) | None => {}
+        }
+    }
+}
+
 impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
     fn event(
         state: &mut Self,
@@ -1166,19 +1209,40 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
         match event {
             zwp_text_input_v3::Event::Enter { .. } => {
                 ti.enable();
+                state.text_tell(ti);
                 ti.commit();
                 state.text.entered.store(true, Ordering::Relaxed);
             }
             zwp_text_input_v3::Event::PreeditString { text, .. } => {
-                state.pending_text.1 = text.unwrap_or_default()
+                state.pending_text.preedit = text.unwrap_or_default()
             }
             zwp_text_input_v3::Event::CommitString { text } => {
-                state.pending_text.0 += &text.unwrap_or_default()
+                state.pending_text.commit += &text.unwrap_or_default()
             }
+            zwp_text_input_v3::Event::DeleteSurroundingText {
+                before_length,
+                after_length,
+            } => state.pending_text.delete = Some((before_length, after_length)),
             zwp_text_input_v3::Event::Done { .. } => {
-                let (commit, preedit) = std::mem::take(&mut state.pending_text);
-                state.text.committed.lock().unwrap().push_str(&commit);
+                let PendingText {
+                    commit,
+                    preedit,
+                    delete,
+                } = std::mem::take(&mut state.pending_text);
+                {
+                    let mut committed = state.text.committed.lock().unwrap();
+                    if let Some((before, after)) = delete {
+                        let left = committed.len().saturating_sub(before as usize);
+                        committed.truncate(left);
+                        state.text.deleted.lock().unwrap().push((before, after));
+                    }
+                    committed.push_str(&commit);
+                }
                 *state.text.preedit.lock().unwrap() = preedit;
+                if state.typing == Some(Typing::Telling) {
+                    state.text_tell(ti);
+                    ti.commit();
+                }
             }
             _ => {}
         }

@@ -1,9 +1,22 @@
-use cosmic_text::{FontSystem, SwashCache};
+use std::cell::OnceCell;
+
+use cosmic_text::{Family, FontSystem, SwashCache};
+
+/// The fonts a text is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Face {
+    /// The shell's own, whatever font has a character it lacks.
+    Shell,
+    /// The colour emoji font: another font's plain drawing of an emoji would come first.
+    Emoji,
+}
 
 pub(super) struct Text {
     pub(super) fonts: FontSystem,
     pub(super) cache: SwashCache,
     pub(super) mono: bool,
+    /// The family of `Face::Emoji`, asked for when first drawn with.
+    pub(super) emoji: OnceCell<Option<String>>,
 }
 
 impl Default for Text {
@@ -20,8 +33,36 @@ impl Default for Text {
             fonts: FontSystem::new_with_locale_and_db(locale, db),
             cache: SwashCache::new(),
             mono: false,
+            emoji: OnceCell::new(),
         }
     }
+}
+
+impl Text {
+    /// The family fontconfig gives for `face`, where the database has it.
+    fn family(&self, face: Face) -> Option<&str> {
+        let (kept, alias) = match face {
+            Face::Shell => return None,
+            Face::Emoji => (&self.emoji, "emoji:color=true"),
+        };
+        kept.get_or_init(|| system_family(alias).filter(|name| has_family(self.fonts.db(), name)))
+            .as_deref()
+    }
+
+    /// The name `face`'s texts ask cosmic-text for.
+    pub(super) fn attrs_family(&self, face: Face) -> (Option<String>, Family<'static>) {
+        let own = if self.mono {
+            Family::Monospace
+        } else {
+            Family::SansSerif
+        };
+        (self.family(face).map(str::to_owned), own)
+    }
+}
+
+fn has_family(db: &cosmic_text::fontdb::Database, name: &str) -> bool {
+    db.faces()
+        .any(|f| f.families.iter().any(|(n, _)| n == name))
 }
 
 /// The first families of fontconfig's order for monospace.
@@ -87,21 +128,17 @@ fn system_family(alias: &str) -> Option<String> {
 /// monospaced one is missing, the first monospaced family there is, or text falls back to a
 /// proportional one.
 fn families(db: &mut cosmic_text::fontdb::Database, system: impl Fn(&str) -> Option<String>) {
-    let have = |db: &cosmic_text::fontdb::Database, name: &str| {
-        db.faces()
-            .any(|f| f.families.iter().any(|(n, _)| n == name))
-    };
-    if let Some(name) = system("sans-serif").filter(|n| have(db, n)) {
+    if let Some(name) = system("sans-serif").filter(|n| has_family(db, n)) {
         db.set_sans_serif_family(name);
     }
-    if let Some(name) = system("monospace").filter(|n| have(db, n)) {
+    if let Some(name) = system("monospace").filter(|n| has_family(db, n)) {
         db.set_monospace_family(name);
         return;
     }
     let wanted = db
         .family_name(&cosmic_text::fontdb::Family::Monospace)
         .to_owned();
-    if have(db, &wanted) {
+    if has_family(db, &wanted) {
         return;
     }
     let found = db

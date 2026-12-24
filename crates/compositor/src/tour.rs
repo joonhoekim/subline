@@ -565,6 +565,7 @@ impl Subline {
             PanelKind::ControlCenter,
             PanelKind::Notifications,
             PanelKind::Clipboard,
+            PanelKind::Symbols,
         ]
         .into_iter()
         .find(|k| panel.is_open(*k));
@@ -580,6 +581,7 @@ impl Subline {
                 PanelKind::ControlCenter => "control-center".to_owned(),
                 PanelKind::Notifications => "notifications".to_owned(),
                 PanelKind::Clipboard => "clipboard".to_owned(),
+                PanelKind::Symbols => "symbols".to_owned(),
             }),
             detail: panel.cc.detail_shown().is_some(),
             osk: self.osk.is_up(),

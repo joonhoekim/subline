@@ -165,6 +165,7 @@ impl Subline {
             tutorial: None,
             tray: None,
             clipboard: None,
+            symbols: None,
             attention: self.attention.iter().map(window_id).collect(),
             pip: self.pip_state(),
             drawers: self.drawers_state(),

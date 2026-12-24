@@ -115,11 +115,7 @@ impl Subline {
         let display = self.osk_display();
         let on_cell_view =
             display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Cell);
-        // The clipboard panel's filter is typed with a keyboard there already: it calls none.
-        let field = self
-            .field
-            .as_ref()
-            .is_some_and(|f| f.purpose != crate::field::Purpose::Filter);
+        let field = self.field.as_ref().is_some_and(|f| !f.purpose.in_panel());
         // A drawer is typed into over home as over the cell view.
         let shown = on_cell_view
             || self

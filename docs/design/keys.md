@@ -54,6 +54,7 @@
 | 타일을 서랍에 넣기, 서랍의 창을 타일로 꺼내기 | 오버뷰에서 타일을 독의 서랍 자리에 놓기 | Mod+Shift+\` |
 | 스크린샷, 창 스크린샷, 색 고르기([화면 캡처](capture.md)) | — | Print·Mod+Shift+S, Alt+Print·Mod+Shift+W, Mod+Shift+C |
 | 클립보드 기록([클립보드 기록](clipboard.md)) | — | Mod+V |
+| 특수문자와 이모지([특수문자와 이모지](symbols.md)) | — | Mod+. |
 | 전원 메뉴([전원](power.md)) | control center의 전원 단추 | Mod+Esc |
 | 화면 셰이더 켜고 끄기([화면 셰이더](shaders.md)) | — | Ctrl+Alt+Shift+Esc(고정) |
 

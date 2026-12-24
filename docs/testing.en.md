@@ -573,6 +573,7 @@ For when, during work that fills the CPU for a long time (a kernel build), the l
 - Remote: `tests/remote.rs`, and by hand, attach wayvnc to headless.
 - Color picker: `tests/picker.rs`, and the color under a shader in `tests/gpu.rs`.
 - Clipboard history: `tests/clipboard.rs`.
+- Symbols and emoji: `tests/symbols.rs`; the order of what is found, the unit tests of `subline-symbols`.
 
 ### Tests of the tour
 

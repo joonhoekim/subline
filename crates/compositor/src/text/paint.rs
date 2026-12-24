@@ -1,8 +1,9 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
 use smithay::utils::{Logical, Size};
 
-use super::faces::Text;
+use super::faces::{Face, Text};
+use super::label::Look;
 use super::raster::{ring, ring_corner, rounded};
 use super::{Block, Corner, LINE, Label};
 use crate::status::Glyph;
@@ -40,6 +41,8 @@ pub struct Paint {
     pub rasters: [u64; 5],
     /// `appearance.text_scale`; 0 until set, as 1.
     text_scale: f32,
+    /// `Text::emoji_drawn`, once asked.
+    emoji: Option<bool>,
 }
 
 /// The kinds of `Paint::rasters`: labels (text), shapes (and rings), status glyphs, figures, and
@@ -55,6 +58,7 @@ struct LabelKey {
     scale: u64,
     block: Block,
     halo: [u8; 4],
+    face: Face,
 }
 
 /// A rounded rectangle; the scale in hundredths.
@@ -132,6 +136,7 @@ impl Paint {
             mono: self.text.mono,
             ..Text::default()
         };
+        self.emoji = None;
         self.labels.clear();
         self.sizes.clear();
     }
@@ -198,6 +203,7 @@ impl Paint {
             scale: (scale * 100.0) as u64,
             block,
             halo,
+            face: Face::Shell,
         };
         let frame = self.stamp();
         let sized = self.sized(size);
@@ -209,10 +215,85 @@ impl Paint {
         } = self;
         let entry = labels.entry(key).or_insert_with(|| {
             rasters[0] += 1;
-            (raster.render(text, sized, color, scale, block, halo), frame)
+            (
+                raster.render(
+                    text,
+                    sized,
+                    scale,
+                    block,
+                    Look {
+                        color,
+                        halo,
+                        face: Face::Shell,
+                    },
+                ),
+                frame,
+            )
         });
         entry.1 = entry.1.max(frame);
         &entry.0
+    }
+
+    /// A line in `face`'s font. One not drawn yet is drawn only while `make` has any left, one
+    /// taken for it: a screenful of new emoji takes longer than a frame.
+    pub fn faced(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: [u8; 4],
+        scale: f64,
+        face: Face,
+        make: &mut usize,
+    ) -> Option<&Label> {
+        let key = LabelKey {
+            text: text.to_owned(),
+            size: (size * 100.0) as u32,
+            color,
+            scale: (scale * 100.0) as u64,
+            block: LINE,
+            halo: [0; 4],
+            face,
+        };
+        let frame = self.stamp();
+        let sized = self.sized(size);
+        let Self {
+            text: raster,
+            labels,
+            rasters,
+            ..
+        } = self;
+        let entry = match labels.entry(key) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                *make = make.checked_sub(1)?;
+                rasters[0] += 1;
+                let label = raster.render(
+                    text,
+                    sized,
+                    scale,
+                    LINE,
+                    Look {
+                        color,
+                        halo: [0; 4],
+                        face,
+                    },
+                );
+                entry.insert((label, frame))
+            }
+        };
+        entry.1 = entry.1.max(frame);
+        Some(&entry.0)
+    }
+
+    /// Whether `emoji` comes out in colour here.
+    pub fn emoji_drawn(&mut self, emoji: &str) -> bool {
+        *self.emoji.get_or_insert_with(|| self.text.emoji_drawn()) && self.text.emoji_has(emoji)
+    }
+
+    /// The glyphs kept from drawing text are let go: a panel of thousands of emoji closed.
+    pub fn glyphs_forget(&mut self) {
+        self.text.cache = cosmic_text::SwashCache::new();
+        self.dropped += TRIM_BYTES;
     }
 
     pub fn rounded(

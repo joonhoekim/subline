@@ -426,6 +426,9 @@ pub struct ShellState {
     /// The clipboard history, and its panel on the focused display while it is out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clipboard: Option<ClipboardState>,
+    /// The symbols panel, while it is out on the focused display, at rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbols: Option<SymbolsState>,
     /// Windows that asked for attention, by id, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attention: Vec<u64>,
@@ -737,6 +740,30 @@ pub struct AutoBrightness {
     pub offset: i32,
     /// Times it set the backlight.
     pub sets: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SymbolsState {
+    /// What is typed to look for one.
+    #[serde(default)]
+    pub filter: String,
+    /// How many there are to scroll through.
+    pub count: usize,
+    /// The one chosen, in words, as shown under the list.
+    pub name: String,
+    /// The groups to jump to, while nothing is looked for.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ControlHit>,
+    /// The symbols wholly in sight.
+    pub cells: Vec<SymbolCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SymbolCell {
+    pub text: String,
+    pub chosen: bool,
+    /// x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
 }
 
 /// Edge mode, while it is up.

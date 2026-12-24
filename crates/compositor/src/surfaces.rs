@@ -151,6 +151,9 @@ pub enum Fx {
     ClipClose,
     /// The clipboard history's panel, once the one it is asked from goes in.
     ClipOpen,
+    /// A symbol chosen in the symbols panel.
+    SymbolPick(&'static subline_symbols::Symbol, crate::symbols::After),
+    SymbolsClose,
     /// Text on the clipboard, told in a notification when true.
     Copy(String, bool),
     /// A timer or the stopwatch worked, as from the timer tab.
@@ -354,6 +357,8 @@ impl Subline {
                 Fx::ClipClear => self.clipboard_clear(),
                 Fx::ClipClose => self.clipboard_close(),
                 Fx::ClipOpen => self.clipboard_open(),
+                Fx::SymbolPick(symbol, after) => self.symbol_pick(symbol, after),
+                Fx::SymbolsClose => self.symbols_close(),
                 Fx::Copy(text, tell) => self.picker_copy(text, tell),
                 Fx::Countdown(command) => {
                     if let Err(err) = self.countdown_command(command) {

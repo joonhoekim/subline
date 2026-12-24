@@ -10,7 +10,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size, Transform},
 };
 
-use super::faces::Text;
+use super::faces::{Face, Text};
 use super::raster::haloed;
 
 /// Text wrapped to `width` (logical) and cut after `lines` lines.
@@ -26,6 +26,14 @@ pub const LINE: Block = Block {
     lines: 1,
     bold: false,
 };
+
+/// What a text is drawn in.
+pub(super) struct Look {
+    pub color: [u8; 4],
+    /// Premultiplied; a soft shadow around the glyphs where it has any alpha.
+    pub halo: [u8; 4],
+    pub face: Face,
+}
 
 pub struct Label {
     pub(super) buffer: MemoryRenderBuffer,
@@ -170,7 +178,7 @@ impl Label {
 
 impl Text {
     /// `size` and `block.width` are in the pixels the text is shaped for.
-    fn shape(&mut self, text: &str, size: f32, block: Block) -> (Buffer, f32, usize) {
+    fn shape(&mut self, text: &str, size: f32, block: Block, face: Face) -> (Buffer, f32, usize) {
         // cosmic-text never returns from a size of zero or less.
         let size = size.max(1.0);
         let line_h = (size * 1.25).ceil();
@@ -190,11 +198,8 @@ impl Text {
         } else {
             text
         };
-        let family = if self.mono {
-            Family::Monospace
-        } else {
-            Family::SansSerif
-        };
+        let (named, own) = self.attrs_family(face);
+        let family = named.as_deref().map_or(own, Family::Name);
         buffer.set_text(
             text,
             &Attrs::new().family(family).weight(weight),
@@ -210,30 +215,67 @@ impl Text {
     }
 
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
-        let (_, w, lines) = self.shape(text, size, block);
+        let (_, w, lines) = self.shape(text, size, block, Face::Shell);
         Size::from((
             w.ceil() as i32,
             lines.max(1) as i32 * (size * 1.25).ceil() as i32,
         ))
     }
 
+    /// Whether emoji come out in colour: there is a font of them, in a format swash draws.
+    pub(super) fn emoji_drawn(&mut self) -> bool {
+        if self.attrs_family(Face::Emoji).0.is_none() {
+            return false;
+        }
+        let (mut buffer, ..) = self.shape("\u{1f600}", 16.0, LINE, Face::Emoji);
+        let mut colour = false;
+        buffer.draw(
+            &mut self.fonts,
+            &mut self.cache,
+            Color::rgb(255, 255, 255),
+            |_, _, _, _, c| colour |= c.a() > 0 && !(c.r() == c.g() && c.g() == c.b()),
+        );
+        colour
+    }
+
+    /// Whether the emoji font has the characters of `emoji`: one newer than the font has none.
+    pub(super) fn emoji_has(&mut self, emoji: &str) -> bool {
+        let Some(name) = self.attrs_family(Face::Emoji).0 else {
+            return false;
+        };
+        let db = self.fonts.db();
+        let face = db
+            .faces()
+            .find(|f| f.families.iter().any(|(n, _)| *n == name))
+            .map(|f| (f.id, f.weight));
+        let Some(font) = face.and_then(|(id, weight)| self.fonts.get_font(id, weight)) else {
+            return false;
+        };
+        let characters = font.as_swash().charmap();
+        // The joiner, the variation selectors and the tags only say how the others go together.
+        emoji
+            .chars()
+            .filter(
+                |c| !matches!(c, '\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0000}'..='\u{e007f}'),
+            )
+            .all(|c| characters.map(c) != 0)
+    }
+
     /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
-    /// A `halo` (premultiplied) with any alpha is a soft shadow of that colour around the glyphs.
     pub(super) fn render(
         &mut self,
         text: &str,
         size: f32,
-        color: [u8; 4],
         scale: f64,
         block: Block,
-        halo: [u8; 4],
+        Look { color, halo, face }: Look,
     ) -> Label {
         let px = size * scale as f32;
         let scaled = Block {
             width: (block.width as f64 * scale).round() as i32,
             ..block
         };
-        let (mut buffer, w, lines) = self.shape(text, px, scaled);
+        let (mut buffer, w, lines) = self.shape(text, px, scaled, face);
         let width = (w.ceil() as i32).max(1);
         let height = ((lines.max(1) as f32 * (px * 1.25).ceil()) as i32).max(1);
         let mut pixels = vec![0u8; (width * height * 4) as usize];

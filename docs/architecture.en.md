@@ -16,6 +16,7 @@ graph LR
   gesture["subline-gesture"]
   osk["subline-osk-layout"]
   hangul["subline-hangul"]
+  symbols["subline-symbols"]
   sysinfo["subline-sysinfo"]
   i18n["subline-i18n"]
   layoutc["subline-layout"]
@@ -31,11 +32,12 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
   settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
+  symbols --> hangul
   cursor --> config & desktop
   layoutc --> grid & geom
   grid --> geom
@@ -53,6 +55,7 @@ graph LR
 | `subline-gesture` | The touch recognizer, edge zones and the ladder, touchpad gestures, continuing a scroll at the edge |
 | `subline-osk-layout` | On-screen keyboard layouts and hit testing, shape files, built-in layouts |
 | `subline-hangul` | The Dubeolsik automaton |
+| `subline-symbols` | The table of symbols and emoji, and the search by name |
 | `subline-sysinfo` | Reading /proc, sysfs and the record of logins (wtmp) |
 | `subline-i18n` | Choosing the language, Fluent catalogs, `tr!` |
 | `subline-layout` | The layout `Layout<W>` (the cells of a grid and each cell's tiling `Tiling<W>`: binary splits `bsp`, main tile `main_tiles`), the tiling policy `Policy` that the config gives, the session's saved format and restore rules, the arrangement |
@@ -144,7 +147,7 @@ graph TB
     shell["shell.rs view state"]
     screens1["home/·overview/·scene.rs·tiles.rs·empty.rs<br/>dock/·top_bar.rs·status.rs"]
     panel["panel.rs·panel/·notify/·control_center/"]
-    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard"]
+    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols"]
     modal["greeter.rs·lock/"]
     layers["layers.rs"]
   end
@@ -451,6 +454,7 @@ The container of the panel that comes out from under the top bar is `panel.rs`, 
 - The rules of **notifications** are methods of `Notes` and `NotesView`. Progress notifications are held in `Notes.ongoing`, apart from the list, and change in place.
 - The tiles of the **control center** are the table `TILES` of `control_center/tiles.rs`, and the header buttons, the sliders and the power menu are the tables of `items.rs`. The names and order of the tiles are `subline_config::ControlTile`, so the settings app also `match`es on it. The hotspot password is of type `Passphrase`, so it does not appear in logs.
 - **Clipboard history** is held by `Subline.clipboard` (in memory only), and it reads the text on its own thread at the idle after `new_selection`. A selection that the shell holds (`field::ShellSelection`) does not enter the history.
+- **Symbols and emoji** (`symbols.rs`, `panel/symbols.rs`) read their table when the panel opens, and `Paint::faced` limits how many characters one frame draws for the first time. Once every such panel is closed the glyph cache is dropped.
 
 ### Shell kit
 

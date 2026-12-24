@@ -19,13 +19,16 @@ use crate::{
 pub enum Item {
     /// An input method: Hangul, or Latin letters.
     Language { hangul: bool },
+    /// The symbols panel.
+    Symbols,
     /// The settings app's keyboard page.
     Settings,
 }
 
-const ITEMS: [Item; 3] = [
+const ITEMS: [Item; 4] = [
     Item::Language { hangul: true },
     Item::Language { hangul: false },
+    Item::Symbols,
     Item::Settings,
 ];
 
@@ -61,6 +64,7 @@ impl Item {
         match self {
             Self::Language { hangul: true } => tr!("osk-menu-hangul"),
             Self::Language { hangul: false } => tr!("osk-menu-latin"),
+            Self::Symbols => tr!("osk-menu-symbols"),
             Self::Settings => tr!("osk-menu-settings"),
         }
     }
@@ -70,6 +74,7 @@ impl Item {
         match self {
             Self::Language { hangul: true } => "hangul",
             Self::Language { hangul: false } => "latin",
+            Self::Symbols => "symbols",
             Self::Settings => "settings",
         }
     }
@@ -78,7 +83,7 @@ impl Item {
     fn mark(self, s: &Subline) -> Option<bool> {
         match self {
             Self::Language { hangul } => (s.osk_hangul() == hangul).then_some(true),
-            Self::Settings => None,
+            Self::Symbols | Self::Settings => None,
         }
     }
 
@@ -175,6 +180,7 @@ impl Subline {
                 self.osk_press(Action::Language)
             }
             Item::Language { .. } => {}
+            Item::Symbols => self.symbols_toggle(),
             Item::Settings => self.open_settings(Some("osk")),
         }
     }

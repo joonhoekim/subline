@@ -573,6 +573,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 - 원격: `tests/remote.rs`, 손으로는 headless에 wayvnc를 붙인다.
 - 컬러 피커: `tests/picker.rs`, 셰이더 아래의 색은 `tests/gpu.rs`.
 - 클립보드 기록: `tests/clipboard.rs`.
+- 특수문자와 이모지: `tests/symbols.rs`, 찾기의 차례는 `subline-symbols`의 단위 시험.
 
 ### 둘러보기의 시험
 

@@ -54,6 +54,7 @@ Every shell action goes through one action layer. Gestures, shortcuts, edge zone
 | Put the tile into the drawer, take the drawer's window out as a tile | Drop a tile on the drawer's place in the dock in the overview | Mod+Shift+\` |
 | Screenshot, window screenshot, pick a color ([Screen capture](capture.en.md)) | — | Print or Mod+Shift+S, Alt+Print or Mod+Shift+W, Mod+Shift+C |
 | Clipboard history ([Clipboard history](clipboard.en.md)) | — | Mod+V |
+| Symbols and emoji ([Symbols and emoji](symbols.en.md)) | — | Mod+. |
 | Power menu ([Power](power.en.md)) | The power button of the control center | Mod+Esc |
 | Turn the screen shader on and off ([Screen shaders](shaders.en.md)) | — | Ctrl+Alt+Shift+Esc (fixed) |
 

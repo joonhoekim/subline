@@ -108,6 +108,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Print", "screenshot"),
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
+    ("Mod+period", "symbols"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
     ("Mod+grave", "toggle-drawer"),
@@ -474,6 +475,10 @@ impl Subline {
             }
             Action::Clipboard => {
                 self.clipboard_toggle();
+                false
+            }
+            Action::Symbols => {
+                self.symbols_toggle();
                 false
             }
             Action::Suspend => {

@@ -96,6 +96,7 @@ mod status;
 mod surfaces;
 mod suspended;
 mod switcher;
+mod symbols;
 mod text;
 mod tile;
 mod tiles;

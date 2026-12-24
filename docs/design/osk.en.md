@@ -88,7 +88,7 @@ To apps that do not support text-input (some terminals, XWayland apps, Chromium 
 
 A long press on the language key (the globe, or ABC on pages without a language key) opens a menu above the key without changing the language or the page. A tap switches to the next input method. As input methods grow in number a long press becomes the way to choose one, so the menu is put there.
 
-- The rows are the input methods (Korean (Dubeolsik), English, with a dot on the current one) and "Keyboard settings…" (the on-screen keyboard page of the settings app). Layout, sound, vibration and skin are changed in the settings, not in the menu.
+- The rows are the input methods (Korean (Dubeolsik), English, with a dot on the current one), "Symbols and emoji" ([Symbols and emoji](symbols.en.md)) and "Keyboard settings…" (the on-screen keyboard page of the settings app). Layout, sound, vibration and skin are changed in the settings, not in the menu.
 - It is the same part as the menus of the dock and home: it stays after the finger lifts, pressing a row does that thing and closes it, and pressing elsewhere only closes it (that tap types nothing). Sliding the finger that opened it onto a row without lifting, then lifting, also chooses.
 - On the lock screen and in password fields the only input method is English and the settings app does not open either, so the menu does not open.
 

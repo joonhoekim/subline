@@ -51,6 +51,7 @@ action-lock = Lock
 action-suspend = Sleep
 action-power-menu = Power menu
 action-clipboard = Clipboard history
+action-symbols = Symbols and emoji
 action-toggle-shaders = Screen shader on or off
 action-lock-hold = Hold off the lock, or not
 action-keep-awake = Keep awake, or not

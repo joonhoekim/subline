@@ -168,6 +168,10 @@
       "en": "Sleep",
       "ko": "잠자기"
     },
+    "symbols": {
+      "en": "Symbols and emoji",
+      "ko": "특수문자와 이모지"
+    },
     "terminal": {
       "en": "Open terminal",
       "ko": "터미널 열기"
@@ -509,6 +513,10 @@
     [
       "Mod+V",
       "clipboard"
+    ],
+    [
+      "Mod+period",
+      "symbols"
     ],
     [
       "Alt+Tab",
@@ -1438,6 +1446,13 @@
             "en": "Clipboard history: pick something you copied earlier and paste it again. The clipboard button at the top of control center opens it too, and so does a mouse click on the top bar's clipboard icon.",
             "id": "clipboard",
             "ko": "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. control center 위쪽의 클립보드 단추로도 열어요. 마우스로는 상단 바의 클립보드 아이콘을 눌러도 돼요.",
+            "read": true
+          },
+          {
+            "action": "symbols",
+            "en": "Symbols and emoji: type a name such as \"arrow\" or \"heart\" to find one, and choosing it types it where you were writing. On the on-screen keyboard, a long press on the language key opens it.",
+            "id": "symbols",
+            "ko": "특수문자와 이모지: \"화살표\"나 \"하트\"처럼 이름을 쳐서 찾고, 고르면 쓰던 글에 바로 들어가요. 화상 키보드에서는 언어 키를 길게 눌러 열어요.",
             "read": true
           }
         ]

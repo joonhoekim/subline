@@ -52,7 +52,7 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
     let s = wait_for("the menu open", || {
         Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
     });
-    assert_eq!(names(&s), ["hangul", "latin", "settings"]);
+    assert_eq!(names(&s), ["hangul", "latin", "symbols", "settings"]);
     assert!(s.osk_hangul, "held, the language key does not switch");
     let rows: Vec<i32> = s.osk_menu.iter().map(|r| r.rect[1] + r.rect[3]).collect();
     assert!(

@@ -26,6 +26,16 @@ pub enum Purpose {
     WifiName,
     /// The clipboard panel's: what is typed in it narrows the history.
     Filter,
+    /// The symbols panel's: what is typed in it is looked for by name.
+    Symbols,
+}
+
+impl Purpose {
+    /// A panel's, typed into with a keyboard there already: it calls none up, and the one up for
+    /// the app stays as it is.
+    pub fn in_panel(self) -> bool {
+        matches!(self, Purpose::Filter | Purpose::Symbols)
+    }
 }
 
 #[derive(Debug)]
@@ -54,9 +64,11 @@ impl Field {
     pub fn holding(purpose: Purpose, text: String) -> Self {
         let typed = match purpose {
             Purpose::Password => Typed::Secret(Secret::default()),
-            Purpose::Search | Purpose::WifiPassword | Purpose::WifiName | Purpose::Filter => {
-                Typed::Text(text)
-            }
+            Purpose::Search
+            | Purpose::WifiPassword
+            | Purpose::WifiName
+            | Purpose::Filter
+            | Purpose::Symbols => Typed::Text(text),
         };
         Self {
             purpose,
@@ -208,7 +220,7 @@ impl Subline {
             Purpose::Password => self.greeter_login(),
             Purpose::Search => self.home_submit(),
             Purpose::WifiPassword | Purpose::WifiName => self.join_submit(),
-            Purpose::Filter => {}
+            Purpose::Filter | Purpose::Symbols => {}
         }
     }
 

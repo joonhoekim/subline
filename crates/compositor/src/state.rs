@@ -127,6 +127,7 @@ pub struct Subline {
     pub pressed_in: Option<(Window, i32)>,
     pub field: Option<crate::field::Field>,
     pub clipboard: crate::clipboard::Clipboard,
+    pub symbols: crate::symbols::Symbols,
     pub greeter: Option<crate::greeter::Greeter>,
     /// The session as a lock client holds it.
     pub lock: crate::lock::Lock,
@@ -254,6 +255,7 @@ impl Subline {
             osk: Default::default(),
             field: None,
             clipboard: Default::default(),
+            symbols: Default::default(),
             greeter: None,
             lock: Default::default(),
             looks: Default::default(),

@@ -44,6 +44,7 @@ pub(super) fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<
     match kind {
         PanelKind::ControlCenter => vec![PageId::ControlCenter],
         PanelKind::Clipboard => vec![PageId::Clipboard],
+        PanelKind::Symbols => vec![PageId::Symbols],
         PanelKind::Notifications => TABS
             .iter()
             .filter(|t| t.flag.is_none_or(|f| settings.flag(f)))

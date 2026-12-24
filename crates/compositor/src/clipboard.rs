@@ -11,6 +11,7 @@ use smithay::wayland::selection::{
     data_device::{current_data_device_selection_userdata, request_data_device_client_selection},
 };
 
+use crate::field::Purpose;
 use crate::panel::PanelKind;
 use crate::state::Subline;
 
@@ -403,22 +404,14 @@ impl Subline {
             count: self.clipboard.entries.len(),
             top,
             open,
-            filter: self.clipboard_filter().unwrap_or_default(),
+            filter: self.panel_filter(Purpose::Filter).unwrap_or_default(),
             rows,
             clear,
         })
     }
 
-    /// The panel's filter as typed, the letter being composed too.
-    pub fn clipboard_filter(&self) -> Option<String> {
-        self.field
-            .as_ref()
-            .filter(|f| f.purpose == crate::field::Purpose::Filter)
-            .map(|f| f.shown())
-    }
-
     pub fn clip_facts(&mut self) -> ClipFacts {
-        let filter = self.clipboard_filter().unwrap_or_default();
+        let filter = self.panel_filter(Purpose::Filter).unwrap_or_default();
         let now = Instant::now();
         let shown = self.clipboard.shown(&filter).to_vec();
         let entries = &self.clipboard.entries;
@@ -456,37 +449,11 @@ impl Subline {
             panel.clips = Default::default();
         }
         panel.settle(PanelKind::Clipboard, open, now, omega);
-        self.clipboard_follow();
+        self.panel_fields_follow();
     }
 
     pub fn clipboard_close(&mut self) {
-        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        for panel in self.panels_mut() {
-            if panel.wants(PanelKind::Clipboard) {
-                panel.settle(PanelKind::Clipboard, false, now, omega);
-            }
-        }
-        self.clipboard_follow();
-    }
-
-    /// The filter field is there exactly while a clipboard panel is out or on its way.
-    pub fn clipboard_follow(&mut self) {
-        let wanted = self.panels().any(|p| p.wants(PanelKind::Clipboard));
-        let ours = self
-            .field
-            .as_ref()
-            .is_some_and(|f| f.purpose == crate::field::Purpose::Filter);
-        if wanted && !ours {
-            self.compose_flush();
-            self.field = Some(crate::field::Field::new(crate::field::Purpose::Filter));
-        } else if !wanted && ours {
-            self.compose_flush();
-            self.field = None;
-        } else {
-            return;
-        }
-        self.keyboard_focus_update();
-        self.request_redraw();
+        self.panel_close(PanelKind::Clipboard);
     }
 }
 
