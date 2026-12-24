@@ -166,7 +166,8 @@ impl Subline {
         self.follow_release();
         self.empty_settle();
         self.highlight_view_changed();
-        if self.desk().shell.view != View::Home {
+        self.home_drawer_check();
+        if self.desk().shell.view != View::Home && self.home.drawer().is_none() {
             self.home_search_end();
             self.home.forget_chosen();
             self.home_menu_close();

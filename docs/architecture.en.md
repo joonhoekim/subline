@@ -328,7 +328,7 @@ sequenceDiagram
 4. A sheet open over the shell (`sheet_key`): the window switcher comes before bindings, other sheets get only keys that have no binding
 5. App shortcuts (`portal/shortcuts.rs`)
 6. Bindings (`action.rs`). If the keyboard owner is a layer, straight to the app after this
-7. The shell's keys (`shell_key`: an open panel, the home and the overview)
+7. The shell's keys (`shell_key`: an open panel, the home (in an empty drawer too) and the overview)
 8. Text (`text_key`): the owner (`text_owner()`) is one of the shell text field (always the built-in Hangul), an external input method, the built-in Hangul, and the app.
 
 If a grab disappears while holding a key, the release of that key goes to the app: the app has to let go of the modifier that the input method gave back.
@@ -417,6 +417,7 @@ What the shell stacks on a display is one table in `surfaces.rs` (`SURFACES`). E
 | `Modal` | `greeter.rs`, `lock/` |
 | `Dock` | `dock/` |
 | `Pip` | `pip/` |
+| `DrawerHome` | `drawer/launcher.rs`, `home/at.rs` |
 | `DrawerBar`, `Drawer` | `drawer/` |
 | `Fullscreen` | `fullscreen.rs` |
 | `Hints` | `dock/hints.rs` |

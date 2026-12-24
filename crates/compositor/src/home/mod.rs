@@ -1,6 +1,7 @@
 //! Home: a clock over a searchable grid of the installed apps.
 
 mod apps;
+mod at;
 mod draw;
 mod keys;
 mod layout;
@@ -15,7 +16,6 @@ pub use menu::HomeChoice;
 use std::{collections::HashMap, time::Instant};
 
 use smithay::utils::{Logical, Point, Rectangle};
-use subline_ipc::View;
 
 use crate::theme::{SPACE_M, SPACE_S, SPACE_XS};
 use crate::{
@@ -54,6 +54,8 @@ pub struct Home {
     apps: Option<Vec<App>>,
     /// Logical px, 0 or less.
     scroll: Scroller,
+    /// Home is an empty drawer's rather than the view's.
+    drawer: Option<at::InDrawer>,
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
@@ -77,7 +79,8 @@ pub struct Home {
     launches: Option<crate::launches::Launches>,
     opened: u64,
     /// The frequent row as worked out last, and what from.
-    frequent: Option<(FrequentFrom, Vec<usize>)>,
+    /// The view's, and a drawer's.
+    frequent: [Option<(FrequentFrom, Vec<usize>)>; 2],
     /// The search whose answer was copied.
     copied: Option<String>,
     /// How many times home has been drawn into its texture.
@@ -118,6 +121,9 @@ impl Home {
             self.menu_fade.close(now, omega);
         }
         self.menu_fade.tick(now);
+        if let Some(at) = &mut self.drawer {
+            at.view_scroll.slide.settled(now, SETTLED_PX);
+        }
         !self.scroll.slide.settled(now, SETTLED_PX)
     }
 
@@ -217,44 +223,7 @@ pub struct HomeSlot {
 impl Subline {
     /// What home shows that is not its own, now.
     pub fn home_facts(&mut self) -> HomeFacts {
-        let query = self.home_query();
-        let chosen = self.home.chosen(&query);
-        let found = self.home_found(&query);
-        let panel = self.home_panel();
-        let frequent = match query.is_empty() && self.settings.flag("home.frequent") {
-            true => {
-                let n = self.viewport().map_or(0, |v| {
-                    frame(v, self.insets(), self.band(), panel).columns() as usize
-                });
-                self.home.frequent(n)
-            }
-            false => Vec::new(),
-        };
-        let (field, keys, text) = (
-            self.home_search().map(|f| f.selected),
-            self.osk_rect().map(|(_, r)| r.loc.y),
-            self.settings.number("appearance.text_scale"),
-        );
-        let categorize = self
-            .home
-            .has_categories()
-            .then(|| self.settings.flag("home.categorize"));
-        let groups = match categorize {
-            Some(true) => self.home.groups(),
-            _ => Vec::new(),
-        };
-        HomeFacts {
-            query,
-            field,
-            keys,
-            text,
-            chosen,
-            found,
-            frequent,
-            groups,
-            categorize,
-            panel,
-        }
+        self.home_facts_in(self.home_drawer())
     }
 
     pub fn home_panel(&self) -> Option<(f64, f64)> {
@@ -285,7 +254,9 @@ impl Subline {
     /// The icons home shows wholly on the display at hand, from its corner: where a tap opens
     /// each app.
     pub fn home_targets(&mut self) -> Vec<subline_ipc::HomeApp> {
-        if self.desk().shell.view != View::Home || self.empty_state().is_some_and(|e| e != "home") {
+        let covered =
+            self.home_drawer().is_none() && self.empty_state().is_some_and(|e| e != "home");
+        if !self.home_here() || covered {
             return Vec::new();
         }
         let Some(view) = self.viewport() else {
@@ -326,7 +297,7 @@ impl Subline {
 
     /// The rows found that show wholly on the display at hand, from its corner.
     pub fn home_found_targets(&mut self) -> Vec<subline_ipc::HomeRow> {
-        if self.desk().shell.view != View::Home {
+        if !self.home_here() {
             return Vec::new();
         }
         let Some(view) = self.viewport() else {
@@ -382,11 +353,18 @@ impl Subline {
 
     /// A tap on home that was not on the shell's own buttons; false if it was on nothing.
     pub fn home_tap(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.empty_tap(pos) {
+        let drawer = self.home_drawer();
+        if drawer.is_none() && self.empty_tap(pos) {
             return true;
         }
         if let Some(at) = self.home_pick_at(pos) {
             self.home_open_pick(at);
+            return true;
+        }
+        if let Some(i) = drawer {
+            if !self.home_search_tap(pos) && self.home_search().is_none() {
+                self.home_search_in(i);
+            }
             return true;
         }
         if self.home_search_tap(pos) {
@@ -399,17 +377,8 @@ impl Subline {
         false
     }
 
-    /// Home on display `here`.
-    pub fn home_elements<R>(
-        &mut self,
-        here: &Here,
-        renderer: &mut R,
-        scale: f64,
-    ) -> Vec<ShellElement<R>>
-    where
-        R: Bake,
-    {
-        let overview = self.overview_zoom();
+    /// The open app menu on display `here`, or one fading out, and how much of it shows.
+    fn home_menu_drawn(&mut self, here: &Here) -> Option<(crate::draw::DrawnMenu, f64)> {
         let open = match self
             .home
             .menu
@@ -423,8 +392,7 @@ impl Subline {
             }),
             None => None,
         };
-        let grow = self.settings.number("gesture.menu_grow");
-        let menu = match open.is_some()
+        match open.is_some()
             || self
                 .home
                 .menu_fade
@@ -437,6 +405,45 @@ impl Subline {
                 .follow(open, here.frame, self.recognizer.config.spring_omega)
                 .map(|(m, t)| (m.clone(), t)),
             false => None,
+        }
+    }
+
+    /// The app menu open in a drawer's home, over the drawer.
+    pub fn home_drawer_menu_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
+    where
+        R: Bake,
+    {
+        if self.home.drawer().is_none() {
+            return Vec::new();
+        }
+        let grow = self.settings.number("gesture.menu_grow");
+        let menu = self.home_menu_drawn(here);
+        self.parts(here, |p| match menu {
+            Some((menu, t)) => crate::draw::menu(p.paint, renderer, &menu, t, grow, scale),
+            None => Vec::new(),
+        })
+    }
+
+    /// Home on display `here`.
+    pub fn home_elements<R>(
+        &mut self,
+        here: &Here,
+        renderer: &mut R,
+        scale: f64,
+    ) -> Vec<ShellElement<R>>
+    where
+        R: Bake,
+    {
+        let overview = self.overview_zoom();
+        let grow = self.settings.number("gesture.menu_grow");
+        let menu = match self.home.drawer() {
+            Some(_) => None,
+            None => self.home_menu_drawn(here),
         };
         // The search runs again for home's facts: not for a display home is not on.
         let desk = &self.displays.list[here.display].desk;
@@ -453,7 +460,7 @@ impl Subline {
         {
             return Vec::new();
         }
-        let (facts, content) = (self.home_facts(), self.empty_content());
+        let (facts, content) = (self.home_facts_in(None), self.empty_content());
         // A plain background is the look's own colour; a picture may be as bright as the text.
         let picture =
             !self.settings.background_image.is_empty() || self.layer_background(&here.output);

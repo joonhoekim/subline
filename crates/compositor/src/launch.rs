@@ -129,6 +129,11 @@ struct Returning {
 pub struct Launch {
     started: Instant,
     wait: Wait,
+    /// The empty drawer out as it was launched, which its window goes into.
+    drawer: Option<usize>,
+    /// The app's name, for telling that it failed.
+    name: Option<String>,
+    token: Option<String>,
 }
 
 enum Wait {
@@ -437,7 +442,9 @@ impl Subline {
 
     fn launch_command(&mut self, child: Command, card: Option<Card>, raise: Raise) -> Option<u64> {
         // The window goes into the empty drawer out here: no tile is kept for it.
-        let card = card.filter(|_| self.drawer_waiting().is_none());
+        let drawer = self.drawer_waiting();
+        let name = card.as_ref().map(|c| c.name.clone());
+        let card = card.filter(|_| drawer.is_none());
         let coming = card.is_some().then(crate::state::tile_id);
         let Spawned {
             started,
@@ -471,6 +478,9 @@ impl Subline {
                 self.launched.cardless = Some(Launch {
                     started,
                     wait: Wait::Window,
+                    drawer,
+                    name,
+                    token,
                 });
                 None
             }
@@ -851,11 +861,7 @@ impl Subline {
                 let name = coming.card.name.clone();
                 tracing::warn!(name, code = exit.code, "launch: the command failed");
                 self.coming_gone(id, LaunchOutcome::Failed);
-                let body = exit
-                    .code
-                    .map(|code| tr!("launch-failed-code", code = code))
-                    .unwrap_or_default();
-                self.notes_warn(&name, &tr!("launch-failed"), &body);
+                self.launch_failed_note(&name, exit.code);
             }
             None => {
                 let Some(launch) = self
@@ -867,10 +873,24 @@ impl Subline {
                     return;
                 };
                 launch.wait = Wait::Over;
+                let (drawer, name) = (launch.drawer, launch.name.take());
                 tracing::warn!(code = exit.code, "launch: the command failed");
+                if let Some(i) = drawer {
+                    self.drawer_unasked(i);
+                }
+                if let Some(name) = name {
+                    self.launch_failed_note(&name, exit.code);
+                }
             }
         }
         self.request_redraw();
+    }
+
+    fn launch_failed_note(&mut self, name: &str, code: Option<i32>) {
+        let body = code
+            .map(|code| tr!("launch-failed-code", code = code))
+            .unwrap_or_default();
+        self.notes_warn(name, &tr!("launch-failed"), &body);
     }
 
     /// The tile kept for a window of `app_id` titled `title` that `client_pid` opens now, which
@@ -1031,6 +1051,9 @@ impl Subline {
                 self.launched.cardless = Some(Launch {
                     started: Instant::now(),
                     wait: Wait::Draw(id),
+                    drawer: None,
+                    name: None,
+                    token: None,
                 })
             }
             _ => {}
@@ -1038,12 +1061,16 @@ impl Subline {
     }
 
     /// A window already there came forward by `token` instead: the launch that gave it waits no
-    /// more, and the tile kept for its window goes.
-    pub fn launch_raised(&mut self, token: &str) {
+    /// more, and the tile kept for its window goes. The drawer it was launched for, if one was.
+    pub fn launch_raised(&mut self, token: &str) -> Option<usize> {
+        let mut drawer = None;
         if let Some(launch) = &mut self.launched.cardless
             && matches!(launch.wait, Wait::Window)
         {
             launch.wait = Wait::Over;
+            drawer = launch
+                .drawer
+                .filter(|_| launch.token.as_deref() == Some(token));
         }
         if let Some(id) = self
             .launched
@@ -1054,6 +1081,7 @@ impl Subline {
         {
             self.coming_remove(id, LaunchOutcome::Raised);
         }
+        drawer
     }
 
     pub fn launch_window_drew(&mut self, id: u64) {

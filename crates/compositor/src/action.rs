@@ -326,6 +326,13 @@ impl Subline {
 
     pub fn perform(&mut self, action: Action) {
         tracing::debug!(?action, "perform");
+        // An empty drawer out has home in it.
+        if action == Action::Home
+            && let Some(i) = self.drawer_launcher()
+        {
+            self.home_search_in(i);
+            return;
+        }
         let changed = match action {
             Action::FocusLeft => self.focus_towards(Dir::Left),
             Action::FocusRight => self.focus_towards(Dir::Right),
@@ -429,7 +436,11 @@ impl Subline {
                 false
             }
             Action::CloseWindow => {
-                if let Some(window) = self
+                if self.pip.keys.is_none()
+                    && let Some(i) = self.home_drawer_keys()
+                {
+                    self.drawer_close(i);
+                } else if let Some(window) = self
                     .pip
                     .keys
                     .as_ref()

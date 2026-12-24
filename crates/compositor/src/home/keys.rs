@@ -39,7 +39,7 @@ impl Subline {
             self.osk_wake();
             return true;
         }
-        if self.home_search().is_some() {
+        if self.home_search().is_some() && self.home_drawer().is_none() {
             self.home_search_end();
             return true;
         }
@@ -58,7 +58,7 @@ impl Subline {
     /// The button that turns the categories on and off, from the display's corner, while home
     /// shows it.
     pub fn home_buttons(&mut self) -> Vec<subline_ipc::ControlHit> {
-        if self.desk().shell.view != View::Home || !self.home.has_categories() {
+        if !self.home_here() || !self.home.has_categories() {
             return Vec::new();
         }
         let Some(view) = self.viewport() else {
@@ -80,7 +80,7 @@ impl Subline {
         }]
     }
 
-    fn home_search_start(&mut self) {
+    pub(super) fn home_search_start(&mut self) {
         if self.home_search().is_none() {
             self.field = Some(crate::field::Field::new(crate::field::Purpose::Search));
             self.home.scroll.slide.target = 0.0;
@@ -90,7 +90,7 @@ impl Subline {
     /// A physical key that types something starts the search, the on-screen keyboard left down.
     /// A window over home has the keys (a drawer's, a picture in picture): what is typed is its,
     /// not home's search.
-    fn keys_over_home(&self) -> bool {
+    pub(super) fn keys_over_home(&self) -> bool {
         self.drawers.keys.is_some() || self.pip.keys.is_some()
     }
 
@@ -115,7 +115,7 @@ impl Subline {
         {
             return false;
         }
-        if self.empty_shown() {
+        if self.home_covered() {
             self.empty_raise(true, 0.0);
         }
         self.home_search_start();
@@ -125,10 +125,23 @@ impl Subline {
 
     /// Esc on home: the search first, then home itself.
     pub fn home_escape(&mut self) -> bool {
-        if self.modal().is_some() || self.desk().shell.view != View::Home || self.keys_over_home() {
+        // A menu in a drawer is home's though a window has the keys.
+        if self.home_drawer().is_some() && self.home_menu_close() {
+            return true;
+        }
+        if !self.home_has_keys() {
             return false;
         }
         if self.home_menu_close() {
+            return true;
+        }
+        if let Some(i) = self.home_drawer() {
+            // What is typed first, then the drawer.
+            if self.home_query().is_empty() {
+                self.drawer_close(i);
+            } else {
+                self.home_search_clear();
+            }
             return true;
         }
         if self.home_search().is_some() {
@@ -146,10 +159,21 @@ impl Subline {
         true
     }
 
+    fn home_search_clear(&mut self) {
+        self.compose_flush();
+        if let Some(field) = &mut self.field {
+            field.clear();
+        }
+        self.home.chosen = None;
+        self.home.scroll.slide.target = 0.0;
+        self.request_redraw();
+    }
+
     /// The keyboard leaves this display, as focus leaves Spotlight: the search ends and home
     /// called over windows goes. An empty cell's home is the cell: it stays, its cover back
     /// down.
     pub fn home_leave(&mut self) {
+        self.home_to(None);
         if self.modal().is_some() || self.desk().shell.view != View::Home {
             return;
         }
@@ -187,6 +211,13 @@ impl Subline {
         match sheet.picks.get(at).map(|p| p.0) {
             Some(Pick::Slot(i)) => {
                 let slot = &sheet.slots[i];
+                if let Some(drawer) = self.home_drawer() {
+                    if let Some(window) = self.app_raised(slot.app) {
+                        self.drawer_pick_window(drawer, &window);
+                        return;
+                    }
+                    self.home_drawer_asked();
+                }
                 self.app_launch(slot.app, Some(slot.icon));
                 self.home_search_end();
             }
@@ -202,14 +233,7 @@ impl Subline {
     /// The arrow keys pick a slot or a row, line by line and one by one, and the grid scrolls to
     /// it; Enter opens it. In the search, or on home with no field.
     pub fn home_key(&mut self, sym: Keysym, mods: &ModifiersState) -> bool {
-        if self.modal().is_some()
-            || self.desk().shell.view != View::Home
-            || self.empty_shown()
-            || self.keys_over_home()
-            || mods.ctrl
-            || mods.alt
-            || mods.logo
-        {
+        if !self.home_has_keys() || self.home_covered() || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
         if self.field.is_some() && self.home_search().is_none() {
@@ -277,22 +301,29 @@ impl Subline {
     }
 
     /// A wheel or two fingers on a touchpad over home: the grid scrolls by as much, within its ends,
-    /// each turn on from where the last one goes. Taken while home shows, so nothing under it gets it.
-    pub fn home_wheel(&mut self, delta: Point<f64, Logical>) -> bool {
-        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() {
-            return false;
+    /// each turn on from where the last one goes. `drawer`: home in that drawer, or the view's. A
+    /// search going on in the other keeps its place and its keys.
+    pub fn home_wheel(&mut self, drawer: Option<usize>, delta: Point<f64, Logical>) {
+        let view = self.desk().shell.view == View::Home && !self.empty_shown();
+        if self.modal().is_some() || (drawer.is_none() && !view) || delta.y == 0.0 {
+            return;
         }
-        if delta.y != 0.0
-            && let Some((sheet, _)) = self.home_sheet(0.0)
-        {
-            self.home_menu_close();
-            self.home.scroll.within(sheet.min, 0.0).wheel(
-                -delta.y,
-                Instant::now(),
-                self.recognizer.config.spring_omega,
-            );
-            self.request_redraw();
+        if self.home.drawer() != drawer && self.home_search().is_none() {
+            self.home_to(drawer);
         }
-        true
+        let facts = self.home_facts_in(drawer);
+        let Some(frame) = self.home_frame(&facts) else {
+            return;
+        };
+        let min = self.home.sheet(&frame, &facts, 0.0).min;
+        let omega = self.recognizer.config.spring_omega;
+        let Some(scroll) = self.home.scroller(drawer) else {
+            return;
+        };
+        scroll
+            .within(min, 0.0)
+            .wheel(-delta.y, Instant::now(), omega);
+        self.home_menu_close();
+        self.request_redraw();
     }
 }

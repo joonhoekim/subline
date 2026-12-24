@@ -382,11 +382,23 @@ impl Subline {
                     },
                     false => command.clone(),
                 };
+                self.home_drawer_asked();
                 self.home_search_end();
                 self.launch(&command, None);
             }
             FoundKind::Action(action) => {
                 let action = *action;
+                match self.home.drawer() {
+                    // Its window goes into the drawer.
+                    Some(_) if action == Action::Terminal => self.home_drawer_asked(),
+                    Some(i) => {
+                        self.drawer_close(i);
+                        if action == Action::ToggleDrawer {
+                            return;
+                        }
+                    }
+                    None => {}
+                }
                 self.home_search_end();
                 self.perform(action);
             }
@@ -396,11 +408,14 @@ impl Subline {
                     .windows()
                     .find(|w| crate::state::window_id(w) == *id)
                     .cloned();
-                if let Some(window) = window {
-                    self.go_to_window(&window);
+                match (window, self.home.drawer()) {
+                    (Some(window), Some(i)) => self.drawer_pick_window(i, &window),
+                    (Some(window), None) => self.go_to_window(&window),
+                    (None, _) => {}
                 }
             }
             FoundKind::Setting { page, key } => {
+                self.home_drawer_asked();
                 self.home_search_end();
                 self.open_settings_at(Some(page), key.as_deref());
             }

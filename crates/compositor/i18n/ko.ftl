@@ -383,4 +383,4 @@ control-screen-off = 화면 꺼짐
 control-never = 안 함
 control-minutes = { $n }분
 drawer-empty-title = 서랍
-drawer-empty-hint = 비어 있음. 다음에 여는 창이 여기로 온다
+drawer-opening = 여는 중…

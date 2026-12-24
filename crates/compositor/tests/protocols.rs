@@ -949,6 +949,41 @@ fn opening_a_running_app_brings_its_window_forward() {
     );
 }
 
+/// Opened from the home of an empty drawer, an app that brings its running window forward has it
+/// in the drawer.
+#[test]
+fn a_running_app_opened_in_an_empty_drawer_comes_into_it() {
+    let compositor = Compositor::start("952x1520");
+    let apps = compositor.data_home().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let env = compositor.dir().join("env");
+    std::fs::write(apps.join("test.single.desktop"), format!("[Desktop Entry]\nType=Application\nName=AAA Single\nExec=sh -c \"env > {0}.part && mv {0}.part {0}\"\n", env.display())).unwrap();
+    let (mut single, window, _) = keyed_window(&compositor, "test.single");
+    let _b = TestWindow::open(&compositor.wayland, "test.b", 0xff808080);
+    compositor.wait_still();
+    compositor.send(Request::Perform("drawer".into()));
+    compositor.wait_still();
+    let single_app = wait_for("the app in the drawer", || {
+        match compositor.send(Request::HomeApps) {
+            Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == "test.single"),
+            _ => None,
+        }
+    });
+    compositor.tap_rect(single_app.rect);
+    let token = wait_for("the launch", || {
+        let env = std::fs::read_to_string(&env).ok()?;
+        env.lines()
+            .find_map(|l| l.strip_prefix("XDG_ACTIVATION_TOKEN="))
+            .map(str::to_owned)
+    });
+    activate(&mut single, token, &window);
+    wait_for("its window in the drawer", || {
+        let state = compositor.state();
+        let held = state.drawers.iter().find(|d| d.open)?.window.clone()?;
+        (held.app_id.as_deref() == Some("test.single")).then_some(())
+    });
+}
+
 #[test]
 fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
     let compositor = Compositor::start("1280x800");

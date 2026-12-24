@@ -65,6 +65,11 @@ impl Subline {
         }
     }
 
+    /// A finger is on home.
+    pub fn home_touched(&self) -> bool {
+        self.home.touch.is_some()
+    }
+
     pub fn home_touch(&mut self, t_us: u64, event: TouchEvent) {
         match event {
             TouchEvent::Down { slot, x, y } if self.home.touch.is_none() => {
@@ -129,6 +134,7 @@ impl Subline {
         if let Target::App {
             app, held: true, ..
         } = touch.target
+            && self.home_drawer().is_none()
             && touch.track.past(threshold)
             && let Some(icon) = self.home_lifted(app)
             && self.dock_adopt(touch.track.clone(), app, icon)
@@ -180,7 +186,7 @@ impl Subline {
             }
             return Target::Menu(hit);
         }
-        match self.home_app_at(pos).filter(|_| !self.empty_shown()) {
+        match self.home_app_at(pos).filter(|_| !self.home_covered()) {
             Some((app, icon)) => Target::App {
                 app,
                 icon,
@@ -191,7 +197,7 @@ impl Subline {
     }
 
     fn home_app_held(&mut self, press: LongPress) {
-        if self.desk().shell.view != View::Home {
+        if !self.home_here() {
             return;
         }
         let Some(HomeTouch {
@@ -226,6 +232,7 @@ impl Subline {
     /// `down`: the finger's first move is downward.
     fn home_pan_begin(&mut self, axis: Axis, down: bool) -> HomePan {
         if axis == Axis::Vertical
+            && self.home_drawer().is_none()
             && let Some(base) = self.empty_drag_begin(down)
         {
             return HomePan::Raise(base);

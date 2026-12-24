@@ -1338,7 +1338,7 @@ impl Subline {
         let overview = self.desk().shell.view == View::Overview;
         let whole = overview && self.desk().shell.whole;
         match target {
-            TopBarTarget::Home => self.shell_action(Action::Home),
+            TopBarTarget::Home => self.perform(Action::Home),
             TopBarTarget::Other(grid) => self.show_grid(grid),
             TopBarTarget::Grid if whole => self.set_view(View::Cell),
             TopBarTarget::Grid if self.whole_stage() => self.set_whole(),

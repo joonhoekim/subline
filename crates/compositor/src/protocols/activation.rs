@@ -56,8 +56,10 @@ impl XdgActivationHandler for Subline {
             self.attention_ask(target);
             return;
         }
-        self.launch_raised(&given);
-        self.go_to_window(&target);
+        let drawer = self.launch_raised(&given);
+        if !drawer.is_some_and(|i| self.drawer_raised(i, &target)) {
+            self.go_to_window(&target);
+        }
     }
 }
 

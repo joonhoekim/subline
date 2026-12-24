@@ -179,8 +179,15 @@ impl Subline {
                         );
                     }
                 }
+                None if !self.drawer_pending(i, now) => {
+                    let mut baked = std::mem::take(&mut self.drawers.slots[i].home);
+                    elements.extend(
+                        self.home_drawer_elements(here, i, body, &mut baked, renderer, scale),
+                    );
+                    self.drawers.slots[i].home = baked;
+                }
                 None => {
-                    let hint = tr!("drawer-empty-hint");
+                    let hint = tr!("drawer-opening");
                     let fitted = self.paint.fit(&hint, FONT_LABEL, body.size.w - 2 * pad);
                     let label = self.paint.label(&fitted, FONT_LABEL, p.muted, scale);
                     let loc = label.centered_in(body);

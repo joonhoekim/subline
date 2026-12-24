@@ -191,8 +191,18 @@ pub struct HomeFacts {
     pub groups: Vec<Group>,
     /// Whether the categories are on, when there are any to turn on: the button by the search.
     pub categorize: Option<bool>,
-    /// Shown as a panel over windows, this part of the display wide and high.
-    pub panel: Option<(f64, f64)>,
+    pub panel: Option<Panel>,
+    /// Where it is scrolled to.
+    pub offset: f64,
+}
+
+/// Home where it does not have the whole display.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Panel {
+    /// Over windows, this part of the display wide and high.
+    Share(f64, f64),
+    /// In an empty drawer, which lies here.
+    In(Rectangle<i32, Logical>),
 }
 
 /// Where home's parts sit under its top at a text size: the date, the search field and the
@@ -240,23 +250,38 @@ pub struct Frame {
     /// Where the grid ends, the keyboard aside.
     end: i32,
     pub panel: bool,
+    /// On what is there already, a drawer: no card of its own and nothing dimmed around it.
+    pub bare: bool,
 }
 
-/// Home on a display showing `view`; `panel`: as a panel this part of the display wide and high.
+/// Home on a display showing `view`, or in `panel`.
 pub fn frame(
     view: Rectangle<i32, Logical>,
     insets: crate::state::Insets,
     band: i32,
-    panel: Option<(f64, f64)>,
+    panel: Option<Panel>,
 ) -> Frame {
     let dock = crate::dock::height(band);
-    let Some((w, h)) = panel else {
-        return Frame {
-            view,
-            top: insets.top,
-            end: view.loc.y + view.size.h - dock - 8,
-            panel: false,
-        };
+    let (w, h) = match panel {
+        None => {
+            return Frame {
+                view,
+                top: insets.top,
+                end: view.loc.y + view.size.h - dock - 8,
+                panel: false,
+                bare: false,
+            };
+        }
+        Some(Panel::In(rect)) => {
+            return Frame {
+                view: rect,
+                top: 0,
+                end: rect.loc.y + rect.size.h - SPACE_S,
+                panel: true,
+                bare: true,
+            };
+        }
+        Some(Panel::Share(w, h)) => (w, h),
     };
     let area = Rectangle::<i32, Logical>::new(
         (view.loc.x, view.loc.y + insets.top).into(),
@@ -279,6 +304,7 @@ pub fn frame(
         top: 0,
         end: rect.loc.y + rect.size.h - SPACE_L,
         panel: true,
+        bare: false,
     }
 }
 
@@ -304,7 +330,7 @@ impl Frame {
     }
 
     pub(super) fn columns(&self) -> i32 {
-        ((self.view.size.w - 2 * SPACE_L) / SLOT.0).max(3)
+        ((self.view.size.w - 2 * SPACE_L) / SLOT.0).max(if self.bare { 1 } else { 3 })
     }
 }
 

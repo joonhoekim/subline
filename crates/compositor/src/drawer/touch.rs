@@ -62,8 +62,12 @@ impl Subline {
                 let Some(f) = self.drawers.fingers.iter().find(|f| f.slot == slot) else {
                     return;
                 };
-                let window = self.drawers.slots[f.drawer].window.clone();
+                let (i, on_button) = (f.drawer, f.button.is_some());
+                let window = self.drawers.slots[i].window.clone();
                 self.drawer_give_keys(window);
+                if !on_button && self.drawer_launcher() == Some(i) {
+                    self.home_search_in(i);
+                }
                 self.request_redraw();
             }
             TouchEvent::Motion { slot, x, y } => {

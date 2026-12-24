@@ -67,7 +67,7 @@ impl Home {
                 look: crate::look::generation(),
                 shadow: cx.settings.number("home.label_shadow").to_bits(),
             },
-            offset: self.scroll.value(cx.frame).round() as i32,
+            offset: facts.offset.round() as i32,
             bottom: frame.bottom(facts.keys),
         }
     }
@@ -291,7 +291,7 @@ impl Home {
                         .shell(&mut *draw.renderer, at, scale, 0.6 * slot.alpha as f32),
                 );
             }
-            if frame.panel {
+            if frame.panel && !frame.bare {
                 let card = Rectangle::new(origin, view.size);
                 let [r, g, b, _] = pal().osd_bg;
                 elements.extend(crate::parts::card(
@@ -307,7 +307,11 @@ impl Home {
         }
         // Behind the picture, the background dimmed as much as home shows, where it shows; around
         // a panel, the windows.
-        let dim = if frame.panel { dim.max(PANEL_DIM) } else { dim };
+        let dim = match (frame.bare, frame.panel) {
+            (true, _) => 0.0,
+            (false, true) => dim.max(PANEL_DIM),
+            (false, false) => dim,
+        };
         if dim > 0.0 {
             let color = role(Role::HomeScrim).map(|c| c as f32 / 255.0);
             for (i, (slot, share)) in slots.iter().enumerate() {

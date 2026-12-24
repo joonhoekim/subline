@@ -604,6 +604,7 @@ impl Subline {
     /// window of the display at hand.
     pub fn relayout(&mut self) {
         self.request_redraw();
+        self.home_drawer_check();
         self.fullscreen_settle();
         self.arrange_displays();
         self.mirrors_follow();
@@ -665,6 +666,7 @@ impl Subline {
             self.last_focus = Some(focus_key);
             self.pip_take_keys(None);
             self.drawer_take_keys(None);
+            self.home_to(None);
             self.emit(subline_ipc::Event::FocusChanged {
                 cell: subline_ipc::CellAt::of(focus_key.0, self.layout().grid()),
                 window: focus_key.1,

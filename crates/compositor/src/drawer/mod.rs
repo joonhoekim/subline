@@ -6,6 +6,7 @@
 //! its window.
 
 mod draw;
+mod launcher;
 mod place;
 mod touch;
 
@@ -108,8 +109,10 @@ pub struct Drawers {
 pub struct Slot {
     key: Key,
     pub window: Option<Window>,
-    /// When it last opened what it opens and has no window yet.
+    /// Until when it waits for the window of what was opened for it.
     asked: Option<Instant>,
+    /// Home as drawn in it while it is empty.
+    home: crate::home::HomeBaked,
     /// What it is drawn on.
     ground: Option<smithay::backend::renderer::element::solid::SolidColorBuffer>,
     /// The display it is out on, or was out on last.
@@ -708,13 +711,11 @@ impl Subline {
         }
         if window.is_none()
             && opens != Opens::Nothing
-            && self.drawers.slots[i]
-                .asked
-                .is_none_or(|at| now.duration_since(at) > ASKED_WAIT)
+            && self.drawers.slots[i].asked.is_none_or(|until| now >= until)
         {
             match self.opens_command(&opens) {
                 Some(command) => {
-                    self.drawers.slots[i].asked = Some(now);
+                    self.drawer_asked(i);
                     self.launch(&command, None);
                 }
                 None => {
@@ -725,6 +726,7 @@ impl Subline {
         }
         self.relayout();
         self.drawer_give_keys(window);
+        self.drawer_home_out(i);
     }
 
     /// Keys to `window`, a drawer's, from whatever had them: picture in picture and a layer
@@ -860,7 +862,7 @@ impl Subline {
         // Not one waiting for its own window: what it opened, or one back from the last session.
         let free = |i: usize, s: &Slot| {
             s.window.is_none()
-                && s.asked.is_none_or(|at| now.duration_since(at) > ASKED_WAIT)
+                && s.asked.is_none_or(|until| now >= until)
                 && !self
                     .drawers
                     .awaited
@@ -977,17 +979,18 @@ impl Subline {
         true
     }
 
-    /// The empty drawer out on the display at hand, waiting for a window: one that opened
-    /// something waits only so long for it.
+    /// The empty drawer out on the display at hand, waiting for a window: one bound to open
+    /// something waits only so long for it, one that opens nothing for as long as it is out.
     pub fn drawer_waiting(&self) -> Option<usize> {
         let here = self.current_output()?;
         let now = Instant::now();
-        self.drawers.slots.iter().position(|s| {
+        (0..self.drawers.slots.len()).find(|&i| {
+            let s = &self.drawers.slots[i];
             s.window.is_none()
                 && s.shown.is_open()
                 && s.output.as_ref() == Some(here)
-                && s.asked
-                    .is_none_or(|at| now.duration_since(at) <= ASKED_WAIT)
+                && (s.asked.is_none_or(|until| now < until)
+                    || self.drawer_opens(i) == Opens::Nothing)
         })
     }
 
@@ -1187,6 +1190,9 @@ impl Subline {
         for slot in &mut self.drawers.slots {
             slot.shown.settled(now, SETTLED_PX / 1000.0);
             slot.full.settled(now, SETTLED_PX / 1000.0);
+            if slot.window.is_some() || !slot.showing(now) {
+                slot.home = Default::default();
+            }
         }
         self.drawers_place();
     }
@@ -1307,9 +1313,7 @@ impl Subline {
         self.drawers.awaited.retain(|a| a.until > now);
         let slot = &self.drawers.slots[i];
         if slot.window.is_some()
-            || slot
-                .asked
-                .is_some_and(|at| now.duration_since(at) <= ASKED_WAIT)
+            || slot.asked.is_some_and(|until| now < until)
             || self.drawers.awaited.iter().any(|a| a.drawer == i)
         {
             return Err(format!("the drawer of {} holds a window", zone.name()));
@@ -1324,6 +1328,7 @@ impl Subline {
             by: By::Opened { id, pid },
             until: Instant::now() + wait,
         });
+        self.home_drawer_check();
     }
 
     /// `window` of `app_id` and process `pid`, at its first commit, is one a drawer awaits: it
@@ -1438,7 +1443,10 @@ impl Subline {
                         .map_or([0; 4], rect),
                     size: slot.size.map_or([0, 0], |(w, h)| [w, h]),
                     maximized: slot.maximized,
-                    keys: slot.window.is_some() && self.drawers.keys == slot.window,
+                    keys: match &slot.window {
+                        Some(_) => self.drawers.keys == slot.window,
+                        None => self.home_drawer_keys() == Some(i),
+                    },
                     paused: slot.paused,
                     moving: slot.moving(),
                     bound: self.drawer_opened_by(i),

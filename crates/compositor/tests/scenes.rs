@@ -1200,3 +1200,15 @@ fn ssh_past() {
     wait_for("the menu", || (c.state().ssh_menu.len() == 2).then_some(()));
     shoot(&c, &dir, "45-ssh-past", None);
 }
+
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn drawer_home() {
+    let Some(dir) = kept() else { return };
+    let c = Compositor::start(PORTRAIT);
+    let a = c.open("test.a", RED);
+    drawn(&c, &[&a]);
+    c.action(Action::ToggleDrawer);
+    c.wait_still();
+    shoot(&c, &dir, "48-drawer-home", None);
+}

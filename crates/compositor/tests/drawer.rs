@@ -358,8 +358,8 @@ fn an_empty_drawer_out_takes_the_next_window() {
     let d = settled(&c, 1);
     assert_eq!(
         (d.open, app(&d), d.keys),
-        (true, None, false),
-        "out and empty"
+        (true, None, true),
+        "out and empty, its search with the keys"
     );
     assert_eq!(c.focused_app().as_deref(), Some("test.a"));
 

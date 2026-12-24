@@ -313,6 +313,11 @@ impl Osk {
         self.dismissed
     }
 
+    /// Put away by hand, or not: whether text inputs call it.
+    pub fn set_dismissed(&mut self, dismissed: bool) {
+        self.dismissed = dismissed;
+    }
+
     /// No longer up by hand: it comes for what is typed into, unless it was put away.
     pub fn unpin(&mut self) {
         self.manual = false;

@@ -45,7 +45,7 @@ There are four things to do, in two pairs. They are not mixed.
 
   | Binding | What it opens |
   | --- | --- |
-  | `drawer` | Nothing. An empty drawer comes out and takes the next window |
+  | `drawer` | Nothing. An empty drawer comes out showing home, and the app chosen opens there (below) |
   | `drawer:terminal`, `drawer:terminal:<command>` | The default terminal, or that command in it. The shell knows each terminal's launch arguments |
   | `drawer:files`, `drawer:browser` | The default file manager, the default web browser |
   | `drawer:spawn:<command>` | That command |
@@ -54,6 +54,13 @@ There are four things to do, in two pairs. They are not mixed.
 - **An open empty drawer takes the next new window.** The first window newly created on that display comes to the drawer, not to a tile. Windows are not recognized by process or app_id, so this also works for apps where one process holds all windows (file managers, browsers).
   - A drawer that opened something waits only 15 seconds. If an app that was already running only brings its own window forward without a new window, this keeps the drawer from taking an unrelated window created afterwards. During that time the same thing is not opened again.
   - An empty drawer that opens nothing waits for as long as it is out.
+- **Home in an empty drawer**: an empty drawer that opens nothing shows the search and app grid of [home](home.en.md). Anything opens in the drawer without calling home separately.
+  - On opening, the keyboard goes to the search at once. The on-screen keyboard comes up when the search box is tapped.
+  - Choosing an app, a `>` command or a settings page brings its window to the drawer. "Opening…" is shown until the window comes, and home returns if it does not come within 15 seconds.
+  - Choosing an open window brings it to the drawer, and so does choosing an app that brings its window already there forward without a new one.
+  - A shell action chosen in the search closes the drawer and then runs. Only opening the terminal opens in the drawer.
+  - Esc clears the query, and closes the drawer when it is empty. Pressing outside only takes the keyboard away, and the drawer stays.
+  - Home called over windows steps back when an empty drawer comes out. Home on an empty cell stays as it is behind the drawer.
 - **Keys**: a drawer bound to a key opens on the display that has the keyboard, and closes if it is open there. `drawer:<zone>` opens that zone's drawer by key. A drawer that was open on another display comes over to this one.
 - **One per display**: opening a drawer closes the other drawer on that display.
 - **The edge it comes from**: a zone's drawer comes out of that zone's edge, and other drawers from `drawer.side` (top by default). A drawer opened from the dock uses that edge too.
@@ -102,9 +109,9 @@ One bar on top of the drawer holds the window's title and four buttons. A button
 | Mod+Shift+\` | `send-to-drawer` | If a drawer has the keyboard, takes out its window; if not, puts in the focused tile. The drawer it went into becomes the recent drawer |
 
 - A key that opens a specific drawer is bound in `[keys.bind]` (`"Mod+T" = "drawer:terminal"`, `drawer:left.bottom`).
-- **Focus**: on opening, the keyboard goes to the drawer's window. Pressing outside sends it to the window below, and pressing the drawer (the bar too) sends it to the drawer. On closing, or when the cell view's focus changes by a key or gesture, it returns to the focused window of the cell view. `close-window` closes the window of the drawer that has the keyboard.
+- **Focus**: on opening, the keyboard goes to the drawer's window, or to the search inside if the drawer is empty. Pressing outside sends it to the window below, and pressing the drawer (the bar too) sends it to the drawer. On closing, or when the cell view's focus changes by a key or gesture, it returns to the focused window of the cell view. `close-window` closes the window of the drawer that has the keyboard, and the drawer itself while an empty one's search has it.
 - **On-screen keyboard**: writing in the drawer's window raises the keyboard on the display the drawer is on, and it goes down when the drawer closes.
-- **Over home**: while a drawer has the keyboard, characters and Esc from the physical keyboard go to the drawer's window, not to home's search.
+- **Over home**: while a drawer holding a window has the keyboard, characters and Esc from the physical keyboard go to the drawer's window, not to home's search. While an empty drawer is out, Mod+Space does not call home but gives the keyboard to the search in the drawer.
 
 ## Dock
 

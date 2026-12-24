@@ -328,7 +328,7 @@ sequenceDiagram
 4. 셸 위에 열린 판(`sheet_key`): 창 바꾸기는 바인딩보다 먼저, 다른 판은 바인딩이 없는 키만
 5. 앱 단축키(`portal/shortcuts.rs`)
 6. 바인딩(`action.rs`). 키보드 소유자가 layer면 이 다음 바로 앱으로
-7. 셸의 키(`shell_key`: 열린 패널, 홈과 오버뷰)
+7. 셸의 키(`shell_key`: 열린 패널, 홈(빈 서랍 안의 홈도)과 오버뷰)
 8. 글(`text_key`): 소유자(`text_owner()`)는 셸 입력칸(늘 내장 한글), 외부 입력기, 내장 한글, 앱 가운데 하나다.
 
 잡기가 키를 쥔 채 사라지면 그 키를 떼는 것은 앱으로 간다: 입력기가 돌려준 modifier를 앱이 놓아야 한다.
@@ -417,6 +417,7 @@ sequenceDiagram
 | `Modal` | `greeter.rs`, `lock/` |
 | `Dock` | `dock/` |
 | `Pip` | `pip/` |
+| `DrawerHome` | `drawer/launcher.rs`, `home/at.rs` |
 | `DrawerBar`, `Drawer` | `drawer/` |
 | `Fullscreen` | `fullscreen.rs` |
 | `Hints` | `dock/hints.rs` |

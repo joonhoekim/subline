@@ -1,6 +1,5 @@
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
-use subline_ipc::View;
 
 use super::layout::frame;
 use super::{HomeMenu, ICON, SLOT};
@@ -157,6 +156,7 @@ impl Subline {
         match choice {
             HomeChoice::Action(_) => {
                 let Some(exec) = action else { return };
+                self.home_drawer_asked();
                 self.home.record(menu.app);
                 self.app_run(menu.app, &exec, Some(menu.icon));
             }
@@ -186,7 +186,7 @@ impl Subline {
 
     /// A right click on home: an app's menu, or away from it the menu closes.
     pub fn home_secondary(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() {
+        if self.modal().is_some() || !self.home_here() || self.home_covered() {
             return false;
         }
         match self.home_app_at(pos) {

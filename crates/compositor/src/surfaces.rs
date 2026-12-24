@@ -415,6 +415,9 @@ pub enum SurfaceId {
     Dock,
     /// Picture in picture: over every window, fullscreen ones too, under the shell.
     Pip,
+    /// Home in an empty drawer: its fingers, and the app menu open there. The rest is drawn
+    /// with the drawer.
+    DrawerHome,
     /// The bars of the drawers out on the display, and an empty drawer: the shell's.
     DrawerBar,
     /// The drawers themselves: a window each, over the grids' windows, fullscreen ones too.
@@ -491,16 +494,17 @@ pub const SURFACES: &[Surface] = &[
     row(Modal, Some("modal"), Some(10), None, Some(2)),
     row(Dock, Some("dock"), Some(11), Some(3), None),
     row(Pip, Some("pip"), Some(12), None, Some(6)),
-    row(DrawerBar, None, Some(13), None, None),
-    row(Drawer, Some("drawer"), Some(14), None, Some(13)),
+    row(DrawerHome, None, Some(13), None, None),
+    row(DrawerBar, None, Some(14), None, None),
+    row(Drawer, Some("drawer"), Some(15), None, Some(13)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(15), None, None),
-    row(Home, Some("home"), Some(17), None, Some(1)),
+    row(Top, Some("top"), Some(16), None, None),
+    row(Home, Some("home"), Some(18), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(16), Some(5), None),
-    row(Overview, Some("overview"), Some(18), Some(2), None),
-    row(Windows, None, Some(19), Some(4), Some(8)),
+    row(Tiles, None, Some(17), Some(5), None),
+    row(Overview, Some("overview"), Some(19), Some(2), None),
+    row(Windows, None, Some(20), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -610,6 +614,7 @@ impl Subline {
             TopBar => self.ssh_menu_covers(here),
             Dock => self.dock_takes(here, pos),
             Pip => self.pip_at(pos).is_some(),
+            DrawerHome => self.drawer_home_covers(pos),
             DrawerBar => self.drawer_at(pos).is_some_and(|(i, part)| {
                 part != crate::drawer::Part::Body || self.drawers.slot_is_empty(i)
             }),
@@ -654,8 +659,12 @@ impl Subline {
             Panel => {
                 self.panel_scroll(pos, delta);
             }
+            DrawerHome => {
+                let drawer = self.drawer_launcher_at(pos);
+                self.home_wheel(drawer, delta);
+            }
             Home => {
-                self.home_wheel(delta);
+                self.home_wheel(None, delta);
             }
             Dock => self.dock_wheel(here, delta),
             Overview => self.overview_wheel(pos, delta),
@@ -676,7 +685,12 @@ impl Subline {
             return false;
         }
         match id {
+            DrawerHome => {
+                self.drawer_home_enter(pos);
+                self.home_secondary(pos);
+            }
             Home => {
+                self.home_to(None);
                 self.home_secondary(pos);
             }
             Overview => {
@@ -711,6 +725,7 @@ impl Subline {
             TopBar => here.is_some_and(|here| self.ssh_menu_claims(here, event)),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Pip => self.pip_claims(event),
+            DrawerHome => self.drawer_home_claims(event),
             DrawerBar => self.drawer_claims(event, true),
             Drawer => self.drawer_claims(event, false),
             Tiles => self.tiles_claims(event),
@@ -741,10 +756,23 @@ impl Subline {
             (Overlay | Top, _) => self.forward_touch(t_us, event),
             (Dock, Some(here)) => self.dock_touch(here, t_us, event),
             (Pip, _) => self.pip_touch(t_us, event),
+            (DrawerHome, _) => {
+                if let TouchEvent::Down { x, y, .. } = event
+                    && let Some(pos) = self.denormalized(x, y)
+                {
+                    self.drawer_home_enter(pos);
+                }
+                self.home_touch(t_us, event)
+            }
             (DrawerBar, _) => self.drawer_bar_touch(event),
             (Drawer, _) => self.drawer_body_touch(t_us, event),
             (Tiles, _) => self.tiles_touch(t_us, event),
-            (Home, _) => self.home_touch(t_us, event),
+            (Home, _) => {
+                if matches!(event, TouchEvent::Down { .. }) && !self.home_touched() {
+                    self.home_to(None);
+                }
+                self.home_touch(t_us, event)
+            }
             (Overview, _) => self.shell_touch(t_us, event),
             (Windows, _) => self.forward_touch(t_us, event),
             _ => {}
@@ -961,6 +989,9 @@ impl Subline {
                 ),
                 Dock => elements.extend(self.dock_elements(here, renderer, scale)),
                 Pip => elements.extend(self.pip_elements(here, renderer, scale)),
+                DrawerHome => {
+                    elements.extend(self.home_drawer_menu_elements(here, renderer, scale))
+                }
                 Drawer => elements.extend(self.drawers_elements(here, renderer, scale)),
                 Fullscreen => elements.extend(self.fullscreen_elements(here, renderer, scale)),
                 Hints if touch => elements.extend(
@@ -1039,16 +1070,16 @@ mod tests {
             stack,
             [
                 Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Join, Overlay, TopBar,
-                Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, DrawerBar,
-                Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview, Windows, Bottom,
-                Background, Wallpaper
+                Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip, DrawerHome,
+                DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview, Windows,
+                Bottom, Background, Wallpaper
             ]
         );
         assert_eq!(
             claim_order(),
             [
                 Chooser, Capture, Picker, Join, TopBar, Banner, Tour, Panel, Overlay, Osk, Modal,
-                Dock, Pip, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows
+                Dock, Pip, DrawerHome, DrawerBar, Drawer, Top, Tiles, Home, Overview, Windows
             ]
         );
         let modal: Vec<SurfaceId> = claim_order()

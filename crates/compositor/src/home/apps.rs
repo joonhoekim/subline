@@ -151,9 +151,9 @@ impl Home {
     }
 
     /// Up to `n` of the apps shown, opened most lately and often.
-    pub(super) fn frequent(&mut self, n: usize) -> Vec<usize> {
+    pub(super) fn frequent(&mut self, n: usize, drawer: bool) -> Vec<usize> {
         let from = (n, self.opened, self.listed, self.hidden_changes);
-        if let Some((f, row)) = &self.frequent
+        if let Some((f, row)) = &self.frequent[drawer as usize]
             && *f == from
         {
             return row.clone();
@@ -170,7 +170,7 @@ impl Home {
             .into_iter()
             .filter_map(|id| shown.iter().copied().find(|&i| apps[i].id == id))
             .collect();
-        self.frequent = Some((from, row.clone()));
+        self.frequent[drawer as usize] = Some((from, row.clone()));
         row
     }
 
@@ -236,10 +236,7 @@ impl Subline {
         from: Option<Rectangle<i32, Logical>>,
     ) -> Option<u64> {
         self.home.record(index);
-        if self.settings.flag("launch.raise")
-            && self.home.apps().get(index).is_some_and(|a| a.single)
-            && let Some(window) = self.app_window(index)
-        {
+        if let Some(window) = self.app_raised(index) {
             self.go_to_window(&window);
             return None;
         }
@@ -256,6 +253,13 @@ impl Subline {
         }
         let exec = self.home.apps().get(index).map(|a| a.exec.clone())?;
         self.app_run(index, &exec, from)
+    }
+
+    /// The window opening app `index` goes to instead: one of an app that keeps one window.
+    pub(super) fn app_raised(&mut self, index: usize) -> Option<Window> {
+        let single = self.settings.flag("launch.raise")
+            && self.home.apps().get(index).is_some_and(|a| a.single);
+        single.then(|| self.app_window(index)).flatten()
     }
 
     /// `exec`: the app's own command or one of its actions'.

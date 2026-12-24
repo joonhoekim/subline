@@ -40,6 +40,10 @@ Like Spotlight, home is dismissed when the keyboard leaves. When another display
 
 Home search is separate for each display. After the keys have gone to another display, they never enter the old search.
 
+## Home in an empty drawer
+
+When an empty [drawer](drawer.en.md) comes out, home's search and app grid appear inside it, and what is chosen opens in the drawer. As with the panel, the clock and date are left out. Meanwhile that display's home search is the drawer's, and Mod+Space goes to the drawer's search too.
+
 ## App grid
 
 ![The home screen: from the top, the clock and date, the search box, a row of frequent apps with a divider below it, the grid of all apps, and the dock at the bottom](../figures/home-layout.en.svg)

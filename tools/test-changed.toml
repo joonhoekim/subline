@@ -112,7 +112,7 @@ tests = ["dock", "cells", "drawer", "overview"]
 
 [[compositor]]
 paths = ["crates/compositor/src/drawer/"]
-tests = ["drawer", "dock"]
+tests = ["drawer", "drawer_home", "dock"]
 
 [[compositor]]
 paths = ["crates/compositor/src/empty.rs", "crates/compositor/src/empty_art.rs"]
@@ -140,7 +140,7 @@ paths = [
   "crates/compositor/src/found.rs",
   "crates/compositor/src/typed.rs",
 ]
-tests = ["home", "hooks"]
+tests = ["home", "drawer_home", "hooks"]
 
 [[compositor]]
 paths = ["crates/compositor/src/input_pad/"]

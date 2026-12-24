@@ -267,6 +267,12 @@ impl Subline {
             self.drawer_at(pos)
         };
         let drawn = drawer.and_then(|_| self.drawer_window_at(pos));
+        if let Some(i) = self.home.drawer()
+            && drawer.map(|(at, _)| at) != Some(i)
+        {
+            self.home_to(None);
+            self.relayout();
+        }
         if self.pip_take_keys(pip.clone()) | self.drawer_take_keys(drawn) {
             self.keyboard_focus_update();
         }
