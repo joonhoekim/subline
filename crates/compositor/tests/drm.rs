@@ -670,10 +670,19 @@ impl Injector {
     }
 
     fn send(&mut self, command: serde_json::Value) {
+        self.begin(command);
+        self.finish();
+    }
+
+    /// Sends without waiting for it to be done: `finish` does.
+    fn begin(&mut self, command: serde_json::Value) {
         writeln!(self.stdin, "{command}").unwrap();
+    }
+
+    fn finish(&mut self) {
         let mut line = String::new();
         self.stdout.read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), "ok", "injector: {command}");
+        assert_eq!(line.trim(), "ok", "injector");
     }
 
     /// One finger, in the touchscreen's own 0..1 coordinates, (t_us, x, y), down to up.
@@ -1675,21 +1684,15 @@ fn a_tools_cursor_rides_the_cursor_plane() {
             );
             return;
         };
-        injector.send(serde_json::json!({ "pen-stroke": { "points": pen_circle(30), "hz": 133.0, "stays": true } }));
-        wait_for("the stroke done", || {
-            window
-                .told()
-                .iter()
-                .any(|t| matches!(t, Told::Up(_)))
-                .then_some(())
-        });
-        let hovering = wait_for("a plane more while the tool hovers", || {
+        // Looked at while it moves: libinput takes a pen that says nothing for 50 ms to be gone.
+        injector
+            .begin(serde_json::json!({ "pen-stroke": { "points": pen_circle(400), "hz": 133.0 } }));
+        let over = wait_for("a plane more while the tool is over its app", || {
             Kms::read(setup)
                 .map(|kms| kms.planes)
                 .filter(|planes| *planes == before + 1)
         });
-        injector
-            .send(serde_json::json!({ "pen-stroke": { "points": pen_circle(3), "hz": 133.0 } }));
+        injector.finish();
         wait_for("out of range", || {
             window
                 .told()
@@ -1705,7 +1708,7 @@ fn a_tools_cursor_rides_the_cursor_plane() {
         note(
             setup,
             &format!(
-                "tool cursor: planes lit {before} without it, {hovering} while the tool hovers over its app"
+                "tool cursor: planes lit {before} without it, {over} while the tool is over its app"
             ),
         );
     });

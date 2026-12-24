@@ -81,37 +81,34 @@ impl Live {
         })?;
         self.settle();
         self.shot("panel");
-        // The tab header runs along the panel's top, just under the top bar; the panel lies in the
-        // middle of the display. Sideways swipes over it go one tab each way, a tap picks one.
+        // Sideways swipes over the tab header go one tab each way, a tap picks one.
         let state = self.state()?;
-        let header = (state.work_area[1] as f64 + 32.0) / screen.h;
-        // Four tabs share the panel's width (the notification cards' 480 and their 12 px pads),
-        // centred on the display: in landscape it is much narrower than the display.
-        let panel_w = (screen.w - 24.0).min(480.0) + 24.0;
-        let tab_x = |i: f64| (screen.w / 2.0 + panel_w * (i - 1.5) / 4.0) / screen.w;
-        let mut tabs = vec![state.panel_tab];
+        let middle = |name: &str| {
+            let tab = state.panel_tabs.iter().find(|t| t.name == name);
+            let [x, y, w, h] = tab.ok_or(format!("the panel shows no {name} tab"))?.rect;
+            Ok::<_, String>((
+                (x as f64 + w as f64 / 2.0) / screen.w,
+                (y as f64 + h as f64 / 2.0) / screen.h,
+            ))
+        };
+        let (first, calendar) = (middle("notifications")?, middle("calendar")?);
+        let monitor = middle("monitor")?;
+        let mut tabs = vec![state.panel_tab.clone()];
         if tabs[0] != "notifications" {
-            self.gesture("panel-tab-first", g::tap(screen, (tab_x(0.0), header)))?;
+            self.gesture("panel-tab-first", g::tap(screen, first))?;
             self.settle();
             tabs.push(self.state()?.panel_tab);
         }
         for i in 0..2 {
             self.gesture(
                 &format!("panel-swipe-{i}"),
-                g::swipe(
-                    screen,
-                    1,
-                    (tab_x(2.7), header),
-                    (tab_x(0.3), header),
-                    200,
-                    0,
-                ),
+                g::swipe(screen, 1, monitor, first, 200, 0),
             )?;
             self.settle();
             tabs.push(self.state()?.panel_tab);
             self.shot(&format!("panel-{}", tabs.last().unwrap()));
         }
-        self.gesture("panel-tab-tap", g::tap(screen, (tab_x(1.0), header)))?;
+        self.gesture("panel-tab-tap", g::tap(screen, calendar))?;
         self.settle();
         tabs.push(self.state()?.panel_tab);
         self.gesture("tap-outside", g::tap(screen, (0.5, 0.93)))?;
@@ -122,14 +119,14 @@ impl Live {
             self.send(&Request::action(Action::Notifications))?;
         }
         self.settle();
-        // From notifications: a swipe to the calendar, one to the system tab, a tap on the calendar.
-        let moved = tabs[tabs.len() - 3..] == ["calendar", "monitor", "calendar"];
+        // From notifications: a swipe to the calendar, one to the timer, a tap on the calendar.
+        let moved = tabs[tabs.len() - 3..] == ["calendar", "timer", "calendar"];
         match (moved, closed) {
             (true, Ok(_)) => Ok(Done::Pass(format!(
                 "pulled from the top middle; tabs {tabs:?} by swipes and a tap; a tap below closed it"
             ))),
             (false, _) => Err(format!(
-                "tabs went {tabs:?}, want swipes to calendar and monitor and a tap back to calendar"
+                "tabs went {tabs:?}, want swipes to calendar and timer and a tap back to calendar"
             )),
             (_, Err(e)) => Err(e),
         }

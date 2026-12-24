@@ -38,14 +38,12 @@ pub enum Command {
     /// daemon that starts over does with its own.
     PenDevice(bool),
     /// A pen's stroke in real time: in range at the first point, down, through the points (0..1
-    /// of the panel as mounted) `hz` a second, up, and out of range unless it `stays`.
+    /// of the panel as mounted) `hz` a second, up, and out of range.
     PenStroke {
         points: Vec<(f64, f64)>,
         hz: f64,
         #[serde(default)]
         eraser: bool,
-        #[serde(default)]
-        stays: bool,
     },
     /// A convertible's tablet-mode switch turned on (the keyboard folded away or taken off) or
     /// off; the first makes the switch, already turned so.
@@ -193,13 +191,7 @@ impl Injector {
         Ok(self.pen.as_mut().unwrap())
     }
 
-    pub fn pen_stroke(
-        &mut self,
-        points: &[(f64, f64)],
-        hz: f64,
-        eraser: bool,
-        stays: bool,
-    ) -> io::Result<()> {
+    pub fn pen_stroke(&mut self, points: &[(f64, f64)], hz: f64, eraser: bool) -> io::Result<()> {
         let Some(&(x, y)) = points.first() else {
             return Ok(());
         };
@@ -218,11 +210,8 @@ impl Injector {
         let (x, y) = points[points.len() - 1];
         std::thread::sleep(Duration::from_millis(30));
         pen.tip(x, y, 0.0)?;
-        if !stays {
-            std::thread::sleep(Duration::from_millis(30));
-            pen.range(x, y, eraser, false)?;
-        }
-        Ok(())
+        std::thread::sleep(Duration::from_millis(30));
+        pen.range(x, y, eraser, false)
     }
 
     pub fn run(&mut self, command: &Command) -> io::Result<()> {
@@ -232,12 +221,7 @@ impl Injector {
                 self.pen = None;
                 Ok(())
             }
-            Command::PenStroke {
-                points,
-                hz,
-                eraser,
-                stays,
-            } => self.pen_stroke(points, *hz, *eraser, *stays),
+            Command::PenStroke { points, hz, eraser } => self.pen_stroke(points, *hz, *eraser),
             Command::TabletMode(on) => match &mut self.tablet_switch {
                 Some(switch) => switch.tablet_mode(*on),
                 None => {
