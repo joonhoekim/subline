@@ -12,6 +12,8 @@
 #   tools/try.sh run COMMAND...                        an app on it, on a D-Bus of its own
 #   tools/try.sh env                                   eval "$(tools/try.sh env)" to point a shell at it
 #   tools/try.sh log | stop
+# Japanese and Chinese convert with target/PROFILE/subline-ime and the engines of tools/dev/ime-data.sh:
+# run that once, or set SUBLINE_IME_DATA.
 # What it keeps (pid, directory, log, screenshots) is in target/try.
 set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,10 +54,11 @@ start)
     [ -x "$bin" ] || { echo "try: no $bin (cargo build first)" >&2; exit 1; }
     dir=$(mktemp -d /tmp/sl-try.XXXX)
     mkdir -p "$dir/config/subline" "$dir/state"
+    engines=${SUBLINE_IME_DATA:-$ROOT/target/ime-data/share/subline/ime}
     [ -n "$config" ] && cp "$config" "$dir/config/subline/config.toml"
     env -u SUBLINE_SOCKET -u WAYLAND_DISPLAY -u DISPLAY \
         XDG_RUNTIME_DIR="$dir" XDG_CONFIG_HOME="$dir/config" XDG_STATE_HOME="$dir/state" \
-        RUST_LOG="${RUST_LOG:-subline=info}" \
+        RUST_LOG="${RUST_LOG:-subline=info}" SUBLINE_IME_DATA="$engines" \
         setsid "$bin" --headless="$size" "$@" > "$STATE/log" 2>&1 < /dev/null &
     echo $! > "$STATE/pid"
     echo "$dir" > "$STATE/dir"
@@ -138,7 +141,7 @@ stop)
     echo "try: stopped"
     ;;
 *)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

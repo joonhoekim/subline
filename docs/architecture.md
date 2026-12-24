@@ -18,6 +18,8 @@ graph LR
   hangul["subline-hangul"]
   symbols["subline-symbols"]
   hanja["subline-hanja"]
+  languages["subline-languages"]
+  ime["subline-ime"]
   sysinfo["subline-sysinfo"]
   i18n["subline-i18n"]
   layoutc["subline-layout"]
@@ -33,12 +35,13 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & ime & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
   settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
   symbols --> hangul
+  languages --> desktop & hangul
   cursor --> config & desktop
   layoutc --> grid & geom
   grid --> geom
@@ -54,10 +57,12 @@ graph LR
 | `subline-config` | 설정 표와 동작의 글, 바인딩 문법, 디스플레이 배치, 파일 경로·쓰기·감시, 사용자 파일(잠금 모양, 키보드 모양, 모양 묶음, 스킨, 사운드팩), 화면 속 화면 규칙 |
 | `subline-ipc` | 요청·응답·이벤트와 클라이언트, 동작 표 `Action`, 소켓 이름 |
 | `subline-gesture` | 터치 인식기, 엣지 구역과 사다리, 터치패드 제스처, 가장자리에서 스크롤 이어 가기 |
-| `subline-osk-layout` | 화상 키보드 배열과 히트, 모양 파일, 내장 배열 |
+| `subline-osk-layout` | 화상 키보드 배열과 히트, 모양 파일, 내장 배열, 언어마다의 판 |
 | `subline-hangul` | 두벌식 오토마타 |
 | `subline-symbols` | 특수문자와 이모지의 표, 이름으로 찾기 |
 | `subline-hanja` | 한자 사전: 커서 앞의 한글로 찾기, 글자의 뜻과 음, 자음의 특수문자 |
+| `subline-languages` | 입력 언어: 언어의 표(`data/languages.toml`), `keyboard.languages`와 시스템에서 목록 만들기(`sources`), 조합 방식(`Method`: 두벌식, 규칙 표, 베트남어) |
+| `subline-ime` | 일본어(mozc)와 중국어(librime)의 변환 엔진을 다루는 도우미 프로그램과, 셸이 그것을 띄우고 묻는 쪽(`Link`), 둘 사이의 프로토콜 |
 | `subline-sysinfo` | /proc·sysfs와 로그인 기록(wtmp) 읽기 |
 | `subline-i18n` | 언어 고르기, Fluent 카탈로그, `tr!` |
 | `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`: 이분할 `bsp`, 주 타일 `main_tiles`), 설정이 주는 나눔 정책 `Policy`, 세션 저장 형식과 복원 규칙, 배치 문서 |
@@ -90,7 +95,9 @@ graph LR
 - `subline-services`는 목록과 규칙만 갖는다. 설정 앱은 비동기 zbus로, 컴포지터는 제공 층의 스레드로 읽는다.
 - config가 gesture에 기대는 것은 엣지 구역과 세·네 손가락의 설정 키, 인식기 기본값이 그 타입에서 오기 때문이다.
 
-패키지(`-p subline -p subline-settings`)에는 컴포지터와 설정 앱만 든다.
+- `subline-ime`은 엔진의 라이브러리에 빌드할 때 기대지 않는다: librime은 실행할 때 열고, mozc_server는 자식 프로세스다. 도우미는 컴포지터의 바이너리 옆에 있는 것이고, 거기 없으면 PATH의 것이다(`program()`).
+
+패키지(`-p subline -p subline-settings -p subline-ime`)에는 컴포지터, 설정 앱, 변환 도우미만 든다.
 
 ### 글과 언어
 
@@ -149,7 +156,7 @@ graph TB
     shell["shell.rs 보기 상태"]
     screens1["home/·overview/·scene.rs·tiles.rs·empty.rs<br/>dock/·top_bar.rs·status.rs"]
     panel["panel.rs·panel/·notify/·control_center/"]
-    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols·hanja/"]
+    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols·candidates/"]
     modal["greeter.rs·lock/"]
     layers["layers.rs"]
   end
@@ -281,6 +288,7 @@ classDiagram
 - **키 소리**: 제공 층의 스레드 하나가 소리 서버에 스트림 하나를 열어 두고 섞어 쓴다. libpulse의 simple API로 붙고, 빌드에 필요한 것이 늘지 않도록 `libpulse-simple.so.0`을 실행할 때 연다(libpam처럼). `pipewire` 크레이트는 libpipewire와 bindgen이 빌드에 필요해 쓰지 않는다.
 - **타이머**: `Subline.countdowns`가 부팅 이후 시각으로 재고 파일에는 벽시계로 남긴다. 이벤트 루프의 시계는 잠자는 동안 멈추므로 `PrepareForSleep(false)` 뒤 다시 건다. 읽지 못한 파일은 비켜 두고 덮어쓰지 않는다.
 - **진행 중**: `ongoing.rs`가 녹화, 타이머, 진행률 알림을 한 목록으로 만든다. 시간이 보이는 곳이 있을 때만 보이는 글이 다음에 바뀌는 때에 다시 그리기를 건다.
+- **후보**: `Subline.candidates`가 보이는 후보 하나를 갖고, 한자(`hanja.rs`)와 변환 엔진(`Provider`)이 거기에 넣는다. 커서 옆의 목록(`list.rs`)으로 보일지 화상 키보드 위의 한 줄(`strip.rs`)로 보일지는 `candidates_view` 한 곳이 정한다. 엔진의 후보는 셸이 고르지 않는다: 누른 것과 더 필요한 수를 `Asked`로 묻고, 답이 오면 통째로 바꾼다. 셸의 입력칸이 받는 동안의 목록은 패널 위에 있어야 하므로 표면이 따로다(`FieldCandidates`). 열 곳: `candidates/`.
 - **모양 묶음**: `subline-look`이 팔레트, 부품, 지금 묶음(`pal()`, `generation()`), 파일 형식을 갖는다. `builtin.rs`의 `looks!` 표에서 내장 묶음의 분류와 표시 순서, 파일 목록을 만든다. 내장 묶음은 사용자 파일과 같은 TOML이고 모든 색과 부품을 적어야 한다(빠지면 시험이 깨진다). 컴포지터의 `looks.rs`가 고르고 지켜보며, 화면 코드는 `parts/`의 부품을 부르기만 하고 묶음의 값을 직접 보지 않는다.
 
 ## 규칙
@@ -411,7 +419,9 @@ sequenceDiagram
 | 자리 (앞에서 뒤) | 파일 |
 | --- | --- |
 | `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` |
-| `EdgeMode`, `Chooser`, `Capture`, `Picker`, `Join` | `edge_mode.rs`, `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
+| `EdgeMode`, `Chooser`, `Capture`, `Picker` | `edge_mode.rs`, `chooser.rs`, `capture_mode.rs`, `picker.rs` |
+| `FieldCandidates` | `candidates/` |
+| `Join` | `control_center/join.rs` |
 | `Overlay` | `layers.rs` |
 | `TopBar` | `top_bar.rs`, `ssh_menu.rs` |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` |
@@ -419,6 +429,7 @@ sequenceDiagram
 | `Launch` | `launch.rs` |
 | `Tour` | `tour.rs` |
 | `MoveMap` | `moves.rs` |
+| `Candidates` | `candidates/` |
 | `Osk` | `osk/` |
 | `InputPad` | `input_pad/` |
 | `Modal` | `greeter.rs`, `lock/` |
@@ -551,6 +562,9 @@ graph TB
 | 터치패드 가장자리에서 스크롤이 이어지는 것 | **edge continue**. libinput의 가장자리 스크롤과 다르다 |
 | 터치 디스플레이를 키보드와 터치패드로 | **input pad**, 입력판, 그 터치패드는 **Trackpad** |
 | 화상 키보드의 배열 묶음, 파일 형식, 페이지, 보이는 키 | **style**, **shape**, **page**, **layer** |
+| 한 언어의 화상 키보드 글자 자리 | **board**, 판 (`crates/osk-layout/languages/`) |
+| `keyboard.languages`의 한 항목, 키를 글자로 바꾸는 방식 | **source**, 입력 언어. **method**, 조합 방식 |
+| 고를 글을 늘어놓은 것 | **candidates**, 후보. 커서 옆의 것은 **list**, 화상 키보드 위의 한 줄은 **strip** |
 | 그리터와 잠금 | **modal** |
 | 잠금 자리를 채운 것, 풀기, 모양, 그리는 조각 | **Holder**, **Unlock**, **style**, **Item** |
 | 화면·잠금·잠을 정하는 것 | **policy**, 컴포지터 쪽은 **Power** |

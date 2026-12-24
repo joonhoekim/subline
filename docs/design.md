@@ -34,6 +34,7 @@ subline은 터치 우선 리눅스 데스크톱 환경이다. 컴포지터, 창 
 - [제스처](design/gestures.md): 엣지 구역 열둘, 세·네 손가락, 판정, 햅틱
 - [공통 상호작용](design/interaction.md): 스크롤, 스프링, 길게 누르기, 휠, Esc
 - [키보드와 단축키](design/keys.md): 동작과 단축키의 대칭, 기능 키, 창 바꾸기
+- [언어와 입력](design/languages.md): 언어 고르기, 조합 방식, 후보, 일본어와 중국어의 변환 엔진
 - [화상 키보드](design/osk.md): 배열, 한글, 외부 입력기, 꾸미기
 - [특수문자와 이모지](design/symbols.md)
 - [한자 변환](design/hanja.md)

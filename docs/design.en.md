@@ -34,6 +34,7 @@ They are what decides when decisions conflict.
 - [Gestures](design/gestures.en.md): the twelve edge zones, three and four fingers, the decision, haptics
 - [Common interaction](design/interaction.en.md): scrolling, springs, long press, the wheel, Esc
 - [Keyboard and shortcuts](design/keys.en.md): the symmetry of actions and shortcuts, function keys, switching windows
+- [Languages and typing](design/languages.en.md): choosing languages, methods, candidates, the conversion engines of Japanese and Chinese
 - [On-screen keyboard](design/osk.en.md): layouts, Hangul, external input methods, customizing
 - [Symbols and emoji](design/symbols.en.md)
 - [Hanja conversion](design/hanja.en.md)

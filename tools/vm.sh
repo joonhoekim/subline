@@ -158,7 +158,7 @@ done
 if [[ -n $build ]]; then
     flags=()
     [[ $profile == debug ]] || flags=(--release)
-    cargo build "${flags[@]}" -p subline -p subline-settings
+    cargo build "${flags[@]}" -p subline -p subline-settings -p subline-ime
 fi
 tools/dev/copy-build.sh "$profile" "$STATE/share/bin"
 if alive; then

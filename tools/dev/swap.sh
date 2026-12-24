@@ -1,11 +1,12 @@
 #!/bin/sh
 # The working tree's subline in the live session without installing it: a release build of the
-# compositor and the settings app is copied to $XDG_STATE_HOME/subline/dev/<commit>[-dirty-<time>]/
-# (tools/dev/copy-build.sh) and the session restarts into it in place (same PID, the login session
-# stays, session restore opens the apps again). The session puts that directory first on PATH, so the
-# settings app and `subline msg` it starts are the same build. Logging in again runs the installed one.
-# The session must already know `restart <binary>`: once, install a build that has it. To try a build
-# without restarting the session: tools/vm.sh.
+# compositor, the settings app and subline-ime is copied to
+# $XDG_STATE_HOME/subline/dev/<commit>[-dirty-<time>]/ (tools/dev/copy-build.sh) and the session
+# restarts into it in place (same PID, the login session stays, session restore opens the apps
+# again). The session puts that directory first on PATH, so the settings app and `subline msg` it
+# starts are the same build. Logging in again runs the installed one. The session must already know
+# `restart <binary>`: once, install a build that has it. To try a build without restarting the
+# session: tools/vm.sh.
 #   tools/dev/swap.sh            build, copy, restart into it
 #   tools/dev/swap.sh --no-build the last release build as it is
 set -eu
@@ -16,7 +17,8 @@ nixos=false
 if $nixos && { [ -z "${SUBLINE_RPATH:-}" ] || [ -z "${SUBLINE_SCHEMAS:-}" ]; }; then
     exec nix develop "$ROOT" -c "$0" "$@"
 fi
-[ "${1:-}" = --no-build ] || cargo build --release -p subline -p subline-settings
+[ "${1:-}" = --no-build ] || cargo build --release -p subline -p subline-settings -p subline-ime
+engines=$(tools/dev/ime-data.sh)
 
 rev=$(git rev-parse --short HEAD)
 git diff --quiet HEAD -- 2>/dev/null || rev=$rev-dirty-$(date +%H%M%S)
@@ -26,7 +28,7 @@ chmod go-w "$dev"
 mkdir -p "$dev/$rev"
 chmod 755 "$dev/$rev"
 out=$dev/$rev/subline
-tools/dev/copy-build.sh release "$dev/$rev"
+tools/dev/copy-build.sh release "$dev/$rev" "$engines"
 
 target/release/subline msg restart "$out"
 sock=${SUBLINE_SOCKET:-}

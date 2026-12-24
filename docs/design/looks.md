@@ -153,6 +153,7 @@ subline은 자기 강조색을 가진다(`appearance.accent`): libadwaita의 이
 
 - **역할 글꼴 셋**: `appearance.fonts.sans`, `.serif`, `.mono`(가족 이름, 비면 손대지 않는다). 정하면 `$XDG_CONFIG_HOME/fontconfig/conf.d/50-subline.conf`에 역할마다 `strong` 별칭을 쓴다. `strong`이라 배포판과 home-manager의 별칭, 언어 선택(`sans-serif:lang=ko`)도 이긴다. 셋 다 비면 파일을 지운다. 사용자의 `fonts.conf`는 건드리지 않는다. 한글이 없는 글꼴을 고르면 한글은 글자마다의 대체로 나온다.
 - **셸의 글자**: 본문과 고정폭은 fontconfig가 `sans-serif`·`monospace`에 주는 가족이다(`fc-match`로 묻는다). 글꼴 DB는 fontconfig의 규칙(우선순위, `binding`, 조건)을 다 풀지 않아 다른 가족을 고르기 때문이다. 그 가족이 없거나 `fc-match`가 없으면 글자 엔진의 기본이다. 셸은 설정을 다시 읽을 때 글꼴을 다시 고른다.
+- **문자마다의 글꼴**: 셸 글꼴에 없는 문자를 무엇으로 그리는지, 한자를 어느 언어의 모양으로 그리는지는 [언어와 입력](languages.md#글꼴)에 있다.
 - **고정폭으로 남기는 얼굴**: 글꼴 DB에서 고정폭 표시는 고른 고정폭 가족과 `fc-match -s monospace`의 앞 네 가족에만 남기고, 나머지는 보통 얼굴로 둔다(대체 글꼴로는 그대로 쓰인다). 글자 엔진이 고정폭 글에서 없는 글자를 만나면 고정폭 얼굴을 모두 열어 두므로, 고정폭 글꼴이 많은 기계에서 메모리가 크게 늘지 않게 한다.
 - **GTK 앱의 UI 글꼴**: GTK의 UI 글꼴은 fontconfig가 아니라 gsettings라서, `appearance.sync_apps`가 켜져 있으면 `font-name`과 `document-font-name`을 산세리프 역할로, `monospace-font-name`을 고정폭 역할로 맞춘다(GTK에는 세리프 자리가 없다). 크기는 그 키에 있던 것을 그대로 둔다. 처음부터 빈 역할은 건드리지 않고, 정했다가 비운 역할은 그 키를 스키마의 기본으로 되돌린다. 로그인 화면은 쓰지 않는다.
 - **반영되는 때**: GTK는 대체로 곧 따르고, 시스템 기본을 한 번 읽어 두는 앱(터미널)은 새 창부터다.

@@ -8,7 +8,7 @@ This document states what to check a change with, and how to use those tools. Th
 
 | Layer | With what | Where | What it checks |
 | --- | --- | --- | --- |
-| Unit | `cargo test -p subline-<crate>`, the `#[cfg(test)]` of the compositor's modules | Anywhere | The calculations of the crates that do not depend on Smithay (calendar, check, color, config, countdown, cursor, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, the pure part of settings) |
+| Unit | `cargo test -p subline-<crate>`, the `#[cfg(test)]` of the compositor's modules | Anywhere | The calculations of the crates that do not depend on Smithay (calendar, check, color, config, countdown, cursor, desktop, geom, gesture, grid, hangul, hanja, i18n, ime, ipc, languages, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, the pure part of settings) |
 | headless | `cargo test -p subline` | Anywhere | Drives a real `subline --headless` over IPC and as Wayland clients. It draws with pixman, so the drawing path is covered too, and because it is a debug build `verify_invariants` runs |
 | GPU headless | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` | Where there is a render node | GLES drawing, dmabuf, screen shaders, the rotation animation, damage tracking ([GPU headless](#gpu-headless)) |
 | Portal end to end | `SUBLINE_TEST_XDPW=<xdpw binary> cargo test -p subline --test portal xdpw` | Where the session's PipeWire is | xdg-desktop-portal-wlr attaches to headless and produces the PipeWire video of the chosen window |
@@ -110,6 +110,7 @@ These are IPC requests that take the paths only a device has, without the hardwa
 - `light <lux>` (illuminance), `backlight [value]` (read it or set it directly, also below the floor and to 0), `keyboard-backlight [value]`, `switch lid|tablet-mode on|off`, `screen on|off` (the power key's screen off).
 - `touchpad {gesture, time_us}`: one touchpad gesture. `pad-scroll`, `pad-contacts` (headless only, the fingers' positions in mm): these take the edge continue path without a touchpad.
 - `pen …`, `pen-tablet on|off`: a fake pen.
+- `candidates` (headless only): shows candidates without a conversion engine. `{"strip": true}` keeps the strip's room over the on-screen keyboard, and `{"show": {"given": …, "language": "ja"}}` shows what an engine would give (`subline_ime::Candidates`, or `null` to take them away) with that language's shapes of Chinese characters. What is shown, and what the shell would ask the engine for, is in `candidates` of `state`.
 - `power` (headless only): advancing the policy clock, imitating logind (`prepare-for-sleep`, `session-lock`, `session-unlock`), the charger, unlocking and breaking the built-in lock. Headless does not call PAM: `SUBLINE_TEST_PASSWORD` is the password (without it everything is wrong), and with `SUBLINE_TEST_CHECK_DIES` the checking thread dies without answering (it must end as wrong).
 - `inputs` (devices and the display each one reaches), `home-apps`, `home-menu`, `home-buttons`, `home-found` (the positions of things to press), `close-window`, `focus-window` (only windows the check opened).
 - The event `feedback {kind: sound|haptic, name, on}`: the sound effect and the haptic that are due. It checks the effects without sound.
@@ -125,7 +126,7 @@ With `SUBLINE_CHECK_SHOTS=<folder>` they leave pictures. This is for looks the d
 
 ### Headless by hand: `tools/try.sh`
 
-To look at how something appears or to type keys into it, use this instead of an ad hoc script. `start [WxH]` clears `SUBLINE_SOCKET` and `WAYLAND_DISPLAY` and starts headless in its own runtime, config and state directories, and the other subcommands address that socket by name: `key` (a key name, characters to type, a combination such as `ctrl+v`), `copy`, `msg`, `shot [file] [x,y,w,h]`, `run` (an app on a separate D-Bus), `env`, `log`, `stop`. The apps and icons are this machine's.
+To look at how something appears or to type keys into it, use this instead of an ad hoc script. `start [WxH]` clears `SUBLINE_SOCKET` and `WAYLAND_DISPLAY` and starts headless in its own runtime, config and state directories, and the other subcommands address that socket by name: `key` (a key name, characters to type, a combination such as `ctrl+v`), `copy`, `msg`, `shot [file] [x,y,w,h]`, `run` (an app on a separate D-Bus), `env`, `log`, `stop`. The apps and icons are this machine's. The engines of Japanese and Chinese are used once [`tools/dev/ime-data.sh`](#tests-of-the-conversion-engines) has been run, or with `SUBLINE_IME_DATA` set.
 
 If the environment has a live session's `SUBLINE_SOCKET`, a bare `subline msg` attaches to that session. For headless, use `try.sh msg`.
 
@@ -297,11 +298,11 @@ On NixOS, `install.sh --flake <dir>` switches and then restarts the session with
 
 ### Putting a build into my session without installing
 
-`tools/dev/swap.sh` copies the release builds of the compositor and the settings app to `$XDG_STATE_HOME/subline/dev/<commit>[-dirty-<time>]/` and restarts the session in place with those files. It skips the install when checking the feel. It restarts the session in use, but it can be run at any time.
+`tools/dev/swap.sh` copies the release builds of the compositor, the settings app and `subline-ime` to `$XDG_STATE_HOME/subline/dev/<commit>[-dirty-<time>]/` and restarts the session in place with those files. It skips the install when checking the feel. It restarts the session in use, but it can be run at any time.
 
 - Logging in again returns to what is installed. Even a broken build is undone by one login. Which image is running is known from `/proc/<pid>/exe`.
 - If `subline-settings` is beside its binary, the session puts that directory at the front of PATH, so the settings app and `subline msg` are the same build too.
-- On NixOS it puts the same rpath as the package (`SUBLINE_RPATH`) into the copies with `patchelf`, and wraps the settings app in a script that supplies the GSettings schemas (`SUBLINE_SCHEMAS`). Without these, libEGL is not found or the color chooser dialog crashes. Called outside the development shell, it enters `nix develop` by itself.
+- On NixOS it puts the same rpath as the package (`SUBLINE_RPATH`) into the copies with `patchelf`, and wraps the settings app in a script that supplies the GSettings schemas (`SUBLINE_SCHEMAS`). Without these, libEGL is not found or the color chooser dialog crashes. `subline-ime` is wrapped in a script that supplies the engines' directory found by `tools/dev/ime-data.sh`. Called outside the development shell, it enters `nix develop` by itself.
 - The session must know `restart <binary>`: install such a build once and log in again.
 - `--no-build` uses the last build as it is. Called after `eval "$(tools/try.sh env)"`, it puts the build into that headless. Only three copies are kept.
 
@@ -595,6 +596,25 @@ For when, during work that fills the CPU for a long time (a kernel build), the l
 - Clipboard history: `tests/clipboard.rs`.
 - Symbols and emoji: `tests/symbols.rs`; the order of what is found, the unit tests of `subline-symbols`.
 - Hanja: `tests/hanja.rs`. The test window (`Typing`) stands for an app that tells its text, one that tells it late, one that does not, and a password field.
+- Candidates: `tests/candidates.rs`. With the `candidates` request instead of an engine, it checks the list and the strip, pressing and turning pages, and the place by the shell's own fields. With `SUBLINE_CHECK_SHOTS=<directory>` the pictures taken are left there.
+- The on-screen keyboard's languages: for the board files, the tests of `subline-osk-layout` check that each language's letters are all there, and `tests/osk_languages.rs` types on the real keyboard.
+- Methods: the tests of `subline-languages`. A line of `tests/words/<table>.tsv` is the keys typed and the text that has to come out.
+
+### Tests of the conversion engines
+
+`subline-ime` has two kinds of tests.
+
+- **The fake engine** (`crates/ime/tests/helper.rs`): starts `subline-ime --fake` and checks the shell's side of the connection (`Link`), the protocol, the time limits, what happens when it dies, and forgetting what was learned. It needs no engine. A letter is composed as a capital and gives three candidates, `1` to `3` choose, Space converts and Enter inserts. `!` kills the helper and `?` makes it stop answering.
+- **The real engines** (`crates/ime/tests/engines.rs`): run with mozc and librime of the directory that `SUBLINE_IME_DATA` names. Without it they say that they are skipped, and with `SUBLINE_IME_ALL=1` they fail if any is missing.
+
+```sh
+SUBLINE_IME_DATA=$(tools/dev/ime-data.sh) cargo nextest run -p subline-ime
+SUBLINE_IME_DATA=$(tools/dev/ime-data.sh) cargo test --release -p subline-ime --test engines -- --ignored --nocapture times
+```
+
+- `tools/dev/ime-data.sh` prints the directory with the engines: `SUBLINE_IME_DATA`, or else `target/ime-data` built with nix, or without nix `/usr/local/share/subline/ime`, which `install.sh` puts there.
+- The second line measures how long each key takes to be answered (on an idle machine and with every core busy) and the memory.
+- Whether the installed engines work, `subline-ime --probe` answers for each.
 
 ### Tests of the tour
 

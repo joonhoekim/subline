@@ -146,7 +146,7 @@ programs.subline = {
 
 - Smithay가 git 의존(포크의 `subline` 브랜치, [Smithay 포크](smithay-fork.md))이라 `nix/package.nix`의 `outputHashes`에 그 리비전의 해시가 있다. `Cargo.lock`의 Smithay 리비전을 올리면 해시도 바꿔야 한다: `lib.fakeHash`로 바꿔 빌드해 보고 nix가 알려 주는 값을 넣는다.
 - `nix flake check`는 패키지를 빌드하고, 컴포지터·설정 앱·검사 도구를 뺀 모든 크레이트의 시험을 돌린다. 컴포지터의 headless 시험은 D-Bus 데몬과 소켓이 필요하고, 설정 앱은 GTK가 필요해 nix 빌드에서는 돌리지 않는다. `subline-ime`의 시험은 함께 드는 진짜 엔진으로 돈다.
-- `nix develop`은 같은 라이브러리와 `LD_LIBRARY_PATH`(EGL, wayland, xkbcommon)를 갖춘 셸이다. 그 안에서 `cargo build -p subline -p subline-settings -p subline-ime`. 이렇게 빌드한 `subline-ime`에는 `SUBLINE_IME_DATA`로 엔진이 있는 디렉터리(패키지의 `share/subline/ime`)를 알린다.
+- `nix develop`은 같은 라이브러리와 `LD_LIBRARY_PATH`(EGL, wayland, xkbcommon)를 갖춘 셸이다. 그 안에서 `cargo build -p subline -p subline-settings -p subline-ime`. 이렇게 빌드한 `subline-ime`에는 `SUBLINE_IME_DATA`로 엔진이 있는 디렉터리를 알린다: `tools/dev/ime-data.sh`가 만들어 출력한다.
 
 ## 어디서든 같은 것
 

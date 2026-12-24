@@ -18,6 +18,8 @@ graph LR
   hangul["subline-hangul"]
   symbols["subline-symbols"]
   hanja["subline-hanja"]
+  languages["subline-languages"]
+  ime["subline-ime"]
   sysinfo["subline-sysinfo"]
   i18n["subline-i18n"]
   layoutc["subline-layout"]
@@ -33,12 +35,13 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & ime & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
   settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
   tutorial --> config & i18n
   symbols --> hangul
+  languages --> desktop & hangul
   cursor --> config & desktop
   layoutc --> grid & geom
   grid --> geom
@@ -54,10 +57,12 @@ graph LR
 | `subline-config` | The config table and the text of actions, the binding grammar, display arrangement, file paths, writing and watching, user files (lock styles, keyboard shapes, looks, skins, sound packs), picture-in-picture rules |
 | `subline-ipc` | Requests, responses, events and the client, the action table `Action`, socket names |
 | `subline-gesture` | The touch recognizer, edge zones and the ladder, touchpad gestures, continuing a scroll at the edge |
-| `subline-osk-layout` | On-screen keyboard layouts and hit testing, shape files, built-in layouts |
+| `subline-osk-layout` | On-screen keyboard layouts and hit testing, shape files, built-in layouts, the boards of the languages |
 | `subline-hangul` | The Dubeolsik automaton |
 | `subline-symbols` | The table of symbols and emoji, and the search by name |
 | `subline-hanja` | The Hanja dictionary: looking up the Hangul before the cursor, a character's meaning and reading, the special characters of a consonant |
+| `subline-languages` | Input languages: the table of languages (`data/languages.toml`), making the list from `keyboard.languages` and the system (`sources`), the methods (`Method`: Dubeolsik, rule tables, Vietnamese) |
+| `subline-ime` | The helper program that runs the conversion engines of Japanese (mozc) and Chinese (librime), the shell's side that starts it and asks it (`Link`), and the protocol between them |
 | `subline-sysinfo` | Reading /proc, sysfs and the record of logins (wtmp) |
 | `subline-i18n` | Choosing the language, Fluent catalogs, `tr!` |
 | `subline-layout` | The layout `Layout<W>` (the cells of a grid and each cell's tiling `Tiling<W>`: binary splits `bsp`, main tile `main_tiles`), the tiling policy `Policy` that the config gives, the session's saved format and restore rules, the arrangement |
@@ -90,7 +95,9 @@ The boundaries are these.
 - `subline-services` holds only the lists and the rules. The settings app reads with async zbus, the compositor with the provider layer's threads.
 - config depends on gesture because the config keys of the edge zones and of three and four fingers, and the recognizer's defaults, come from its types.
 
-The package (`-p subline -p subline-settings`) contains only the compositor and the settings app.
+- `subline-ime` does not depend on the engines' libraries at build time: librime is opened at run time, and mozc_server is a child process. The helper is the one beside the compositor's binary, or else the one in PATH (`program()`).
+
+The package (`-p subline -p subline-settings -p subline-ime`) contains only the compositor, the settings app and the conversion helper.
 
 ### Text and languages
 
@@ -149,7 +156,7 @@ graph TB
     shell["shell.rs view state"]
     screens1["home/·overview/·scene.rs·tiles.rs·empty.rs<br/>dock/·top_bar.rs·status.rs"]
     panel["panel.rs·panel/·notify/·control_center/"]
-    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols·hanja/"]
+    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols·candidates/"]
     modal["greeter.rs·lock/"]
     layers["layers.rs"]
   end
@@ -281,6 +288,7 @@ The fields that one group of modules uses are bundled into that module's struct 
 - **Key sounds**: one thread of the provider layer keeps one stream open to the sound server and mixes into it. It connects with libpulse's simple API, and opens `libpulse-simple.so.0` at run time so that the build needs nothing more (like libpam). The `pipewire` crate is not used because it needs libpipewire and bindgen at build time.
 - **Timers**: `Subline.countdowns` measures with time since boot and leaves wall-clock time in the file. The event loop's clock stops during sleep, so it is armed again after `PrepareForSleep(false)`. A file that could not be read is moved aside and not overwritten.
 - **Ongoing**: `ongoing.rs` makes recording, timers and progress notifications into one list. Only when there is a place where the time is visible does it schedule a redraw at the moment the visible text next changes.
+- **Candidates**: `Subline.candidates` has the one set of candidates shown, given by Hanja (`hanja.rs`) or a conversion engine (`Provider`). Whether they are the list by the cursor (`list.rs`) or the strip over the on-screen keyboard (`strip.rs`) is decided in the one place `candidates_view`. The shell does not choose among an engine's candidates itself: it asks with `Asked` for the one pressed or for how many it needs, and replaces them whole when the answer comes. The list while a field of the shell's is typed in has to lie over the panels, so it is a surface of its own (`FieldCandidates`). Where to look: `candidates/`.
 - **Looks**: `subline-look` has the palette, the parts, the current look (`pal()`, `generation()`) and the file format. The `looks!` table in `builtin.rs` supplies the groups, display order and files for built-in looks. A built-in look is the same TOML as a user file and must list every color and part (a test breaks if one is missing). The compositor's `looks.rs` chooses and watches, and screen code only calls the parts in `parts/` and does not look at a look's values directly.
 
 ## Rules
@@ -411,7 +419,9 @@ What the shell stacks on a display is one table in `surfaces.rs` (`SURFACES`). E
 | Place (front to back) | File |
 | --- | --- |
 | `Cursor`, `DragIcon`, `Osd`, `Switcher` | `cursor.rs`, `dnd.rs`, `osd.rs`, `switcher.rs` |
-| `EdgeMode`, `Chooser`, `Capture`, `Picker`, `Join` | `edge_mode.rs`, `chooser.rs`, `capture_mode.rs`, `picker.rs`, `control_center/join.rs` |
+| `EdgeMode`, `Chooser`, `Capture`, `Picker` | `edge_mode.rs`, `chooser.rs`, `capture_mode.rs`, `picker.rs` |
+| `FieldCandidates` | `candidates/` |
+| `Join` | `control_center/join.rs` |
 | `Overlay` | `layers.rs` |
 | `TopBar` | `top_bar.rs`, `ssh_menu.rs` |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` |
@@ -419,6 +429,7 @@ What the shell stacks on a display is one table in `surfaces.rs` (`SURFACES`). E
 | `Launch` | `launch.rs` |
 | `Tour` | `tour.rs` |
 | `MoveMap` | `moves.rs` |
+| `Candidates` | `candidates/` |
 | `Osk` | `osk/` |
 | `InputPad` | `input_pad/` |
 | `Modal` | `greeter.rs`, `lock/` |
@@ -551,6 +562,9 @@ One word being used with two or more meanings is the biggest reason code is hard
 | A scroll continuing at the edge of the touchpad | **edge continue**. It is different from libinput's edge scrolling |
 | A touch display as a keyboard and a touchpad | **input pad**, and its touchpad is the **Trackpad** |
 | The on-screen keyboard's set of layouts, file format, page, visible keys | **style**, **shape**, **page**, **layer** |
+| Where one language's letters are on the on-screen keyboard | **board** (`crates/osk-layout/languages/`) |
+| One entry of `keyboard.languages`, the way keys become letters | **source**, an input language. **method** |
+| Text laid out to choose from | **candidates**. By the cursor they are the **list**, in one row over the on-screen keyboard the **strip** |
 | The greeter and the lock | **modal** |
 | What fills the lock's place, unlocking, the appearance, a drawn piece | **Holder**, **Unlock**, **style**, **Item** |
 | What decides the screen, the lock and sleep | **policy**, and the compositor side is **Power** |

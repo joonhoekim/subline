@@ -146,7 +146,7 @@ The package contains the conversion engines and dictionaries of Japanese and Chi
 
 - Smithay is a git dependency (the fork's `subline` branch, [The Smithay fork](smithay-fork.en.md)), so `outputHashes` in `nix/package.nix` holds the hash of that revision. When the Smithay revision in `Cargo.lock` is raised, the hash must change too: change it to `lib.fakeHash`, try a build, and put in the value nix reports.
 - `nix flake check` builds the package and runs the tests of every crate except the compositor, the settings app and the check tool. The compositor's headless tests need a D-Bus daemon and sockets, and the settings app needs GTK, so they are not run in the nix build. The tests of `subline-ime` run with the real engines that go into the package.
-- `nix develop` is a shell with the same libraries and `LD_LIBRARY_PATH` (EGL, wayland, xkbcommon). Inside it, `cargo build -p subline -p subline-settings -p subline-ime`. A `subline-ime` built this way is told the directory with the engines (the package's `share/subline/ime`) in `SUBLINE_IME_DATA`.
+- `nix develop` is a shell with the same libraries and `LD_LIBRARY_PATH` (EGL, wayland, xkbcommon). Inside it, `cargo build -p subline -p subline-settings -p subline-ime`. A `subline-ime` built this way is told the directory with the engines in `SUBLINE_IME_DATA`: `tools/dev/ime-data.sh` builds and prints it.
 
 ## The same everywhere
 

@@ -28,7 +28,7 @@ check rev="HEAD":
     {{ nix }} tools/test-changed.py run {{ rev }}
 
 build:
-    {{ nix }} cargo build -p subline -p subline-settings
+    {{ nix }} cargo build -p subline -p subline-settings -p subline-ime
 
 # A headless subline to look at by hand: start, key, copy, msg, shot, run, env, log, stop.
 try *args:

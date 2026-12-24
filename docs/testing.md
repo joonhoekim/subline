@@ -8,7 +8,7 @@
 
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
-| 단위 | `cargo test -p subline-<크레이트>`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | Smithay에 기대지 않는 크레이트(calendar, check, color, config, countdown, cursor, desktop, geom, gesture, grid, hangul, i18n, ipc, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, settings의 순수 부분)의 계산 |
+| 단위 | `cargo test -p subline-<크레이트>`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | Smithay에 기대지 않는 크레이트(calendar, check, color, config, countdown, cursor, desktop, geom, gesture, grid, hangul, hanja, i18n, ime, ipc, languages, layout, look, motion, osk-layout, power, services, sysinfo, tutorial, settings의 순수 부분)의 계산 |
 | headless | `cargo test -p subline` | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 조작한다. pixman으로 그려 그리기 경로도 거치고, 디버그 빌드라 `verify_invariants`가 돈다 |
 | GPU headless | `SUBLINE_TEST_GPU=1 cargo nextest run -p subline` | 렌더 노드가 있는 곳 | GLES 그리기, dmabuf, 화면 셰이더, 회전 애니메이션, damage 추적([GPU headless](#gpu-headless)) |
 | 포털 끝까지 | `SUBLINE_TEST_XDPW=<xdpw 바이너리> cargo test -p subline --test portal xdpw` | 세션의 PipeWire가 있는 곳 | xdg-desktop-portal-wlr이 headless에 붙어 고른 창의 PipeWire 영상을 만든다 |
@@ -110,6 +110,7 @@
 - `light <lux>`(조도), `backlight [value]`(읽거나 바로 두기, 하한 밑과 0도), `keyboard-backlight [value]`, `switch lid|tablet-mode on|off`, `screen on|off`(전원 키의 화면 끄기).
 - `touchpad {gesture, time_us}`: 터치패드 제스처 하나. `pad-scroll`, `pad-contacts`(headless만, 손가락의 자리 mm): 터치패드 없이 가장자리 스크롤 이어 가기 경로를 거친다.
 - `pen …`, `pen-tablet on|off`: 가짜 펜.
+- `candidates`(headless만): 변환 엔진 없이 후보를 보인다. `{"strip": true}`는 화상 키보드 위에 줄의 자리를 두고, `{"show": {"given": …, "language": "ja"}}`는 엔진이 줄 후보(`subline_ime::Candidates`, `null`이면 거둔다)를 그 언어의 한자 모양으로 보인다. 보이는 것과 셸이 엔진에 물을 것은 `state`의 `candidates`에 있다.
 - `power`(headless만): 정책 시계 앞당기기, logind 흉내(`prepare-for-sleep`, `session-lock`, `session-unlock`), 충전기, 자체 잠금 풀기와 깨뜨리기. headless는 PAM을 부르지 않는다: `SUBLINE_TEST_PASSWORD`가 비밀번호이고(없으면 모두 틀린다), `SUBLINE_TEST_CHECK_DIES`면 검사 스레드가 답 없이 죽는다(틀린 것으로 끝나야 한다).
 - `inputs`(장치와 닿는 디스플레이), `home-apps`·`home-menu`·`home-buttons`·`home-found`(누를 것들의 자리), `close-window`·`focus-window`(검사가 연 창만).
 - 이벤트 `feedback {kind: sound|haptic, name, on}`: 울릴 차례인 효과음과 진동. 소리 없이 효과를 확인한다.
@@ -125,7 +126,7 @@
 
 ### 손으로 보는 headless: `tools/try.sh`
 
-모습을 보거나 키를 넣어 볼 때는 즉석 스크립트 대신 이것을 쓴다. `start [WxH]`가 제 런타임·설정·상태 디렉터리에서 `SUBLINE_SOCKET`과 `WAYLAND_DISPLAY`를 지우고 headless를 띄우고, 다른 하위 명령은 그 소켓을 이름으로 부른다: `key`(키 이름, 치는 글자, `ctrl+v` 같은 조합), `copy`, `msg`, `shot [파일] [x,y,w,h]`, `run`(앱을 따로 둔 D-Bus로), `env`, `log`, `stop`. 앱과 아이콘은 이 기계의 것이다.
+모습을 보거나 키를 넣어 볼 때는 즉석 스크립트 대신 이것을 쓴다. `start [WxH]`가 제 런타임·설정·상태 디렉터리에서 `SUBLINE_SOCKET`과 `WAYLAND_DISPLAY`를 지우고 headless를 띄우고, 다른 하위 명령은 그 소켓을 이름으로 부른다: `key`(키 이름, 치는 글자, `ctrl+v` 같은 조합), `copy`, `msg`, `shot [파일] [x,y,w,h]`, `run`(앱을 따로 둔 D-Bus로), `env`, `log`, `stop`. 앱과 아이콘은 이 기계의 것이다. 일본어와 중국어의 엔진은 [`tools/dev/ime-data.sh`](#변환-엔진의-시험)를 한 번 돌려 두거나 `SUBLINE_IME_DATA`를 정하면 쓴다.
 
 환경에 살아 있는 세션의 `SUBLINE_SOCKET`이 있으면 맨 `subline msg`는 그 세션에 붙는다. headless에는 `try.sh msg`를 쓴다.
 
@@ -297,11 +298,11 @@ NixOS에서는 `install.sh --flake <dir>`이 전환한 뒤 세션을 그 시스�
 
 ### 설치하지 않고 내 세션에 넣기
 
-`tools/dev/swap.sh`는 컴포지터와 설정 앱의 release 빌드를 `$XDG_STATE_HOME/subline/dev/<커밋>[-dirty-<시각>]/`로 복사하고 세션을 그 파일로 제자리에서 다시 시작한다. 손맛을 볼 때 설치를 건너뛴다. 쓰고 있는 세션을 다시 시작하지만 언제 돌려도 된다.
+`tools/dev/swap.sh`는 컴포지터, 설정 앱, `subline-ime`의 release 빌드를 `$XDG_STATE_HOME/subline/dev/<커밋>[-dirty-<시각>]/`로 복사하고 세션을 그 파일로 제자리에서 다시 시작한다. 손맛을 볼 때 설치를 건너뛴다. 쓰고 있는 세션을 다시 시작하지만 언제 돌려도 된다.
 
 - 다시 로그인하면 설치된 것으로 돌아온다. 깨진 빌드도 로그인 한 번이면 원래대로다. 어느 이미지인지는 `/proc/<pid>/exe`로 안다.
 - 세션은 제 바이너리 옆에 `subline-settings`가 있으면 그 디렉터리를 PATH 맨 앞에 두어, 설정 앱과 `subline msg`도 같은 빌드다.
-- NixOS에서는 복사본에 패키지와 같은 rpath(`SUBLINE_RPATH`)를 `patchelf`로 넣고, 설정 앱을 GSettings 스키마(`SUBLINE_SCHEMAS`)를 넣는 스크립트로 감싼다. 없으면 libEGL을 못 찾거나 색 고르기 대화상자가 죽는다. 개발 셸 밖에서 부르면 스스로 `nix develop`으로 들어간다.
+- NixOS에서는 복사본에 패키지와 같은 rpath(`SUBLINE_RPATH`)를 `patchelf`로 넣고, 설정 앱을 GSettings 스키마(`SUBLINE_SCHEMAS`)를 넣는 스크립트로 감싼다. 없으면 libEGL을 못 찾거나 색 고르기 대화상자가 죽는다. `subline-ime`은 `tools/dev/ime-data.sh`가 찾은 엔진의 디렉터리를 넣는 스크립트로 감싼다. 개발 셸 밖에서 부르면 스스로 `nix develop`으로 들어간다.
 - 세션이 `restart <바이너리>`를 알아야 한다: 한 번은 그런 빌드를 설치하고 다시 로그인한다.
 - `--no-build`는 마지막 빌드 그대로. `eval "$(tools/try.sh env)"` 뒤에 부르면 그 headless에 넣는다. 복사본은 셋만 남긴다.
 
@@ -595,6 +596,25 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 - 클립보드 기록: `tests/clipboard.rs`.
 - 특수문자와 이모지: `tests/symbols.rs`, 찾기의 차례는 `subline-symbols`의 단위 시험.
 - 한자: `tests/hanja.rs`. 시험 창(`Typing`)이 제 글을 알리는 앱, 늦게 알리는 앱, 알리지 않는 앱, 비밀번호 칸을 흉내 낸다.
+- 후보: `tests/candidates.rs`. 엔진 대신 `candidates` 요청으로 목록과 줄, 누르기와 넘기기, 셸 입력칸의 자리를 본다. `SUBLINE_CHECK_SHOTS=<디렉터리>`를 주면 찍은 그림을 거기에 남긴다.
+- 화상 키보드의 언어: 판 파일은 `subline-osk-layout`의 시험이 언어마다의 글자가 다 있는지 보고, `tests/osk_languages.rs`가 진짜 키보드에서 친다.
+- 조합 방식: `subline-languages`의 시험. `tests/words/<표>.tsv`의 한 줄이 치는 키와 나와야 할 글이다.
+
+### 변환 엔진의 시험
+
+`subline-ime`의 시험은 두 가지다.
+
+- **가짜 엔진**(`crates/ime/tests/helper.rs`): `subline-ime --fake`를 띄워 셸 쪽 연결(`Link`)과 프로토콜, 시간 제한, 죽었을 때, 배운 것 지우기를 본다. 엔진이 필요 없다. 글자를 치면 대문자로 조합하고 후보 셋을 주며, `1`–`3`은 고르기, Space는 변환, Enter는 넣기다. `!`는 도우미를 죽이고 `?`는 답을 멈춘다.
+- **진짜 엔진**(`crates/ime/tests/engines.rs`): `SUBLINE_IME_DATA`가 가리키는 디렉터리의 mozc와 librime으로 돈다. 없으면 건너뛴다고 말하고, `SUBLINE_IME_ALL=1`이면 하나라도 빠졌을 때 실패한다.
+
+```sh
+SUBLINE_IME_DATA=$(tools/dev/ime-data.sh) cargo nextest run -p subline-ime
+SUBLINE_IME_DATA=$(tools/dev/ime-data.sh) cargo test --release -p subline-ime --test engines -- --ignored --nocapture times
+```
+
+- `tools/dev/ime-data.sh`는 엔진이 있는 디렉터리를 출력한다: `SUBLINE_IME_DATA`, 없으면 nix로 만든 `target/ime-data`, nix가 없으면 `install.sh`가 둔 `/usr/local/share/subline/ime`이다.
+- 둘째 줄은 키마다 답이 오는 시간(쉬는 기계와 모든 코어가 바쁜 기계)과 메모리를 잰다.
+- 설치한 엔진이 되는지는 `subline-ime --probe`가 엔진마다 답한다.
 
 ### 둘러보기의 시험
 

@@ -25,6 +25,8 @@ What it does not do:
 
 ## The list
 
+It is the same list that shows a conversion engine's candidates by the cursor ([Languages and typing](languages.en.md#candidates)).
+
 - A row has a number, the Hanja, and its meaning and reading. A word has those of each character in turn: "큰 대 · 나라 한". Special characters are a grid nine across, with numbers on the cells of the chosen row.
 - It lies under the cursor, or above it where there is not enough room. It does not cover the top bar or the on-screen keyboard. In a tight place a page has fewer rows.
 - Hanja are drawn in a Korean font. Otherwise the Chinese or Japanese shape of the same code point would show.
