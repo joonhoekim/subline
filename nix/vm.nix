@@ -10,6 +10,7 @@
 }:
 
 let
+  engines = pkgs.callPackage ./ime-data.nix { };
   # What nix/package.nix installs next to the programs, and the programs of /srv/subline.
   session = pkgs.runCommandLocal "subline-vm-session" {
     src = lib.fileset.toSource {
@@ -23,11 +24,11 @@ let
     meta.mainProgram = "subline";
   } ''
     mkdir -p $out/bin
-    for bin in subline subline-settings; do
+    for bin in subline subline-settings subline-ime; do
       printf '#!/bin/sh\nexec /srv/subline/bin/%s "$@"\n' $bin > $out/bin/$bin
     done
     substitute $src/session/subline-session $out/bin/subline-session \
-      --replace-fail "exec subline " "exec /srv/subline/bin/subline "
+      --replace-fail "exec subline " "exec env SUBLINE_IME_DATA=${engines}/share/subline/ime /srv/subline/bin/subline "
     chmod 755 $out/bin/*
     install -Dm644 $src/session/subline.desktop -t $out/share/wayland-sessions
     substituteInPlace $out/share/wayland-sessions/subline.desktop --replace-fail "Exec=subline-session" "Exec=$out/bin/subline-session"

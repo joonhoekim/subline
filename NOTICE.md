@@ -26,6 +26,17 @@ Lenovo and Legion are trademarks of Lenovo. Microsoft and Surface are trademarks
 - The other files of `crates/languages/tests/words/` hold names from Unicode CLDR (`common/main`). Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
 - `crates/symbols/data/symbols.txt` is derived from Unicode CLDR 49.1 annotations (Korean and English) and from `emoji-test.txt` and `UnicodeData.txt` of Unicode 18.0. Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
 
+## Conversion engines
+
+`subline-ime` runs these as programs and libraries of their own; the packages of subline carry or name them unchanged, apart from the schemas being compiled. The licence texts are in `crates/ime/licenses/`, and the Nix package installs them in `share/doc/subline/engines/`. On Debian the engines are Debian's packages, with their own copyright files.
+
+- [mozc](https://github.com/google/mozc) (BSD-3-Clause), `mozc_server` alone, with the dictionary built into it: from IPAdic (NAIST, ICOT), Okinawa Dictionary (public domain), Japanese Usage Dictionary (BSD-2-Clause) and others, whose notices are in `mozc-credits.html`. `crates/ime/proto/` holds mozc's protocol definitions and `crates/ime/src/mozc/proto/` what is generated from them, under the same licence.
+- [librime](https://github.com/rime/librime) (BSD-3-Clause).
+- [OpenCC](https://github.com/BYVoid/OpenCC) (Apache-2.0), its conversion tables.
+- The rime schemas and dictionaries [luna-pinyin](https://github.com/rime/rime-luna-pinyin), [terra-pinyin](https://github.com/rime/rime-terra-pinyin), [bopomofo](https://github.com/rime/rime-bopomofo), [cangjie](https://github.com/rime/rime-cangjie), [stroke](https://github.com/rime/rime-stroke), [essay](https://github.com/rime/rime-essay) and [prelude](https://github.com/rime/rime-prelude) (LGPL-3.0). By their `AUTHORS`, they use data of Chewing (LGPL), OpenCC and the Android Pinyin IME (Apache-2.0), 萌典 (CC0-1.0) and CNS11643 (stroke), and cangjie comes from ibus-table (LGPL). `cangjie5.dict.yaml` itself says "GPL".
+- `luna_pinyin.dict.yaml` and `terra_pinyin.dict.yaml` also name [CC-CEDICT](https://cc-cedict.org/), published by MDBG, among the works they use; terra_pinyin gives its licence as [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- [rime-cantonese](https://github.com/rime/rime-cantonese) (CC-BY-4.0), by CanCLID, with its list of place names `jyut6ping3.maps`: data © OpenStreetMap and its contributors, under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
 ## Projects that informed the design
 
 subline's design looked at these projects for ideas and for how others solved the same problems. Little was taken over as is, and what was has been changed to fit.
