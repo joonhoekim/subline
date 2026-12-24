@@ -1,0 +1,8 @@
+현대 국어 사용 빈도 조사 결과 파일(텍스트 파일), 국립국어원
+https://www.korean.go.kr/front/etcData/etcDataView.do?mn_id=46&etc_seq=61
+
+공공누리 제1유형: 출처표시
+공공저작물 자유이용허락 표시 기준에 따라 저작물의 출처를 구체적으로 표시한 후 이용할 수 있습니다.
+https://www.kogl.or.kr/info/licenseType1.do
+
+words.txt는 이 자료의 단어와 빈도로 낱말을 고르고 순서를 정한 것입니다.

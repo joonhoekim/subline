@@ -2378,6 +2378,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-hanja"
+version = "0.1.0"
+
+[[package]]
 name = "subline-i18n"
 version = "0.1.0"
 dependencies = [
@@ -2461,6 +2465,13 @@ dependencies = [
  "subline-sysinfo",
  "subline-tutorial",
  "zbus",
+]
+
+[[package]]
+name = "subline-symbols"
+version = "0.1.0"
+dependencies = [
+ "subline-hangul",
 ]
 
 [[package]]

@@ -27,6 +27,9 @@ let
       ../Cargo.lock
       ../crates
       ../tools/session
+      # Installed with it: the data built in asks for its notices to go along.
+      ../NOTICE.md
+      ../LICENSE
       # The settings app's icon.
       ../tools/icons/io.github.joonhoekim.SublineSettings.svg
       # The lock-style examples subline-config's tests read.
@@ -97,6 +100,8 @@ rustPlatform.buildRustPackage {
     install -Dm644 tools/session/subline.portal -t $out/share/xdg-desktop-portal/portals
     install -Dm644 tools/session/subline-session.target -t $out/lib/systemd/user
     install -Dm644 tools/session/71-subline-touchpad.rules -t $out/lib/udev/rules.d
+    install -Dm644 LICENSE NOTICE.md -t $out/share/doc/subline
+    install -Dm644 crates/hanja/data/LICENSE-*.txt -t $out/share/doc/subline
   '';
 
   # EGL, xkbcommon, libpam (the lock screen) and libpulse-simple (key sounds) are opened at run time.

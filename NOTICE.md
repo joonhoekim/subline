@@ -18,6 +18,10 @@ Lenovo and Legion are trademarks of Lenovo. Microsoft and Surface are trademarks
 
 - `crates/compositor/tests/shaders/crt.frag` is derived from Maxim Samoliuk's Hyprland screen shader (MIT).
 - `crates/hangul/tests/libhangul-vectors.jsonl` holds test vectors produced by running [libhangul](https://github.com/libhangul/libhangul) (LGPL-2.1) with `tools/hangul-vectors/`; the Hangul automaton is checked against them.
+- `crates/hanja/data/characters.txt`, `words.txt` and `symbols.txt` are derived from the data of libhangul: `hanja.txt` (Copyright (c) 2005,2006 Choe Hwanjin) and `mssymbol.txt` (Copyright (c) 2005-2014 Choe Hwanjin), BSD-3-Clause; its text is in `crates/hanja/data/LICENSE-libhangul.txt`.
+- `crates/hanja/data/words.txt` also uses the word counts of 현대 국어 사용 빈도 조사, 국립국어원 (공공누리 제1유형: 출처표시), <https://www.korean.go.kr/front/etcData/etcDataView.do?mn_id=46&etc_seq=61>.
+- `crates/hanja/data/characters.txt` and `crates/hanja/tests/ksx1001.txt` use the Unihan database of Unicode 18.0. Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/hanja/data/LICENSE-unicode.txt`.
+- `crates/symbols/data/symbols.txt` is derived from Unicode CLDR 49.1 annotations (Korean and English) and from `emoji-test.txt` and `UnicodeData.txt` of Unicode 18.0. Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
 
 ## Projects that informed the design
 
