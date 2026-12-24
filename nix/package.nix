@@ -101,7 +101,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 tools/session/subline-session.target -t $out/lib/systemd/user
     install -Dm644 tools/session/71-subline-touchpad.rules -t $out/lib/udev/rules.d
     install -Dm644 LICENSE NOTICE.md -t $out/share/doc/subline
-    install -Dm644 crates/hanja/data/LICENSE-*.txt -t $out/share/doc/subline
+    install -Dm644 crates/{hanja,languages}/data/LICENSE-*.txt -t $out/share/doc/subline
   '';
 
   # EGL, xkbcommon, libpam (the lock screen) and libpulse-simple (key sounds) are opened at run time.

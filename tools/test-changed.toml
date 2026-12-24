@@ -224,6 +224,7 @@ paths = [
   "crates/compositor/src/protocols/virtual_keyboard.rs",
   "crates/osk-layout/",
   "crates/hangul/",
+  "crates/languages/",
 ]
 tests = [
   "osk",

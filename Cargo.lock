@@ -2402,6 +2402,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-languages"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "subline-desktop",
+ "subline-hangul",
+ "toml",
+ "xkbcommon",
+]
+
+[[package]]
 name = "subline-layout"
 version = "0.1.0"
 dependencies = [

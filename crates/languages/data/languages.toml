@@ -1,0 +1,1201 @@
+# The languages subline types: a row to add one, no code. Where a field is left out, it is the value
+# in brackets.
+#
+# code       as `keyboard.languages` writes it (BCP 47)
+# iso639     as xkeyboard-config's language lists write it (ISO 639-2)
+# name, english, script (ISO 15924)
+# short      for the bar, no two the same
+# sample     letters that a font for the language has and others may not
+# layout     the xkb layout where none is written; `layouts` [], others it is typed with
+# methods    [] the first is the default: "hangul", "telex", "vni", "mozc", a rime schema of
+#            src/language.rs, or a file of data/methods
+# optional   [] methods for those who ask, the layout alone being the default
+# region     [] what differs for the regions (or @modifiers) `names` of a locale: layout, method,
+#            compose, and zones as below
+# locales    [] other languages, or a language with its region, that mean this one
+# zones      [] time zones whose country writes mostly this language, which a US layout alone cannot type
+# compose    ["en_US.UTF-8"] the locale whose Compose table libX11 has for it
+# reviewed   [false] someone who writes the language has tried it
+
+version = 1
+
+# xkb layouts that type all of a to z without a modifier, by xkeyboard-config 2.48, and their variants
+# that do not; then variants that do of layouts that do not. tests/layouts.rs compares those used below.
+latin = [
+  "al", "at", "au", "ba", "be", "br", "bw", "ca", "cd", "ch", "cm", "cn", "cz", "de", "dk", "dz",
+  "ee", "es", "fi", "fo", "fr", "gb", "gh", "hr", "hu", "id", "ie", "is", "it", "jp", "ke", "kr",
+  "latam", "lt", "lv", "md", "me", "ml", "mt", "ng", "nl", "no", "nz", "ph", "pl", "pt", "ro",
+  "se", "si", "sk", "sn", "tg", "tr", "tw", "us", "vn", "za",
+]
+latin_not = [
+  "al(veqilharxhi)", "dz(ber)", "dz(ar)", "ba(unicode)", "ba(unicodeus)", "cn(mon_trad)",
+  "cn(mon_trad_todo)", "cn(mon_trad_xibe)", "cn(mon_trad_manchu)", "cn(mon_trad_galik)",
+  "cn(mon_todo_galik)", "cn(mon_manchu_galik)", "cn(tib)", "cn(tib_asciinum)", "cn(ug)",
+  "hr(unicode)", "hr(unicodeus)", "cz(ucw)", "cz(rus)", "cm(mmuock)", "gh(gillbt)", "gh(akan)",
+  "gh(avn)", "gh(ewe)", "gh(fula)", "gh(ga)", "gh(hausa)", "ng(hausa)", "ng(igbo)", "ng(yoruba)",
+  "us(chr)", "us(rus)", "ph(qwerty-bay)", "ph(capewell-dvorak-bay)", "ph(capewell-qwerf2k6-bay)",
+  "ph(colemak-bay)", "ph(dvorak-bay)", "fi(smi)", "fr(geo)", "ca(ike)", "de(ru)",
+  "id(melayu-phonetic)", "id(melayu-phoneticx)", "id(pegon-phonetic)", "id(javanese)", "ie(ogam)",
+  "it(geo)", "jp(kana)", "jp(mac)", "lv(fkey)", "lv(modern-cyr)", "lv(ergonomic)", "lv(adapted)",
+  "lt(ibm)", "md(gag)", "me(cyrillic)", "me(cyrillicyz)", "me(cyrillicalternatequotes)",
+  "me(latinunicode)", "me(latinunicodeyz)", "no(smi)", "no(smi_nodeadkeys)",
+  "pl(ru_phonetic_dvorak)", "pt(nativo-epo)", "br(nativo-epo)", "br(rus)", "ke(kik)", "se(swl)",
+  "se(smi)", "se(rus)",
+]
+latin_also = [
+  "iq(ku)", "iq(ku_alt)", "iq(ku_f)", "ma(french)", "ma(rif)", "sy(ku)", "sy(ku_alt)", "sy(ku_f)",
+  "by(latin)", "in(eng)", "kz(latin)", "ir(ku)", "ir(ku_alt)", "ir(ku_f)", "ru(ruchey_en)",
+  "ru(cv_latin)", "rs(latin)", "rs(latinalternatequotes)", "rs(latinyz)", "tm(alt)", "ua(crh)",
+  "ua(crh_f)", "ua(crh_alt)", "uz(latin)",
+]
+
+# Old names of the zones below, from tzdata's `backward`.
+[zone_aliases]
+"Asia/Chongqing" = "Asia/Shanghai"
+"Asia/Chungking" = "Asia/Shanghai"
+"Asia/Dacca" = "Asia/Dhaka"
+"Asia/Harbin" = "Asia/Shanghai"
+"Asia/Kashgar" = "Asia/Urumqi"
+"Asia/Katmandu" = "Asia/Kathmandu"
+"Asia/Macao" = "Asia/Macau"
+"Asia/Rangoon" = "Asia/Yangon"
+"Asia/Saigon" = "Asia/Ho_Chi_Minh"
+"Asia/Tel_Aviv" = "Asia/Jerusalem"
+"Asia/Ulan_Bator" = "Asia/Ulaanbaatar"
+"Egypt" = "Africa/Cairo"
+"Europe/Kiev" = "Europe/Kyiv"
+"Europe/Nicosia" = "Asia/Nicosia"
+"Europe/Uzhgorod" = "Europe/Kyiv"
+"Europe/Zaporozhye" = "Europe/Kyiv"
+"Hongkong" = "Asia/Hong_Kong"
+"Iran" = "Asia/Tehran"
+"Israel" = "Asia/Jerusalem"
+"Japan" = "Asia/Tokyo"
+"Libya" = "Africa/Tripoli"
+"PRC" = "Asia/Shanghai"
+"ROC" = "Asia/Taipei"
+"ROK" = "Asia/Seoul"
+"W-SU" = "Europe/Moscow"
+
+[[language]]
+code = "en"
+iso639 = "eng"
+name = "English"
+english = "English"
+short = "A"
+sample = "Aa"
+script = "Latn"
+layout = "us"
+layouts = ["gb", "us(altgr-intl)", "us(dvorak)"]
+reviewed = true
+
+[[language.region]]
+names = ["GB"]
+layout = "gb"
+
+[[language.region]]
+names = ["IE"]
+layout = "ie"
+
+[[language]]
+code = "zh-Hans"
+iso639 = "zho"
+name = "简体中文"
+english = "Chinese (Simplified)"
+short = "中"
+sample = "简体这"
+script = "Hans"
+layout = "us"
+layouts = ["cn"]
+methods = ["luna_pinyin_simp"]
+locales = ["zh"]
+zones = ["Asia/Shanghai", "Asia/Urumqi"]
+compose = "zh_CN.UTF-8"
+
+[[language]]
+code = "zh-Hant"
+iso639 = "zho"
+name = "繁體中文"
+english = "Chinese (Traditional)"
+short = "繁"
+sample = "繁體這"
+script = "Hant"
+layout = "us"
+layouts = ["tw"]
+methods = ["bopomofo_tw", "luna_pinyin_tw", "cangjie5"]
+locales = ["zh_TW", "zh_HK", "zh_MO"]
+zones = ["Asia/Taipei"]
+compose = "zh_TW.UTF-8"
+
+[[language.region]]
+names = ["HK", "MO"]
+method = "cangjie5"
+zones = ["Asia/Hong_Kong", "Asia/Macau"]
+
+[[language]]
+code = "yue"
+iso639 = "zho"
+name = "粵語"
+english = "Cantonese"
+short = "粵"
+sample = "粵嘅哋"
+script = "Hant"
+layout = "us"
+methods = ["jyut6ping3"]
+compose = "zh_HK.UTF-8"
+
+[[language]]
+code = "ja"
+iso639 = "jpn"
+name = "日本語"
+english = "Japanese"
+short = "あ"
+sample = "あア直"
+script = "Jpan"
+layout = "jp"
+layouts = ["us"]
+methods = ["mozc"]
+zones = ["Asia/Tokyo"]
+compose = "ja_JP.UTF-8"
+
+[[language]]
+code = "ko"
+iso639 = "kor"
+name = "한국어"
+english = "Korean"
+short = "한"
+sample = "한글"
+script = "Kore"
+layout = "us"
+layouts = ["kr"]
+methods = ["hangul"]
+zones = ["Asia/Seoul", "Asia/Pyongyang"]
+compose = "ko_KR.UTF-8"
+reviewed = true
+
+[[language]]
+code = "hi"
+iso639 = "hin"
+name = "हिन्दी"
+english = "Hindi"
+short = "हि"
+sample = "कष्टि"
+script = "Deva"
+layout = "in(hin-kagapa)"
+layouts = ["in"]
+optional = ["hi-phonetic"]
+
+[[language]]
+code = "bn"
+iso639 = "ben"
+name = "বাংলা"
+english = "Bengali"
+short = "বা"
+sample = "বাংলা"
+script = "Beng"
+layout = "bd(probhat)"
+layouts = ["bd", "in(ben_inscript)"]
+optional = ["bn-phonetic"]
+zones = ["Asia/Dhaka"]
+
+[[language.region]]
+names = ["IN"]
+layout = "in(ben_probhat)"
+
+[[language]]
+code = "mr"
+iso639 = "mar"
+name = "मराठी"
+english = "Marathi"
+short = "म"
+sample = "मराठी"
+script = "Deva"
+layout = "in(marathi)"
+layouts = ["in(mar-kagapa)"]
+optional = ["mr-phonetic"]
+
+[[language]]
+code = "te"
+iso639 = "tel"
+name = "తెలుగు"
+english = "Telugu"
+short = "తె"
+sample = "తెలుగు"
+script = "Telu"
+layout = "in(tel)"
+layouts = ["in(tel-kagapa)"]
+optional = ["te-phonetic"]
+
+[[language]]
+code = "ta"
+iso639 = "tam"
+name = "தமிழ்"
+english = "Tamil"
+short = "த"
+sample = "தமிழ்"
+script = "Taml"
+layout = "us"
+layouts = ["in(tamilnet)", "in(tam)"]
+methods = ["ta-tamil99", "ta-phonetic"]
+
+[[language]]
+code = "gu"
+iso639 = "guj"
+name = "ગુજરાતી"
+english = "Gujarati"
+short = "ગુ"
+sample = "ગુજરાતી"
+script = "Gujr"
+layout = "in(guj)"
+layouts = ["in(guj-kagapa)"]
+optional = ["gu-phonetic"]
+
+[[language]]
+code = "kn"
+iso639 = "kan"
+name = "ಕನ್ನಡ"
+english = "Kannada"
+short = "ಕ"
+sample = "ಕನ್ನಡ"
+script = "Knda"
+layout = "in(kan)"
+layouts = ["in(kan-kagapa)"]
+optional = ["kn-phonetic"]
+
+[[language]]
+code = "ml"
+iso639 = "mal"
+name = "മലയാളം"
+english = "Malayalam"
+short = "മ"
+sample = "മലയാളം"
+script = "Mlym"
+layout = "in(mal_enhanced)"
+layouts = ["in(mal)", "in(mal_lalitha)"]
+optional = ["ml-mozhi"]
+
+[[language]]
+code = "pa"
+iso639 = "pan"
+name = "ਪੰਜਾਬੀ"
+english = "Punjabi (Gurmukhi)"
+short = "ਪੰ"
+sample = "ਪੰਜਾਬੀ"
+script = "Guru"
+layout = "in(guru)"
+layouts = ["in(jhelum)"]
+optional = ["pa-phonetic"]
+
+[[language]]
+code = "pa-Arab"
+iso639 = "pan"
+name = "پنجابی"
+english = "Punjabi (Shahmukhi)"
+short = "پن"
+sample = "پنجاب"
+script = "Arab"
+layout = "pk"
+locales = ["pa_PK"]
+
+[[language]]
+code = "or"
+iso639 = "ori"
+name = "ଓଡ଼ିଆ"
+english = "Odia"
+short = "ଓ"
+sample = "ଓଡ଼ିଆ"
+script = "Orya"
+layout = "in(ori)"
+optional = ["or-phonetic"]
+
+[[language]]
+code = "as"
+iso639 = "asm"
+name = "অসমীয়া"
+english = "Assamese"
+short = "অ"
+sample = "অসমীয়া"
+script = "Beng"
+layout = "in(asm-kagapa)"
+layouts = ["in(ben_inscript)"]
+optional = ["as-phonetic"]
+
+[[language]]
+code = "ne"
+iso639 = "nep"
+name = "नेपाली"
+english = "Nepali"
+short = "ने"
+sample = "नेपाली"
+script = "Deva"
+layout = "np"
+zones = ["Asia/Kathmandu"]
+
+[[language]]
+code = "si"
+iso639 = "sin"
+name = "සිංහල"
+english = "Sinhala"
+short = "සි"
+sample = "සිංහල"
+script = "Sinh"
+layout = "lk"
+
+[[language]]
+code = "ur"
+iso639 = "urd"
+name = "اردو"
+english = "Urdu"
+short = "ار"
+sample = "اردوٹے"
+script = "Arab"
+layout = "pk"
+layouts = ["pk(urd-crulp)", "in(urd-phonetic)"]
+zones = ["Asia/Karachi"]
+
+[[language.region]]
+names = ["IN"]
+layout = "in(urd-phonetic)"
+
+[[language]]
+code = "sd"
+iso639 = "snd"
+name = "سنڌي"
+english = "Sindhi"
+short = "سن"
+sample = "سنڌي"
+script = "Arab"
+layout = "pk(snd)"
+
+[[language]]
+code = "ps"
+iso639 = "pus"
+name = "پښتو"
+english = "Pashto"
+short = "پښ"
+sample = "پښتو"
+script = "Arab"
+layout = "af(ps)"
+
+[[language]]
+code = "fa"
+iso639 = "fas"
+name = "فارسی"
+english = "Persian"
+short = "فا"
+sample = "فارسی"
+script = "Arab"
+layout = "ir"
+zones = ["Asia/Tehran"]
+
+[[language]]
+code = "ckb"
+iso639 = "kur"
+name = "کوردی"
+english = "Central Kurdish"
+short = "کو"
+sample = "کوردیۆ"
+script = "Arab"
+layout = "iq(ku_ara)"
+locales = ["ku_IQ"]
+
+[[language]]
+code = "ku"
+iso639 = "kur"
+name = "Kurdî"
+english = "Kurdish (Kurmanji)"
+short = "KU"
+sample = "Kêîşû"
+script = "Latn"
+layout = "tr(ku)"
+
+[[language]]
+code = "ar"
+iso639 = "ara"
+name = "العربية"
+english = "Arabic"
+short = "ع"
+sample = "عربي"
+script = "Arab"
+layout = "ara"
+layouts = ["ara(azerty)"]
+zones = [
+  "Africa/Cairo", "Africa/Tripoli", "Africa/Khartoum", "Asia/Amman", "Asia/Baghdad",
+  "Asia/Beirut", "Asia/Damascus", "Asia/Gaza", "Asia/Hebron", "Asia/Riyadh", "Asia/Kuwait",
+  "Asia/Bahrain", "Asia/Qatar", "Asia/Aden", "Asia/Muscat", "Asia/Dubai",
+]
+
+[[language.region]]
+names = ["DZ", "MA", "TN"]
+layout = "ara(azerty)"
+zones = ["Africa/Algiers", "Africa/Casablanca", "Africa/Tunis"]
+
+[[language]]
+code = "he"
+iso639 = "heb"
+name = "עברית"
+english = "Hebrew"
+short = "א"
+sample = "עברית"
+script = "Hebr"
+layout = "il"
+layouts = ["il(phonetic)"]
+locales = ["iw"]
+zones = ["Asia/Jerusalem"]
+
+[[language]]
+code = "ug"
+iso639 = "uig"
+name = "ئۇيغۇرچە"
+english = "Uyghur"
+short = "ئۇ"
+sample = "ئۇيغۇر"
+script = "Arab"
+layout = "cn(ug)"
+
+[[language]]
+code = "tr"
+iso639 = "tur"
+name = "Türkçe"
+english = "Turkish"
+short = "TR"
+sample = "ğışİ"
+script = "Latn"
+layout = "tr"
+layouts = ["tr(f)"]
+
+[[language]]
+code = "az"
+iso639 = "aze"
+name = "Azərbaycanca"
+english = "Azerbaijani"
+short = "AZ"
+sample = "əğı"
+script = "Latn"
+layout = "az"
+
+[[language]]
+code = "uz"
+iso639 = "uzb"
+name = "Oʻzbekcha"
+english = "Uzbek"
+short = "UZ"
+sample = "Oʻgʻ"
+script = "Latn"
+layout = "uz(latin)"
+layouts = ["uz"]
+
+[[language.region]]
+names = ["cyrillic"]
+layout = "uz"
+
+[[language]]
+code = "kk"
+iso639 = "kaz"
+name = "Қазақша"
+english = "Kazakh"
+short = "ҚА"
+sample = "қазәң"
+script = "Cyrl"
+layout = "kz"
+
+[[language]]
+code = "ky"
+iso639 = "kir"
+name = "Кыргызча"
+english = "Kyrgyz"
+short = "КЫ"
+sample = "кыргңү"
+script = "Cyrl"
+layout = "kg"
+
+[[language]]
+code = "tg"
+iso639 = "tgk"
+name = "Тоҷикӣ"
+english = "Tajik"
+short = "ТҶ"
+sample = "тоҷикӣ"
+script = "Cyrl"
+layout = "tj"
+
+[[language]]
+code = "tk"
+iso639 = "tuk"
+name = "Türkmençe"
+english = "Turkmen"
+short = "TK"
+sample = "çäňý"
+script = "Latn"
+layout = "tm"
+
+[[language]]
+code = "mn"
+iso639 = "mon"
+name = "Монгол"
+english = "Mongolian"
+short = "МО"
+sample = "монгөү"
+script = "Cyrl"
+layout = "mn"
+zones = ["Asia/Ulaanbaatar", "Asia/Hovd", "Asia/Choibalsan"]
+
+[[language]]
+code = "ru"
+iso639 = "rus"
+name = "Русский"
+english = "Russian"
+short = "РУ"
+sample = "русы"
+script = "Cyrl"
+layout = "ru"
+layouts = ["ru(phonetic)"]
+zones = [
+  "Europe/Kaliningrad", "Europe/Moscow", "Europe/Kirov", "Europe/Volgograd", "Europe/Astrakhan",
+  "Europe/Saratov", "Europe/Ulyanovsk", "Europe/Samara", "Asia/Yekaterinburg", "Asia/Omsk",
+  "Asia/Novosibirsk", "Asia/Barnaul", "Asia/Tomsk", "Asia/Novokuznetsk", "Asia/Krasnoyarsk",
+  "Asia/Irkutsk", "Asia/Chita", "Asia/Yakutsk", "Asia/Khandyga", "Asia/Vladivostok",
+  "Asia/Ust-Nera", "Asia/Magadan", "Asia/Sakhalin", "Asia/Srednekolymsk", "Asia/Kamchatka",
+  "Asia/Anadyr",
+]
+compose = "ru_RU.UTF-8"
+
+[[language]]
+code = "uk"
+iso639 = "ukr"
+name = "Українська"
+english = "Ukrainian"
+short = "УК"
+sample = "україєґ"
+script = "Cyrl"
+layout = "ua"
+zones = ["Europe/Kyiv"]
+
+[[language]]
+code = "be"
+iso639 = "bel"
+name = "Беларуская"
+english = "Belarusian"
+short = "БЕ"
+sample = "белўі"
+script = "Cyrl"
+layout = "by"
+zones = ["Europe/Minsk"]
+
+[[language]]
+code = "bg"
+iso639 = "bul"
+name = "Български"
+english = "Bulgarian"
+short = "БГ"
+sample = "българ"
+script = "Cyrl"
+layout = "bg(phonetic)"
+layouts = ["bg"]
+zones = ["Europe/Sofia"]
+
+[[language]]
+code = "sr"
+iso639 = "srp"
+name = "Српски"
+english = "Serbian"
+short = "СР"
+sample = "српђћ"
+script = "Cyrl"
+layout = "rs"
+layouts = ["rs(latin)"]
+zones = ["Europe/Belgrade"]
+compose = "sr_RS.UTF-8"
+
+[[language.region]]
+names = ["latin"]
+layout = "rs(latin)"
+
+[[language]]
+code = "mk"
+iso639 = "mkd"
+name = "Македонски"
+english = "Macedonian"
+short = "МК"
+sample = "макѓќ"
+script = "Cyrl"
+layout = "mk"
+zones = ["Europe/Skopje"]
+
+[[language]]
+code = "hr"
+iso639 = "hrv"
+name = "Hrvatski"
+english = "Croatian"
+short = "HR"
+sample = "čćđšž"
+script = "Latn"
+layout = "hr"
+
+[[language]]
+code = "bs"
+iso639 = "bos"
+name = "Bosanski"
+english = "Bosnian"
+short = "BS"
+sample = "čćđšž"
+script = "Latn"
+layout = "ba"
+
+[[language]]
+code = "sl"
+iso639 = "slv"
+name = "Slovenščina"
+english = "Slovenian"
+short = "SL"
+sample = "čšž"
+script = "Latn"
+layout = "si"
+
+[[language]]
+code = "el"
+iso639 = "ell"
+name = "Ελληνικά"
+english = "Greek"
+short = "Ελ"
+sample = "Ελληνά"
+script = "Grek"
+layout = "gr"
+layouts = ["gr(polytonic)"]
+zones = ["Europe/Athens", "Asia/Nicosia"]
+compose = "el_GR.UTF-8"
+
+[[language]]
+code = "es"
+iso639 = "spa"
+name = "Español"
+english = "Spanish"
+short = "ES"
+sample = "ñáü"
+script = "Latn"
+layout = "es"
+layouts = ["latam", "us(intl)"]
+
+[[language.region]]
+names = ["AR", "BO", "CL", "CO", "CR", "CU", "DO", "EC", "GT", "HN", "MX", "NI", "PA", "PE", "PR", "PY", "SV", "US", "UY", "VE"]
+layout = "latam"
+
+[[language]]
+code = "pt"
+iso639 = "por"
+name = "Português"
+english = "Portuguese"
+short = "PT"
+sample = "ãçé"
+script = "Latn"
+layout = "br"
+layouts = ["pt", "us(intl)"]
+compose = "pt_BR.UTF-8"
+
+[[language.region]]
+names = ["PT", "AO", "CV", "GW", "MO", "MZ", "ST", "TL"]
+layout = "pt"
+compose = "pt_PT.UTF-8"
+
+[[language]]
+code = "fr"
+iso639 = "fra"
+name = "Français"
+english = "French"
+short = "FR"
+sample = "éàçœ"
+script = "Latn"
+layout = "fr"
+layouts = ["fr(oss)", "ca", "be", "ch(fr)"]
+
+[[language.region]]
+names = ["CA"]
+layout = "ca"
+
+[[language.region]]
+names = ["BE"]
+layout = "be"
+
+[[language.region]]
+names = ["CH"]
+layout = "ch(fr)"
+
+[[language]]
+code = "de"
+iso639 = "deu"
+name = "Deutsch"
+english = "German"
+short = "DE"
+sample = "äöüß"
+script = "Latn"
+layout = "de"
+layouts = ["ch", "us(altgr-intl)"]
+
+[[language.region]]
+names = ["CH", "LI"]
+layout = "ch"
+
+[[language.region]]
+names = ["BE"]
+layout = "be"
+
+[[language]]
+code = "it"
+iso639 = "ita"
+name = "Italiano"
+english = "Italian"
+short = "IT"
+sample = "àèìòù"
+script = "Latn"
+layout = "it"
+
+[[language.region]]
+names = ["CH"]
+layout = "ch(fr)"
+
+[[language]]
+code = "nl"
+iso639 = "nld"
+name = "Nederlands"
+english = "Dutch"
+short = "NL"
+sample = "ëïĳ"
+script = "Latn"
+layout = "us(altgr-intl)"
+layouts = ["nl", "be"]
+
+[[language.region]]
+names = ["BE"]
+layout = "be"
+
+[[language]]
+code = "ca"
+iso639 = "cat"
+name = "Català"
+english = "Catalan"
+short = "CA"
+sample = "àçŀ"
+script = "Latn"
+layout = "es(cat)"
+layouts = ["es"]
+
+[[language]]
+code = "gl"
+iso639 = "glg"
+name = "Galego"
+english = "Galician"
+short = "GL"
+sample = "ñáí"
+script = "Latn"
+layout = "es"
+
+[[language]]
+code = "eu"
+iso639 = "eus"
+name = "Euskara"
+english = "Basque"
+short = "EU"
+sample = "ñç"
+script = "Latn"
+layout = "es"
+
+[[language]]
+code = "pl"
+iso639 = "pol"
+name = "Polski"
+english = "Polish"
+short = "PL"
+sample = "ąćęłńóśźż"
+script = "Latn"
+layout = "pl"
+
+[[language]]
+code = "cs"
+iso639 = "ces"
+name = "Čeština"
+english = "Czech"
+short = "CS"
+sample = "čďěňřšťůž"
+script = "Latn"
+layout = "cz"
+layouts = ["cz(qwerty)"]
+compose = "cs_CZ.UTF-8"
+
+[[language]]
+code = "sk"
+iso639 = "slk"
+name = "Slovenčina"
+english = "Slovak"
+short = "SK"
+sample = "áčďľňŕšťž"
+script = "Latn"
+layout = "sk"
+layouts = ["sk(qwerty)"]
+
+[[language]]
+code = "hu"
+iso639 = "hun"
+name = "Magyar"
+english = "Hungarian"
+short = "HU"
+sample = "áéőű"
+script = "Latn"
+layout = "hu"
+
+[[language]]
+code = "ro"
+iso639 = "ron"
+name = "Română"
+english = "Romanian"
+short = "RO"
+sample = "ăâîșț"
+script = "Latn"
+layout = "ro"
+
+[[language]]
+code = "sq"
+iso639 = "sqi"
+name = "Shqip"
+english = "Albanian"
+short = "SQ"
+sample = "ëç"
+script = "Latn"
+layout = "al"
+
+[[language]]
+code = "sv"
+iso639 = "swe"
+name = "Svenska"
+english = "Swedish"
+short = "SV"
+sample = "åäö"
+script = "Latn"
+layout = "se"
+
+[[language]]
+code = "da"
+iso639 = "dan"
+name = "Dansk"
+english = "Danish"
+short = "DA"
+sample = "æøå"
+script = "Latn"
+layout = "dk"
+
+[[language]]
+code = "nb"
+iso639 = "nob"
+name = "Norsk"
+english = "Norwegian"
+short = "NO"
+sample = "æøå"
+script = "Latn"
+layout = "no"
+locales = ["no", "nn"]
+
+[[language]]
+code = "fi"
+iso639 = "fin"
+name = "Suomi"
+english = "Finnish"
+short = "FI"
+sample = "äöå"
+script = "Latn"
+layout = "fi"
+compose = "fi_FI.UTF-8"
+
+[[language]]
+code = "is"
+iso639 = "isl"
+name = "Íslenska"
+english = "Icelandic"
+short = "IS"
+sample = "ðþæö"
+script = "Latn"
+layout = "is"
+
+[[language]]
+code = "et"
+iso639 = "est"
+name = "Eesti"
+english = "Estonian"
+short = "ET"
+sample = "äõöüšž"
+script = "Latn"
+layout = "ee"
+
+[[language]]
+code = "lv"
+iso639 = "lav"
+name = "Latviešu"
+english = "Latvian"
+short = "LV"
+sample = "āčēģīķļņšūž"
+script = "Latn"
+layout = "lv"
+
+[[language]]
+code = "lt"
+iso639 = "lit"
+name = "Lietuvių"
+english = "Lithuanian"
+short = "LT"
+sample = "ąčęėįšųūž"
+script = "Latn"
+layout = "lt"
+
+[[language]]
+code = "ga"
+iso639 = "gle"
+name = "Gaeilge"
+english = "Irish"
+short = "GA"
+sample = "áéíóú"
+script = "Latn"
+layout = "ie"
+layouts = ["gb"]
+
+[[language]]
+code = "hy"
+iso639 = "hye"
+name = "Հայերեն"
+english = "Armenian"
+short = "Հ"
+sample = "հայերեն"
+script = "Armn"
+layout = "am(phonetic)"
+layouts = ["am(eastern)"]
+zones = ["Asia/Yerevan"]
+
+[[language]]
+code = "ka"
+iso639 = "kat"
+name = "ქართული"
+english = "Georgian"
+short = "ქა"
+sample = "ქართული"
+script = "Geor"
+layout = "ge"
+zones = ["Asia/Tbilisi"]
+
+[[language]]
+code = "vi"
+iso639 = "vie"
+name = "Tiếng Việt"
+english = "Vietnamese"
+short = "VI"
+sample = "ệươăđ"
+script = "Latn"
+layout = "us"
+layouts = ["vn"]
+methods = ["telex", "vni"]
+zones = ["Asia/Ho_Chi_Minh"]
+
+[[language]]
+code = "th"
+iso639 = "tha"
+name = "ไทย"
+english = "Thai"
+short = "ก"
+sample = "ไทยที่"
+script = "Thai"
+layout = "th"
+layouts = ["th(pat)"]
+zones = ["Asia/Bangkok"]
+compose = "th_TH.UTF-8"
+
+[[language]]
+code = "lo"
+iso639 = "lao"
+name = "ລາວ"
+english = "Lao"
+short = "ລ"
+sample = "ລາວ"
+script = "Laoo"
+layout = "la"
+zones = ["Asia/Vientiane"]
+
+[[language]]
+code = "km"
+iso639 = "khm"
+name = "ខ្មែរ"
+english = "Khmer"
+short = "ខ"
+sample = "ខ្មែរ"
+script = "Khmr"
+layout = "kh"
+zones = ["Asia/Phnom_Penh"]
+compose = "km_KH.UTF-8"
+
+[[language]]
+code = "my"
+iso639 = "mya"
+name = "မြန်မာ"
+english = "Burmese"
+short = "မ"
+sample = "မြန်မာ"
+script = "Mymr"
+layout = "mm"
+zones = ["Asia/Yangon"]
+
+[[language]]
+code = "bo"
+iso639 = "bod"
+name = "བོད་སྐད"
+english = "Tibetan"
+short = "བོ"
+sample = "བོད་སྐད"
+script = "Tibt"
+layout = "cn(tib)"
+
+[[language]]
+code = "dz"
+iso639 = "dzo"
+name = "རྫོང་ཁ"
+english = "Dzongkha"
+short = "རྫ"
+sample = "རྫོང་ཁ"
+script = "Tibt"
+layout = "bt"
+
+[[language]]
+code = "id"
+iso639 = "ind"
+name = "Indonesia"
+english = "Indonesian"
+short = "ID"
+sample = "Aa"
+script = "Latn"
+layout = "us"
+
+[[language]]
+code = "ms"
+iso639 = "msa"
+name = "Melayu"
+english = "Malay"
+short = "MS"
+sample = "Aa"
+script = "Latn"
+layout = "us"
+
+[[language]]
+code = "fil"
+iso639 = "fil"
+name = "Filipino"
+english = "Filipino"
+short = "PH"
+sample = "ñAa"
+script = "Latn"
+layout = "us"
+layouts = ["ph"]
+locales = ["tl"]
+
+[[language]]
+code = "jv"
+iso639 = "jav"
+name = "Jawa"
+english = "Javanese"
+short = "JV"
+sample = "éè"
+script = "Latn"
+layout = "us"
+
+[[language]]
+code = "sw"
+iso639 = "swa"
+name = "Kiswahili"
+english = "Swahili"
+short = "SW"
+sample = "Aa"
+script = "Latn"
+layout = "us"
+layouts = ["ke"]
+
+[[language]]
+code = "am"
+iso639 = "amh"
+name = "አማርኛ"
+english = "Amharic"
+short = "አ"
+sample = "አማርኛ"
+script = "Ethi"
+layout = "us"
+layouts = ["et"]
+methods = ["am-sera"]
+compose = "am_ET.UTF-8"
+
+[[language]]
+code = "ti"
+iso639 = "tir"
+name = "ትግርኛ"
+english = "Tigrinya"
+short = "ት"
+sample = "ትግርኛ"
+script = "Ethi"
+layout = "us"
+layouts = ["et"]
+methods = ["ti-sera"]
+compose = "am_ET.UTF-8"
+
+[[language]]
+code = "ha"
+iso639 = "hau"
+name = "Hausa"
+english = "Hausa"
+short = "HA"
+sample = "ɓɗƙƴ"
+script = "Latn"
+layout = "ng(hausa)"
+
+[[language]]
+code = "yo"
+iso639 = "yor"
+name = "Yorùbá"
+english = "Yoruba"
+short = "YO"
+sample = "ẹọṣ"
+script = "Latn"
+layout = "ng(yoruba)"
+
+[[language]]
+code = "ig"
+iso639 = "ibo"
+name = "Igbo"
+english = "Igbo"
+short = "IG"
+sample = "ịọụṅ"
+script = "Latn"
+layout = "ng(igbo)"
+
+[[language]]
+code = "zu"
+iso639 = "zul"
+name = "isiZulu"
+english = "Zulu"
+short = "ZU"
+sample = "Aa"
+script = "Latn"
+layout = "us"
+layouts = ["za"]
+
+[[language]]
+code = "af"
+iso639 = "afr"
+name = "Afrikaans"
+english = "Afrikaans"
+short = "AF"
+sample = "êëï"
+script = "Latn"
+layout = "us(altgr-intl)"
+layouts = ["za"]
+
+[[language]]
+code = "eo"
+iso639 = "epo"
+name = "Esperanto"
+english = "Esperanto"
+short = "EO"
+sample = "ĉĝĥĵŝŭ"
+script = "Latn"
+layout = "epo"
+layouts = ["us(altgr-intl)"]
