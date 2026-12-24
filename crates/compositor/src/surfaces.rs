@@ -415,6 +415,8 @@ pub enum SurfaceId {
     /// The grid's map for a moment after a move, and a window carried into the next cell: over
     /// the windows, fullscreen ones too, and what the cells show.
     MoveMap,
+    /// The Hanja for what is typed, by the text cursor.
+    Hanja,
     Osk,
     /// Under the keyboard on the display it is up on, with only the top bar and its panels over it:
     /// the input pad.
@@ -500,22 +502,23 @@ pub const SURFACES: &[Surface] = &[
     row(Launch, Some("banner+launch"), None, None, Some(3)),
     row(Tour, None, Some(7), None, Some(11)),
     row(MoveMap, Some("moves"), None, Some(6), None),
-    row(Osk, Some("osk"), Some(10), None, Some(0)),
+    row(Hanja, None, Some(10), None, Some(15)),
+    row(Osk, Some("osk"), Some(11), None, Some(0)),
     row(InputPad, Some("input pad"), None, None, None),
-    row(Modal, Some("modal"), Some(11), None, Some(2)),
-    row(Dock, Some("dock"), Some(12), Some(3), None),
-    row(Pip, Some("pip"), Some(13), None, Some(6)),
-    row(DrawerHome, None, Some(14), None, None),
-    row(DrawerBar, None, Some(15), None, None),
-    row(Drawer, Some("drawer"), Some(16), None, Some(13)),
+    row(Modal, Some("modal"), Some(12), None, Some(2)),
+    row(Dock, Some("dock"), Some(13), Some(3), None),
+    row(Pip, Some("pip"), Some(14), None, Some(6)),
+    row(DrawerHome, None, Some(15), None, None),
+    row(DrawerBar, None, Some(16), None, None),
+    row(Drawer, Some("drawer"), Some(17), None, Some(13)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(17), None, None),
-    row(Home, Some("home"), Some(19), None, Some(1)),
+    row(Top, Some("top"), Some(18), None, None),
+    row(Home, Some("home"), Some(20), None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(18), Some(5), None),
-    row(Overview, Some("overview"), Some(20), Some(2), None),
-    row(Windows, None, Some(21), Some(4), Some(8)),
+    row(Tiles, None, Some(19), Some(5), None),
+    row(Overview, Some("overview"), Some(21), Some(2), None),
+    row(Windows, None, Some(22), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -622,6 +625,7 @@ impl Subline {
                         .kind
                         .is_some()
             }
+            Hanja => self.hanja_covers(here, pos),
             Osk => self.osk_under(pos) || self.osk.menu.is_open(),
             TopBar => self.ssh_menu_covers(here),
             Dock => self.dock_takes(here, pos),
@@ -678,6 +682,7 @@ impl Subline {
             Home => {
                 self.home_wheel(None, delta);
             }
+            Hanja => self.hanja_wheel(delta),
             Dock => self.dock_wheel(here, delta),
             Overview => self.overview_wheel(pos, delta),
             Modal => self.greeter_wheel(here, delta),
@@ -734,6 +739,7 @@ impl Subline {
                 let keys = matches!(event, TouchEvent::Down { x, y, .. } if self.join.up_on(&here.output) || (self.osk_under(here.at(x, y)) && !self.panel_covers(here, here.at(x, y))));
                 !keys && self.displays.list[here.display].desk.shell.panel.claims(event)
             }),
+            Hanja => here.is_some_and(|here| self.hanja_claims(here, event)),
             Osk => self.osk_claims(event),
             TopBar => here.is_some_and(|here| self.ssh_menu_claims(here, event)),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
@@ -761,6 +767,7 @@ impl Subline {
             (Tour, Some(here)) => self.parts(here, |p| p.tour.touch(&mut p.cx, p.paint, event)),
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
+            (Hanja, Some(here)) => self.hanja_touch(here, event),
             (Osk, _) => self.osk_touch(t_us, event),
             (TopBar, Some(here)) => self.ssh_menu_touch(here, event),
             (Modal, here) if self.modal() == Some(ModalKind::Lock) => {
@@ -836,6 +843,7 @@ impl Subline {
                 Picker => self.picker_tick(),
                 Join => self.join_tick(now),
                 EdgeMode => self.edge_mode_tick(now),
+                Hanja => self.hanja_tick(),
                 Tour => self.tour_tick(now),
                 Pip => self.pip_tick(now),
                 Drawer => self.drawers_tick(now),
@@ -962,6 +970,7 @@ impl Subline {
                     }));
                     elements.extend(self.carried_elements(here, renderer, scale));
                 }
+                Hanja => elements.extend(self.hanja_elements(here, renderer, scale)),
                 Osk => {
                     // Down, it will most likely come up first on the first touch display.
                     if here.osk
@@ -1089,8 +1098,8 @@ mod tests {
             stack,
             [
                 Cursor, DragIcon, Osd, Switcher, EdgeMode, Chooser, Capture, Picker, Join, Overlay,
-                TopBar, Panel, Banner, Launch, Tour, MoveMap, Osk, InputPad, Modal, Dock, Pip,
-                DrawerHome, DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                TopBar, Panel, Banner, Launch, Tour, MoveMap, Hanja, Osk, InputPad, Modal, Dock,
+                Pip, DrawerHome, DrawerBar, Drawer, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
@@ -1098,8 +1107,8 @@ mod tests {
             claim_order(),
             [
                 EdgeMode, Chooser, Capture, Picker, Join, TopBar, Banner, Tour, Panel, Overlay,
-                Osk, Modal, Dock, Pip, DrawerHome, DrawerBar, Drawer, Top, Tiles, Home, Overview,
-                Windows
+                Hanja, Osk, Modal, Dock, Pip, DrawerHome, DrawerBar, Drawer, Top, Tiles, Home,
+                Overview, Windows
             ]
         );
         let modal: Vec<SurfaceId> = claim_order()
@@ -1122,7 +1131,7 @@ mod tests {
             ticks(),
             [
                 Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker,
-                Tour, Join, Drawer, EdgeMode
+                Tour, Join, Drawer, EdgeMode, Hanja
             ]
         );
         let drawn_in_modal: Vec<SurfaceId> =

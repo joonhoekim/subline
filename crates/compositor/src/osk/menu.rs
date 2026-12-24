@@ -19,15 +19,18 @@ use crate::{
 pub enum Item {
     /// An input method: Hangul, or Latin letters.
     Language { hangul: bool },
+    /// The Hanja for what is before the cursor.
+    Hanja,
     /// The symbols panel.
     Symbols,
     /// The settings app's keyboard page.
     Settings,
 }
 
-const ITEMS: [Item; 4] = [
+const ITEMS: [Item; 5] = [
     Item::Language { hangul: true },
     Item::Language { hangul: false },
+    Item::Hanja,
     Item::Symbols,
     Item::Settings,
 ];
@@ -64,6 +67,7 @@ impl Item {
         match self {
             Self::Language { hangul: true } => tr!("osk-menu-hangul"),
             Self::Language { hangul: false } => tr!("osk-menu-latin"),
+            Self::Hanja => tr!("osk-menu-hanja"),
             Self::Symbols => tr!("osk-menu-symbols"),
             Self::Settings => tr!("osk-menu-settings"),
         }
@@ -74,6 +78,7 @@ impl Item {
         match self {
             Self::Language { hangul: true } => "hangul",
             Self::Language { hangul: false } => "latin",
+            Self::Hanja => "hanja",
             Self::Symbols => "symbols",
             Self::Settings => "settings",
         }
@@ -83,14 +88,14 @@ impl Item {
     fn mark(self, s: &Subline) -> Option<bool> {
         match self {
             Self::Language { hangul } => (s.osk_hangul() == hangul).then_some(true),
-            Self::Symbols | Self::Settings => None,
+            Self::Hanja | Self::Symbols | Self::Settings => None,
         }
     }
 
     /// Behind the lock and over a password there is no choice of input method (it is Latin), nor
-    /// the settings app.
+    /// the settings app. Hanja are offered while there are some.
     fn shown(self, s: &Subline) -> bool {
-        !s.osk_secret()
+        !s.osk_secret() && (self != Self::Hanja || s.hanja_ready())
     }
 }
 
@@ -180,6 +185,9 @@ impl Subline {
                 self.osk_press(Action::Language)
             }
             Item::Language { .. } => {}
+            Item::Hanja => {
+                self.hanja_toggle();
+            }
             Item::Symbols => self.symbols_toggle(),
             Item::Settings => self.open_settings(Some("osk")),
         }

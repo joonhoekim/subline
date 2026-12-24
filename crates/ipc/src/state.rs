@@ -429,6 +429,9 @@ pub struct ShellState {
     /// The symbols panel, while it is out on the focused display, at rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbols: Option<SymbolsState>,
+    /// The Hanja list, while it is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hanja: Option<HanjaState>,
     /// Windows that asked for attention, by id, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attention: Vec<u64>,
@@ -761,6 +764,27 @@ pub struct SymbolsState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SymbolCell {
     pub text: String,
+    pub chosen: bool,
+    /// x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HanjaState {
+    /// The page shown, from 1, and how many there are.
+    pub page: usize,
+    pub pages: usize,
+    /// What the page has, the first with number 1.
+    pub rows: Vec<HanjaRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HanjaRow {
+    /// What it types: Hanja, or a special character.
+    pub text: String,
+    /// The meaning and reading of each character; empty for a special character.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
     pub chosen: bool,
     /// x, y, width, height in logical pixels from the display's corner.
     pub rect: [i32; 4],

@@ -574,6 +574,7 @@ CPU를 오래 채우는 일(커널 빌드) 동안 잠금이 답하지 않거나,
 - 컬러 피커: `tests/picker.rs`, 셰이더 아래의 색은 `tests/gpu.rs`.
 - 클립보드 기록: `tests/clipboard.rs`.
 - 특수문자와 이모지: `tests/symbols.rs`, 찾기의 차례는 `subline-symbols`의 단위 시험.
+- 한자: `tests/hanja.rs`. 시험 창(`Typing`)이 제 글을 알리는 앱, 늦게 알리는 앱, 알리지 않는 앱, 비밀번호 칸을 흉내 낸다.
 
 ### 둘러보기의 시험
 

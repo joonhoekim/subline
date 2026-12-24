@@ -17,6 +17,7 @@ graph LR
   osk["subline-osk-layout"]
   hangul["subline-hangul"]
   symbols["subline-symbols"]
+  hanja["subline-hanja"]
   sysinfo["subline-sysinfo"]
   i18n["subline-i18n"]
   layoutc["subline-layout"]
@@ -32,7 +33,7 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & symbols & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
   settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
@@ -56,6 +57,7 @@ graph LR
 | `subline-osk-layout` | On-screen keyboard layouts and hit testing, shape files, built-in layouts |
 | `subline-hangul` | The Dubeolsik automaton |
 | `subline-symbols` | The table of symbols and emoji, and the search by name |
+| `subline-hanja` | The Hanja dictionary: looking up the Hangul before the cursor, a character's meaning and reading, the special characters of a consonant |
 | `subline-sysinfo` | Reading /proc, sysfs and the record of logins (wtmp) |
 | `subline-i18n` | Choosing the language, Fluent catalogs, `tr!` |
 | `subline-layout` | The layout `Layout<W>` (the cells of a grid and each cell's tiling `Tiling<W>`: binary splits `bsp`, main tile `main_tiles`), the tiling policy `Policy` that the config gives, the session's saved format and restore rules, the arrangement |
@@ -147,7 +149,7 @@ graph TB
     shell["shell.rs view state"]
     screens1["home/·overview/·scene.rs·tiles.rs·empty.rs<br/>dock/·top_bar.rs·status.rs"]
     panel["panel.rs·panel/·notify/·control_center/"]
-    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols"]
+    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols·hanja/"]
     modal["greeter.rs·lock/"]
     layers["layers.rs"]
   end
@@ -330,10 +332,11 @@ sequenceDiagram
 3. Edge mode (`edge_mode_key`): it has the direction keys and the rest, and at another binding it closes and passes it on
 4. A surface that inhibits shortcuts (keyboard-shortcuts-inhibit): straight to the app
 5. A sheet open over the shell (`sheet_key`): the window switcher comes before bindings, other sheets get only keys that have no binding
-6. App shortcuts (`portal/shortcuts.rs`)
-7. Bindings (`action.rs`). If the keyboard owner is a layer, straight to the app after this
-8. The shell's keys (`shell_key`: an open panel, the home (in an empty drawer too) and the overview)
-9. Text (`text_key`): the owner (`text_owner()`) is one of the shell text field (always the built-in Hangul), an external input method, the built-in Hangul, and the app.
+6. The open Hanja list (`hanja_key`): of the keys without a binding, those that choose and turn pages. Any other key closes it and goes on
+7. App shortcuts (`portal/shortcuts.rs`)
+8. Bindings (`action.rs`). If the keyboard owner is a layer, straight to the app after this
+9. The shell's keys (`shell_key`: an open panel, the home (in an empty drawer too) and the overview)
+10. Text (`text_key`): the owner (`text_owner()`) is one of the shell text field (always the built-in Hangul), an external input method, the built-in Hangul, and the app.
 
 If a grab disappears while holding a key, the release of that key goes to the app: the app has to let go of the modifier that the input method gave back.
 

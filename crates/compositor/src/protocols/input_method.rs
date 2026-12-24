@@ -113,6 +113,25 @@ impl InputMethod {
     }
 }
 
+/// Where a popup by the text cursor may go: the display and its view, the corner of the window's
+/// surface, and the line it ends over.
+struct TextPlace {
+    output: Output,
+    view: Rectangle<i32, Logical>,
+    origin: Point<i32, Logical>,
+    bottom: i32,
+    /// From the surface's corner, where the app tells it.
+    cursor: Option<Rectangle<i32, Logical>>,
+}
+
+/// The text cursor on the screen, and the room around it under the top bar and over the on-screen
+/// keyboard.
+pub struct TextCursor {
+    pub output: Output,
+    pub at: Rectangle<i32, Logical>,
+    pub room: Rectangle<i32, Logical>,
+}
+
 impl Subline {
     /// Whether the outside input method composes for apps rather than the built-in one.
     pub fn input_method_external(&self) -> bool {
@@ -221,29 +240,13 @@ impl Subline {
         }
     }
 
-    /// The window the input method's popups belong to: the one holding the active text input.
-    /// Puts each popup under the text cursor, above it if there is no room below (the display's
-    /// bottom or the on-screen keyboard), kept inside the display sideways.
-    pub fn input_popups_place(&mut self) {
-        let Some(window) = self.input_popup_window() else {
-            return;
-        };
-        let cursor = self
-            .text_inputs
-            .active()
-            .and_then(|(_, c)| c)
-            .unwrap_or_default();
-        let Some(output) = self.display_showing(&window) else {
-            return;
-        };
-        let (Some(view), Some(geometry)) = (
-            self.space.output_geometry(&output),
-            self.space.element_geometry(&window),
-        ) else {
-            return;
-        };
-        let origin = geometry.loc - window.geometry().loc;
-        let at_cursor = origin + cursor.loc;
+    /// Where `window`, holding the active text input, is for a popup by its text cursor.
+    fn text_place(&self, window: &Window) -> Option<TextPlace> {
+        let output = self.display_showing(window)?;
+        let view = self.space.output_geometry(&output)?;
+        let origin = self.space.element_geometry(window)?.loc - window.geometry().loc;
+        let cursor = self.text_inputs.active().and_then(|(_, c)| c);
+        let at_cursor = origin + cursor.unwrap_or_default().loc;
         let mut bottom = view.loc.y + view.size.h;
         if self.osk.is_up()
             && let Some(top) = self
@@ -252,6 +255,55 @@ impl Subline {
         {
             bottom = bottom.min(top);
         }
+        Some(TextPlace {
+            output,
+            view,
+            origin,
+            bottom,
+            cursor,
+        })
+    }
+
+    /// Of an app that does not tell its cursor, the middle of the room's bottom.
+    pub fn text_cursor_place(&self) -> Option<TextCursor> {
+        let window = self.window_for_surface(self.text_inputs.focus()?)?;
+        let place = self.text_place(&window)?;
+        let top = place.view.loc.y + self.insets_of(&place.output).top;
+        let room = Rectangle::new(
+            (place.view.loc.x, top).into(),
+            (place.view.size.w, (place.bottom - top).max(0)).into(),
+        );
+        let at = match place.cursor {
+            Some(cursor) => Rectangle::new(place.origin + cursor.loc, cursor.size),
+            None => Rectangle::new(
+                (room.loc.x + room.size.w / 2, place.bottom).into(),
+                Default::default(),
+            ),
+        };
+        Some(TextCursor {
+            output: place.output,
+            at,
+            room,
+        })
+    }
+
+    /// Puts each of the input method's popups under the text cursor, above it if there is no room
+    /// below (the display's bottom or the on-screen keyboard), kept inside the display sideways.
+    pub fn input_popups_place(&mut self) {
+        let Some(window) = self.input_popup_window() else {
+            return;
+        };
+        let Some(TextPlace {
+            output,
+            view,
+            origin,
+            bottom,
+            cursor,
+        }) = self.text_place(&window)
+        else {
+            return;
+        };
+        let cursor = cursor.unwrap_or_default();
         for popup in &mut self.input_method.popups {
             let size = bbox_from_surface_tree(&popup.surface, (0, 0)).size;
             let mut at = Point::from((cursor.loc.x, cursor.loc.y + cursor.size.h));
@@ -290,7 +342,7 @@ impl Subline {
         }
     }
 
-    /// The window the input method's popups go with.
+    /// The window the input method's popups belong to: the one holding the active text input.
     pub fn input_popup_window(&self) -> Option<Window> {
         if !self.input_method.active() || self.input_method.popups.is_empty() {
             return None;

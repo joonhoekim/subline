@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// Whether a key (evdev) only changes what the others do: Ctrl, Shift, Alt, Caps Lock, Super.
+pub fn is_modifier(evdev: u32) -> bool {
+    matches!(evdev, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126)
+}
+
 impl Subline {
     /// Finishes the syllable being composed where it was typed: before focus moves, and before a
     /// click or tap that may move the cursor.
@@ -10,6 +15,7 @@ impl Subline {
         if !rest.is_empty() {
             self.type_text(&rest, "");
         }
+        self.hanja_forget();
     }
 
     /// A physical key on its way to the app: the OSK's Hangul state and automaton serve the
@@ -26,8 +32,12 @@ impl Subline {
             self.osk.board.set_hangul(hangul);
             return true;
         }
-        const MODIFIERS: [u32; 9] = [29, 42, 54, 56, 58, 97, 100, 125, 126];
-        if MODIFIERS.contains(&evdev) || !self.typing() {
+        // Some layouts have no keysym for the key's own code. Either may be right Ctrl's, a modifier
+        // by its place.
+        if sym == Keysym::Hangul_Hanja || (evdev == KEY_HANJA && sym == Keysym::NoSymbol) {
+            return self.hanja_toggle();
+        }
+        if is_modifier(evdev) || !self.typing() {
             return false;
         }
         let letter = us_char(evdev, mods.shift).filter(|c| c.is_ascii_alphabetic());
@@ -605,6 +615,7 @@ impl Subline {
     }
 
     pub(super) fn osk_tap_key(&mut self, code: u32, shift: bool) {
+        self.hanja_forget();
         let mut keys: Vec<u32> = self.osk.board.mods.active().map(|m| m.evdev()).collect();
         if shift || self.osk.board.shifted() {
             keys.push(code::LEFTSHIFT);
@@ -620,7 +631,7 @@ impl Subline {
         }
     }
 
-    pub(super) fn osk_send(&mut self, evdev: u32, state: KeyState) {
+    pub(crate) fn osk_send(&mut self, evdev: u32, state: KeyState) {
         tracing::debug!(evdev, ?state, "osk key");
         self.key_input(
             Keycode::new(evdev + 8),

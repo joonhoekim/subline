@@ -380,6 +380,13 @@ read = true
 ko = "특수문자와 이모지: \"화살표\"나 \"하트\"처럼 이름을 쳐서 찾고, 고르면 쓰던 글에 바로 들어가요. 화상 키보드에서는 언어 키를 길게 눌러 열어요."
 en = "Symbols and emoji: type a name such as \"arrow\" or \"heart\" to find one, and choosing it types it where you were writing. On the on-screen keyboard, a long press on the language key opens it."
 
+[[chapter.step]]
+id = "hanja"
+action = "hanja"
+read = true
+ko = "한자: 한글을 치고 바로 한자 키나 이 단축키를 누르면 커서 옆에 뜻과 음이 붙은 한자가 나와요. 숫자나 Enter로 골라요. ㅁ 같은 자음만 치고 누르면 ※나 ☆ 같은 특수문자가 나와요."
+en = "Hanja: right after typing Hangul, the Hanja key or this shortcut lists its Hanja by the cursor with their meanings. Choose with a number or Enter. After a lone consonant such as ㅁ it lists special characters such as ※ and ☆."
+
 [[chapter]]
 id = "settings"
 ko = "설정과 꾸미기"

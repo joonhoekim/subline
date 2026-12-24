@@ -17,6 +17,7 @@ graph LR
   osk["subline-osk-layout"]
   hangul["subline-hangul"]
   symbols["subline-symbols"]
+  hanja["subline-hanja"]
   sysinfo["subline-sysinfo"]
   i18n["subline-i18n"]
   layoutc["subline-layout"]
@@ -32,7 +33,7 @@ graph LR
   color["subline-color"]
   services["subline-services"]
   tutorial["subline-tutorial"]
-  compositor --> config & ipc & gesture & osk & hangul & symbols & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
+  compositor --> config & ipc & gesture & osk & hangul & symbols & hanja & sysinfo & i18n & layoutc & geom & motion & desktop & look & cursor & calendar & countdown & power & color & services & tutorial
   settings --> config & ipc & sysinfo & i18n & desktop & look & cursor & services & tutorial
   check --> config & ipc & gesture
   config --> ipc & i18n & geom & gesture & osk & look
@@ -56,6 +57,7 @@ graph LR
 | `subline-osk-layout` | 화상 키보드 배열과 히트, 모양 파일, 내장 배열 |
 | `subline-hangul` | 두벌식 오토마타 |
 | `subline-symbols` | 특수문자와 이모지의 표, 이름으로 찾기 |
+| `subline-hanja` | 한자 사전: 커서 앞의 한글로 찾기, 글자의 뜻과 음, 자음의 특수문자 |
 | `subline-sysinfo` | /proc·sysfs와 로그인 기록(wtmp) 읽기 |
 | `subline-i18n` | 언어 고르기, Fluent 카탈로그, `tr!` |
 | `subline-layout` | 배치 모델 `Layout<W>`(격자의 칸과 그 칸의 타일 나눔 `Tiling<W>`: 이분할 `bsp`, 주 타일 `main_tiles`), 설정이 주는 나눔 정책 `Policy`, 세션 저장 형식과 복원 규칙, 배치 문서 |
@@ -147,7 +149,7 @@ graph TB
     shell["shell.rs 보기 상태"]
     screens1["home/·overview/·scene.rs·tiles.rs·empty.rs<br/>dock/·top_bar.rs·status.rs"]
     panel["panel.rs·panel/·notify/·control_center/"]
-    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols"]
+    screens2["osk/·osd·switcher·launch·chooser<br/>capture_mode·picker·tour·clipboard·symbols·hanja/"]
     modal["greeter.rs·lock/"]
     layers["layers.rs"]
   end
@@ -330,10 +332,11 @@ sequenceDiagram
 3. 엣지 모드(`edge_mode_key`): 방향 키와 그 밖의 키를 갖고, 다른 바인딩이면 닫히고 넘긴다
 4. 단축키를 막은 표면(keyboard-shortcuts-inhibit): 그대로 앱으로
 5. 셸 위에 열린 판(`sheet_key`): 창 바꾸기는 바인딩보다 먼저, 다른 판은 바인딩이 없는 키만
-6. 앱 단축키(`portal/shortcuts.rs`)
-7. 바인딩(`action.rs`). 키보드 소유자가 layer면 이 다음 바로 앱으로
-8. 셸의 키(`shell_key`: 열린 패널, 홈(빈 서랍 안의 홈도)과 오버뷰)
-9. 글(`text_key`): 소유자(`text_owner()`)는 셸 입력칸(늘 내장 한글), 외부 입력기, 내장 한글, 앱 가운데 하나다.
+6. 열린 한자 목록(`hanja_key`): 바인딩이 없는 키 가운데 고르고 넘기는 키. 다른 키는 목록을 닫고 넘어간다
+7. 앱 단축키(`portal/shortcuts.rs`)
+8. 바인딩(`action.rs`). 키보드 소유자가 layer면 이 다음 바로 앱으로
+9. 셸의 키(`shell_key`: 열린 패널, 홈(빈 서랍 안의 홈도)과 오버뷰)
+10. 글(`text_key`): 소유자(`text_owner()`)는 셸 입력칸(늘 내장 한글), 외부 입력기, 내장 한글, 앱 가운데 하나다.
 
 잡기가 키를 쥔 채 사라지면 그 키를 떼는 것은 앱으로 간다: 입력기가 돌려준 modifier를 앱이 놓아야 한다.
 

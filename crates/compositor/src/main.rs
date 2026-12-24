@@ -37,6 +37,7 @@ mod gpu;
 mod greetd;
 mod greeter;
 mod grids;
+mod hanja;
 mod haptics;
 mod headless;
 mod home;

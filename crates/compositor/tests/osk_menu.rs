@@ -106,6 +106,35 @@ fn the_language_key_held_opens_the_input_methods_and_the_settings() {
 }
 
 #[test]
+fn the_menu_has_hanja_while_there_is_hangul_to_convert() {
+    let compositor = Compositor::new("952x1520")
+        .config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n")
+        .start();
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    up(&compositor);
+    for jamo in ['g', 'k', 's'] {
+        compositor.tap(keys::mobile_char(Layer::Hangul, jamo));
+    }
+    wait_for("한", || {
+        (*w.text.preedit.lock().unwrap() == "한").then_some(())
+    });
+    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
+    let s = wait_for("the menu open", || {
+        Some(compositor.state()).filter(|s| !s.osk_menu.is_empty())
+    });
+    assert_eq!(
+        names(&s),
+        ["hangul", "latin", "hanja", "symbols", "settings"]
+    );
+    compositor.tap(row(&s, "hanja"));
+    let list = wait_for("the Hanja", || compositor.state().hanja);
+    compositor.tap_rect(list.rows[0].rect);
+    wait_for("typed", || {
+        (*w.text.committed.lock().unwrap() == list.rows[0].text).then_some(())
+    });
+}
+
+#[test]
 fn abc_held_on_a_symbol_page_opens_it_too() {
     let compositor = Compositor::new("952x1520")
         .config("version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n")

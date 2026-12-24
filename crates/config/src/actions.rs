@@ -71,6 +71,7 @@ impl Label for Action {
             Action::PowerMenu => tr!("action-power-menu"),
             Action::Clipboard => tr!("action-clipboard"),
             Action::Symbols => tr!("action-symbols"),
+            Action::Hanja => tr!("action-hanja"),
             Action::ToggleShaders => tr!("action-toggle-shaders"),
             Action::LockHold => tr!("action-lock-hold"),
             Action::KeepAwake => tr!("action-keep-awake"),

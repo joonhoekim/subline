@@ -574,6 +574,7 @@ For when, during work that fills the CPU for a long time (a kernel build), the l
 - Color picker: `tests/picker.rs`, and the color under a shader in `tests/gpu.rs`.
 - Clipboard history: `tests/clipboard.rs`.
 - Symbols and emoji: `tests/symbols.rs`; the order of what is found, the unit tests of `subline-symbols`.
+- Hanja: `tests/hanja.rs`. The test window (`Typing`) stands for an app that tells its text, one that tells it late, one that does not, and a password field.
 
 ### Tests of the tour
 

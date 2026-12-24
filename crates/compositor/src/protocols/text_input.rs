@@ -51,6 +51,8 @@ struct Instance {
     /// What the app last said of itself, for an input method activated later.
     surrounding: Option<(String, u32, u32)>,
     content: Option<(ContentHint, ContentPurpose)>,
+    /// It has said what changed its text (set_text_change_cause).
+    says_cause: bool,
 }
 
 #[derive(Debug, Default)]
@@ -130,6 +132,16 @@ impl TextInputs {
         }
     }
 
+    /// The active text input's text up to its cursor, of an app that keeps it told: one with
+    /// something selected gives none. Chrome tells its text late and deletes from the wrong
+    /// place; it is known by never saying what changed the text, as GTK and Firefox do.
+    pub fn text_before(&self) -> Option<&str> {
+        let (active, _) = self.active()?;
+        let i = self.instances.iter().find(|i| &i.object == active)?;
+        let (text, cursor, anchor) = i.surrounding.as_ref().filter(|_| i.says_cause)?;
+        text.get(..*cursor as usize).filter(|_| cursor == anchor)
+    }
+
     /// Sends composed text to the active text input: commit, then the new preedit, then done.
     pub fn send(&self, commit: &str, preedit: &str) {
         let cursor = preedit.len() as i32;
@@ -207,6 +219,7 @@ impl Dispatch2<ZwpTextInputManagerV3, Subline> for TextInputManagerData {
                 cursor: None,
                 surrounding: None,
                 content: None,
+                says_cause: false,
             });
         }
     }
@@ -279,6 +292,7 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                 if let Some(cursor) = pending.cursor {
                     i.cursor = Some(cursor);
                 }
+                i.says_cause |= pending.cause.is_some();
                 if pending.surrounding.is_some() {
                     i.surrounding.clone_from(&pending.surrounding);
                 }

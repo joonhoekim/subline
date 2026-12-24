@@ -166,6 +166,7 @@ impl Subline {
             tray: None,
             clipboard: None,
             symbols: None,
+            hanja: self.hanja_state(),
             attention: self.attention.iter().map(window_id).collect(),
             pip: self.pip_state(),
             drawers: self.drawers_state(),

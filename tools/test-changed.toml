@@ -197,6 +197,10 @@ paths = [
 tests = ["lock", "greeter", "power", "desktop", "gpu", "looks", "key_sounds"]
 
 [[compositor]]
+paths = ["crates/compositor/src/hanja/", "crates/hanja/"]
+tests = ["hanja", "osk", "osk_menu"]
+
+[[compositor]]
 paths = ["crates/compositor/src/looks.rs", "crates/compositor/src/wallpaper.rs"]
 tests = ["looks", "empty", "lock", "gpu"]
 
@@ -230,6 +234,7 @@ tests = [
   "input_method",
   "language",
   "key_sounds",
+  "hanja",
 ]
 
 [[compositor]]

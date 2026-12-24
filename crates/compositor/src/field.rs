@@ -157,7 +157,10 @@ impl Subline {
                 field.preedit = preedit.to_owned();
                 self.request_redraw();
             }
-            None => self.text_inputs.send(commit, preedit),
+            None => {
+                self.hanja_typed(commit);
+                self.text_inputs.send(commit, preedit);
+            }
         }
     }
 

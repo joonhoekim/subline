@@ -12,6 +12,7 @@ use subline_ipc::View;
 use crate::{
     action::{Action, Bound, lookup},
     edge_mode::EdgeModeKey,
+    hanja::HanjaKey,
     state::Subline,
 };
 
@@ -96,6 +97,7 @@ fn repeats(sym: Keysym) -> bool {
             | Keysym::Tab
             | Keysym::ISO_Left_Tab
             | Keysym::Hangul
+            | Keysym::Hangul_Hanja
     )
 }
 
@@ -209,6 +211,9 @@ impl Subline {
                             Press::OverviewBack => {
                                 return FilterResult::Intercept(Some(Then::OverviewBack));
                             }
+                            Press::Hanja(index) => {
+                                return FilterResult::Intercept(Some(Then::Hanja(index)));
+                            }
                             _ => {}
                         }
                         FilterResult::Intercept(None)
@@ -219,6 +224,7 @@ impl Subline {
         match action {
             Some(Some(Then::Bound(bound))) => self.perform_bound(bound),
             Some(Some(Then::Zone(zone))) => self.edge_zone_perform(zone),
+            Some(Some(Then::Hanja(index))) => self.hanja_pick(index),
             Some(Some(Then::OverviewBack)) => {
                 self.set_view(if self.desk().shell.whole && !self.overview_fits() {
                     View::Overview
@@ -257,8 +263,8 @@ impl Subline {
     }
 
     /// Who takes a pressed key, in this order: the system's keys, a lock, edge mode, a surface
-    /// inhibiting the shell's shortcuts, a sheet open over the shell, apps' global shortcuts, the
-    /// shell's bindings and keys, and last the text input.
+    /// inhibiting the shell's shortcuts, a sheet open over the shell, the Hanja list, apps' global
+    /// shortcuts, the shell's bindings and keys, and last the text input.
     fn key_pressed(
         &mut self,
         code: u32,
@@ -304,6 +310,13 @@ impl Subline {
         }
         if let Some(press) = self.sheet_key(found.as_ref(), mods, sym) {
             return press;
+        }
+        if found.is_none() {
+            match self.hanja_key(code.saturating_sub(8), mods, sym) {
+                HanjaKey::Pass => {}
+                HanjaKey::Taken => return Press::Taken,
+                HanjaKey::Pick(index) => return Press::Hanja(index),
+            }
         }
         match found {
             None if self.app_shortcut_pressed(code, mods, unshifted, millis) => Press::Taken,
@@ -516,6 +529,8 @@ enum Press {
     Zone(EdgeZone),
     /// Esc in the overview: one level back towards the cell view, once the key has been handled.
     OverviewBack,
+    /// A Hanja chosen, typed once the key has been handled: it may take ⌫ sent to the app.
+    Hanja(usize),
     /// The input method's grab, which gets its release too.
     Grabbed,
     /// The session ends; nothing more is done with it.
@@ -527,4 +542,5 @@ enum Then {
     Bound(Bound),
     Zone(EdgeZone),
     OverviewBack,
+    Hanja(usize),
 }

@@ -277,6 +277,7 @@ impl Subline {
         if !now {
             self.osk.automaton = Automaton::new();
         }
+        self.hanja_forget();
         self.input_method_sync();
         self.osk_aim();
         self.relayout();

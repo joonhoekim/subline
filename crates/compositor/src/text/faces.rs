@@ -9,14 +9,17 @@ pub enum Face {
     Shell,
     /// The colour emoji font: another font's plain drawing of an emoji would come first.
     Emoji,
+    /// A Korean font with Hanja: another's would be Chinese or Japanese shapes.
+    Hanja,
 }
 
 pub(super) struct Text {
     pub(super) fonts: FontSystem,
     pub(super) cache: SwashCache,
     pub(super) mono: bool,
-    /// The family of `Face::Emoji`, asked for when first drawn with.
+    /// The families of `Face::Emoji` and `Face::Hanja`, asked for when first drawn with.
     pub(super) emoji: OnceCell<Option<String>>,
+    pub(super) hanja: OnceCell<Option<String>>,
 }
 
 impl Default for Text {
@@ -34,6 +37,7 @@ impl Default for Text {
             cache: SwashCache::new(),
             mono: false,
             emoji: OnceCell::new(),
+            hanja: OnceCell::new(),
         }
     }
 }
@@ -44,6 +48,7 @@ impl Text {
         let (kept, alias) = match face {
             Face::Shell => return None,
             Face::Emoji => (&self.emoji, "emoji:color=true"),
+            Face::Hanja => (&self.hanja, "sans-serif:lang=ko:charset=6f22"),
         };
         kept.get_or_init(|| system_family(alias).filter(|name| has_family(self.fonts.db(), name)))
             .as_deref()

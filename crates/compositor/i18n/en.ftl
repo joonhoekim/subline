@@ -226,6 +226,7 @@ media-paused = Paused
 osk-menu = On-screen keyboard
 osk-menu-hangul = Korean (Dubeolsik)
 osk-menu-latin = English
+osk-menu-hanja = Convert to Hanja
 osk-menu-symbols = Symbols and emoji
 osk-latin-only = English · no Korean here
 osk-menu-settings = Keyboard settings…

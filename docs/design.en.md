@@ -36,6 +36,7 @@ They are what decides when decisions conflict.
 - [Keyboard and shortcuts](design/keys.en.md): the symmetry of actions and shortcuts, function keys, switching windows
 - [On-screen keyboard](design/osk.en.md): layouts, Hangul, external input methods, customizing
 - [Symbols and emoji](design/symbols.en.md)
+- [Hanja conversion](design/hanja.en.md)
 - [Input pad](design/input-pad.en.md): the touch screen as a keyboard and a touchpad when an external display is connected
 
 **Windows**

@@ -109,6 +109,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
     ("Mod+period", "symbols"),
+    ("Mod+Shift+period", "hanja"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
     ("Mod+grave", "toggle-drawer"),
@@ -479,6 +480,10 @@ impl Subline {
             }
             Action::Symbols => {
                 self.symbols_toggle();
+                false
+            }
+            Action::Hanja => {
+                self.hanja_toggle();
                 false
             }
             Action::Suspend => {

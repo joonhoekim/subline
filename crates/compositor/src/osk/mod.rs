@@ -47,6 +47,7 @@ mod show;
 mod skin;
 
 pub use draw::OskBaked;
+pub use keys::is_modifier;
 
 /// A keyboard colour: the skin's if it gives one, else the look's.
 fn skinned(skin: Option<&Skin>, role: Role) -> [u8; 4] {
@@ -98,6 +99,7 @@ const MARGIN: i32 = SPACE_M;
 const FONT: f32 = 20.0;
 /// 한/영, sent to an outside input method.
 const KEY_HANGEUL: u32 = 122;
+const KEY_HANJA: u32 = 123;
 /// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
 const WORD_FONT: f32 = 14.0;
 /// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.
@@ -280,6 +282,16 @@ impl Default for Osk {
 }
 
 impl Osk {
+    /// The syllable or letter being composed, not in the app's text yet.
+    pub fn composed(&self) -> String {
+        self.automaton.preedit()
+    }
+
+    /// What is being composed is not typed after all.
+    pub fn compose_drop(&mut self) {
+        self.automaton = Automaton::new();
+    }
+
     /// 0 hidden, 1 fully up.
     pub fn reveal(&self, now: Instant) -> f64 {
         self.slide.value(now).clamp(0.0, 1.0)

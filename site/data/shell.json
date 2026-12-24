@@ -72,6 +72,10 @@
       "en": "Grow tile (split share)",
       "ko": "타일 키우기(나눔 비율)"
     },
+    "hanja": {
+      "en": "Convert to Hanja",
+      "ko": "한자로 바꾸기"
+    },
     "home": {
       "en": "Home",
       "ko": "홈"
@@ -517,6 +521,10 @@
     [
       "Mod+period",
       "symbols"
+    ],
+    [
+      "Mod+Shift+period",
+      "hanja"
     ],
     [
       "Alt+Tab",
@@ -1453,6 +1461,13 @@
             "en": "Symbols and emoji: type a name such as \"arrow\" or \"heart\" to find one, and choosing it types it where you were writing. On the on-screen keyboard, a long press on the language key opens it.",
             "id": "symbols",
             "ko": "특수문자와 이모지: \"화살표\"나 \"하트\"처럼 이름을 쳐서 찾고, 고르면 쓰던 글에 바로 들어가요. 화상 키보드에서는 언어 키를 길게 눌러 열어요.",
+            "read": true
+          },
+          {
+            "action": "hanja",
+            "en": "Hanja: right after typing Hangul, the Hanja key or this shortcut lists its Hanja by the cursor with their meanings. Choose with a number or Enter. After a lone consonant such as ㅁ it lists special characters such as ※ and ☆.",
+            "id": "hanja",
+            "ko": "한자: 한글을 치고 바로 한자 키나 이 단축키를 누르면 커서 옆에 뜻과 음이 붙은 한자가 나와요. 숫자나 Enter로 골라요. ㅁ 같은 자음만 치고 누르면 ※나 ☆ 같은 특수문자가 나와요.",
             "read": true
           }
         ]

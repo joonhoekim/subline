@@ -226,6 +226,7 @@ media-paused = 일시 정지
 osk-menu = 화상 키보드
 osk-menu-hangul = 한국어 (두벌식)
 osk-menu-latin = English
+osk-menu-hanja = 한자로 바꾸기
 osk-menu-symbols = 특수문자와 이모지
 osk-latin-only = English · 여기서는 한글을 받지 않아요
 osk-menu-settings = 키보드 설정…

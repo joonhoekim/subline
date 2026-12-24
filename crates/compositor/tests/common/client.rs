@@ -49,7 +49,7 @@ use wayland_protocols::wp::presentation_time::client::{
 };
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-    zwp_text_input_v3::{self, ContentHint, ContentPurpose, ZwpTextInputV3},
+    zwp_text_input_v3::{self, ChangeCause, ContentHint, ContentPurpose, ZwpTextInputV3},
 };
 use wayland_protocols::wp::viewporter::client::{
     wp_viewport::WpViewport, wp_viewporter::WpViewporter,
@@ -174,8 +174,10 @@ pub struct Spec {
 pub enum Typing {
     /// Nothing, as a terminal.
     Silent,
-    /// All of it, as GTK.
+    /// All of it and what changed it, as GTK.
     Telling,
+    /// All of it as it was before the last change, as Chrome.
+    Late,
     /// That it is a password.
     Password,
 }
@@ -411,6 +413,8 @@ struct State {
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
     typing: Option<Typing>,
+    /// Its text when it last told it.
+    told: String,
     pending_text: PendingText,
     shm: Shm,
     pool: SlotPool,
@@ -542,6 +546,7 @@ fn run(
         text,
         text_input: None,
         typing,
+        told: String::new(),
         pending_text: Default::default(),
         pool: SlotPool::new(64 * 64 * 4, &shm).unwrap(),
         shm,
@@ -1182,12 +1187,17 @@ impl wayland_client::Dispatch<ZwpTextInputManagerV3, TextInputData> for State {
 }
 
 impl State {
-    fn text_tell(&self, ti: &ZwpTextInputV3) {
+    fn text_tell(&mut self, ti: &ZwpTextInputV3) {
         match self.typing {
-            Some(Typing::Telling) => {
-                let text = self.text.committed.lock().unwrap();
+            Some(typing @ (Typing::Telling | Typing::Late)) => {
+                let now = self.text.committed.lock().unwrap().clone();
+                let before = std::mem::replace(&mut self.told, now.clone());
+                let text = if typing == Typing::Late { before } else { now };
                 let end = text.len() as i32;
-                ti.set_surrounding_text(text.clone(), end, end);
+                ti.set_surrounding_text(text, end, end);
+                if typing == Typing::Telling {
+                    ti.set_text_change_cause(ChangeCause::InputMethod);
+                }
             }
             Some(Typing::Password) => {
                 ti.set_content_type(ContentHint::None, ContentPurpose::Password)
@@ -1239,7 +1249,7 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
                     committed.push_str(&commit);
                 }
                 *state.text.preedit.lock().unwrap() = preedit;
-                if state.typing == Some(Typing::Telling) {
+                if let Some(Typing::Telling | Typing::Late) = state.typing {
                     state.text_tell(ti);
                     ti.commit();
                 }

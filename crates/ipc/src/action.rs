@@ -153,6 +153,7 @@ actions! {
     Clipboard = "clipboard", Shell, keys;
     /// Special characters and emoji to type, by name or group; again, it closes.
     Symbols = "symbols", Shell, keys;
+    Hanja = "hanja", Shell, keys;
     /// The user's shaders set aside, or back: the screen draws as if none were set. Also the
     /// fixed Ctrl+Alt+Shift+Esc, which nothing takes.
     ToggleShaders = "toggle-shaders", Tools, keys;
