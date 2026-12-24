@@ -10,6 +10,7 @@ use subline_i18n::tr;
 use crate::{
     file::Shared,
     installed::{self, entry_keys},
+    removed::Taken,
     ui::{Row, Rows, Ui},
     widgets::{self, icon_button},
 };
@@ -104,6 +105,7 @@ struct Pinned {
     rows: Rows<PinRow>,
     apps: RefCell<Vec<(Known, gio::AppInfo)>>,
     pinned: RefCell<Vec<String>>,
+    taken: RefCell<Taken>,
 }
 
 /// The dock page: its knobs, then the apps pinned to it.
@@ -126,6 +128,7 @@ fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::Preference
         rows,
         apps: Default::default(),
         pinned: Default::default(),
+        taken: Default::default(),
     });
     {
         let this = this.clone();
@@ -221,12 +224,19 @@ impl Pinned {
 
     fn remove(self: &Rc<Self>, entry: &str) {
         let before = self.pinned.borrow().clone();
+        let Some(i) = before.iter().position(|p| p == entry) else {
+            return;
+        };
+        let removed = self.taken.borrow_mut().take(&before, i);
         let name = self.name_of(entry);
         self.write(before.iter().filter(|p| *p != entry).cloned().collect());
         let this = self.clone();
         self.ui
             .toast_undo(&tr!("pinned-unpinned", name = name), move || {
-                this.write(before.clone())
+                let pinned = this.pinned.borrow().clone();
+                if !pinned.contains(&removed.entry) {
+                    this.write(removed.back_in(&pinned));
+                }
             });
     }
 

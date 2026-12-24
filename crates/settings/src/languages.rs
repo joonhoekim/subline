@@ -14,7 +14,7 @@ use futures_util::{
     future::{LocalBoxFuture, Shared as Awaited},
 };
 use gtk::{gio, glib};
-use subline_config::{Settings, Value};
+use subline_config::Settings;
 use subline_desktop::xkb::Layout;
 use subline_i18n::{Lang, tr};
 use subline_languages::{
@@ -24,17 +24,19 @@ use subline_languages::{
 use crate::{
     file::Shared,
     pages::PageCtx,
+    removed::Taken,
     ui::{Choice, Row, Rows, Ui},
     widgets::{self, icon_button},
 };
 
+mod change;
 mod engines;
 mod model;
 
+pub use change::KEY;
+use change::{Change, Which, which};
 use engines::Forgot;
-use model::{Engines, List, Offer, Refusal};
-
-pub const KEY: &str = "keyboard.languages";
+use model::{Engines, List, Offer, Refusal, chosen_layout};
 
 /// A language in the interface's language.
 fn name(language: &Language) -> &str {
@@ -130,6 +132,7 @@ struct Page {
     rows: Rows<LanguageRow>,
     list: RefCell<List>,
     keys: RefCell<Vec<String>>,
+    taken: RefCell<Taken>,
     engines: RefCell<Engines>,
     probe: RefCell<Option<Awaited<LocalBoxFuture<'static, Engines>>>>,
     layouts: RefCell<Rc<Vec<Layout>>>,
@@ -179,6 +182,7 @@ pub fn group(ctx: &mut PageCtx, page: &adw::PreferencesPage) -> adw::Preferences
         rows,
         list: RefCell::new(list_of(&ctx.file.settings())),
         keys: RefCell::default(),
+        taken: RefCell::default(),
         engines: RefCell::new(Engines::Asking),
         probe: RefCell::default(),
         layouts: RefCell::default(),
@@ -312,9 +316,8 @@ impl Page {
         for (button, up) in [(&up, true), (&down, false)] {
             let (this, key) = (self.clone(), key.to_owned());
             button.connect_clicked(move |_| {
-                if let Some(i) = this.at(&key) {
-                    let text = this.list.borrow().moved(i, up);
-                    this.write(&text);
+                if let Some(row) = this.which(&key) {
+                    this.change(Change::Move { row, up });
                 }
             });
         }
@@ -469,61 +472,71 @@ impl Page {
         self.keys.borrow().iter().position(|k| k == key)
     }
 
-    fn write(&self, text: &str) {
-        let value = (!text.is_empty()).then(|| Value::Text(subline_config::intern(text)));
-        self.file.set(KEY, value);
+    fn which(&self, key: &str) -> Option<Which> {
+        Some(which(&self.list.borrow(), self.at(key)?))
     }
 
-    /// Writes `text` with a toast that brings back what is written now.
-    fn write_undoable(self: &Rc<Self>, text: &str, toast: &str) {
-        let before = self.file.settings().text(KEY);
-        self.write(text);
-        let this = self.clone();
-        self.ui.toast_undo(toast, move || this.write(before));
+    /// Makes the change on the list as it is now, or says why it cannot be. False when nothing
+    /// was done.
+    fn change(self: &Rc<Self>, change: Change) -> bool {
+        let made = change.on(&self.list.borrow());
+        match made {
+            Ok(Some(_)) => {
+                self.file
+                    .change(move |text| change.in_file(text, list_of, refusal));
+                return true;
+            }
+            Ok(None) => {}
+            Err(why) => {
+                self.ui.toast(&refusal(why));
+            }
+        }
+        self.file.quietly(|| self.render());
+        false
+    }
+
+    fn change_undoable(self: &Rc<Self>, change: Change, undo: Change, toast: &str) {
+        if self.change(change) {
+            let this = self.clone();
+            self.ui.toast_undo(toast, move || {
+                this.change(undo.clone());
+            });
+        }
     }
 
     fn set_automatic(self: &Rc<Self>, automatic: bool) {
         if automatic {
-            self.write_undoable("", &tr!("languages-auto-back"));
+            let undo = Change::Unautomatic(self.list.borrow().text.clone());
+            self.change_undoable(Change::Automatic, undo, &tr!("languages-auto-back"));
         } else {
-            let whole = self.list.borrow().whole();
-            self.write(&whole);
+            self.change(Change::WriteOut);
         }
     }
 
     fn remove(self: &Rc<Self>, key: &str) {
         let Some(i) = self.at(key) else { return };
-        let (text, name) = {
+        let (remove, undo, name) = {
             let list = self.list.borrow();
             let name = match list.rows[i].source() {
                 Some(source) => name(source.language).to_owned(),
                 None => list.entry(i).to_owned(),
             };
-            (list.without(i), name)
+            let (remove, undo) = change::remove(&list, i, &mut self.taken.borrow_mut());
+            (remove, undo, name)
         };
-        self.write_undoable(&text, &tr!("languages-removed", name = name));
+        self.change_undoable(remove, undo, &tr!("languages-removed", name = name));
     }
 
     fn set_method(self: &Rc<Self>, key: &str, method: Option<MethodId>) {
         let Some(i) = self.at(key) else { return };
-        let changed = {
+        let row = {
             let list = self.list.borrow();
-            let Some(source) = list.rows[i].source() else {
-                return;
-            };
-            if source.method == method {
+            if list.rows[i].source().is_none_or(|s| s.method == method) {
                 return;
             }
-            let layout = chosen_layout(&list.rows[i]);
-            list.with(Some(i), source.language.entry(method, layout.as_ref()))
+            which(&list, i)
         };
-        match changed {
-            Ok(text) => self.write(&text),
-            Err(why) => {
-                self.ui.toast(&refusal(why));
-                self.file.quietly(|| self.render());
-            }
-        }
+        self.change(Change::Method { row, method });
     }
 
     async fn change_layout(self: Rc<Self>, key: String) {
@@ -534,7 +547,7 @@ impl Page {
                 return;
             };
             LayoutAsked {
-                row: Some(i),
+                row: Some(which(&list, i)),
                 language: source.language,
                 method: source.method,
                 now: Some(chosen_layout(&list.rows[i])),
@@ -547,11 +560,9 @@ impl Page {
         let list = self.list.borrow().clone();
         let layouts = self.layouts.borrow().clone();
         let LayoutAsked {
-            row,
-            language,
-            method,
-            now,
+            language, method, ..
         } = asked;
+        let now = asked.now.clone();
         let known = layouts.as_ref().clone();
         let found = gio::spawn_blocking(move || {
             let mut offered = vec![None];
@@ -573,11 +584,16 @@ impl Page {
                     offered.push(other);
                 }
             }
-            let offered: Vec<(Option<Xkb>, Result<String, Refusal>)> = offered
+            let offered: Vec<LayoutOffer> = offered
                 .into_iter()
                 .map(|xkb| {
-                    let text = list.with(row, language.entry(method, xkb.as_ref()));
-                    (xkb, text)
+                    let change = asked.change(xkb.clone());
+                    let refused = change.on(&list).err();
+                    LayoutOffer {
+                        xkb,
+                        change,
+                        refused,
+                    }
                 })
                 .collect();
             (offered, own)
@@ -591,7 +607,7 @@ impl Page {
         };
         let rows = offered
             .iter()
-            .map(|(xkb, text)| {
+            .map(|LayoutOffer { xkb, refused, .. }| {
                 let row = adw::ActionRow::new();
                 row.set_use_markup(false);
                 row.set_title(&title(xkb));
@@ -603,7 +619,7 @@ impl Page {
                 });
                 if Some(xkb) == now.as_ref() {
                     row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
-                } else if let Err(why) = text {
+                } else if let Some(why) = refused {
                     row.set_sensitive(false);
                     says.push(refusal(*why));
                 }
@@ -613,7 +629,7 @@ impl Page {
             .collect();
         let texts = offered
             .iter()
-            .map(|(xkb, _)| {
+            .map(|LayoutOffer { xkb, .. }| {
                 let code = xkb.as_ref().map(Xkb::to_string).unwrap_or_default();
                 format!("{} {code}", title(xkb))
             })
@@ -628,18 +644,18 @@ impl Page {
             filter: widgets::words_filter(texts),
             current: offered
                 .iter()
-                .position(|(xkb, _)| Some(xkb) == now.as_ref())
-                .or_else(|| offered.iter().position(|(_, text)| text.is_ok())),
+                .position(|o| Some(&o.xkb) == now.as_ref())
+                .or_else(|| offered.iter().position(|o| o.refused.is_none())),
             sections: Vec::new(),
             found_only_from: Some(own),
         };
         let Some(i) = self.ui.choose(choice).await else {
             return;
         };
-        if let Some((xkb, Ok(text))) = offered.get(i)
-            && Some(xkb) != now.as_ref()
+        if let Some(offer) = offered.into_iter().nth(i)
+            && Some(&offer.xkb) != now.as_ref()
         {
-            self.write(text);
+            self.change(offer.change);
         }
     }
 
@@ -672,7 +688,7 @@ impl Page {
                 row.set_title(&language.name);
                 let mut says = vec![name(language).to_owned()];
                 match offer {
-                    Offer::Add { method, .. } => {
+                    Offer::Add { method } => {
                         if *method != language.method {
                             says.push(method_label(*method));
                         }
@@ -713,7 +729,13 @@ impl Page {
             return;
         };
         match offer {
-            Offer::Add { text, .. } => self.write(&text),
+            Offer::Add { method } => {
+                self.change(Change::Add {
+                    language,
+                    method,
+                    layout: None,
+                });
+            }
             Offer::Layout { method } => {
                 // The list's own dialog has to be gone before another opens over the page.
                 glib::timeout_future(Duration::from_millis(300)).await;
@@ -732,21 +754,33 @@ impl Page {
 
 /// A layout to be picked for a row of the list, or for a language to add.
 struct LayoutAsked {
-    row: Option<usize>,
+    row: Option<Which>,
     language: &'static Language,
     method: Option<MethodId>,
     /// What the row has: a layout, or none for the default.
     now: Option<Option<Xkb>>,
 }
 
-fn chosen_layout(listed: &Listed) -> Option<Xkb> {
-    match &listed.came {
-        Came::Used {
-            source,
-            layout: Written::Chosen,
-        } => Some(source.layout.clone()),
-        Came::Used { .. } | Came::ByItself(_) | Came::Twice | Came::Refused(_) => None,
+impl LayoutAsked {
+    fn change(&self, layout: Option<Xkb>) -> Change {
+        match &self.row {
+            Some(row) => Change::Layout {
+                row: row.clone(),
+                layout,
+            },
+            None => Change::Add {
+                language: self.language,
+                method: self.method,
+                layout,
+            },
+        }
     }
+}
+
+struct LayoutOffer {
+    xkb: Option<Xkb>,
+    change: Change,
+    refused: Option<Refusal>,
 }
 
 /// As xkeyboard-config describes it, or as xkb writes it where it is not listed.
@@ -808,7 +842,12 @@ mod tests {
                 for language in subline_languages::languages() {
                     for method in &language.methods {
                         let label = method_label(Some(*method));
-                        assert_ne!(label, method.name(), "{lang:?} {}", language.code);
+                        assert_ne!(
+                            label,
+                            method.name(),
+                            "{lang:?} {}: `method_label` has no words for the method",
+                            language.code
+                        );
                     }
                 }
             });

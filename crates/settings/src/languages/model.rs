@@ -3,12 +3,15 @@
 
 use subline_ime::{Engine, Probe};
 use subline_languages::{
-    Came, EngineMode, Env, Language, Listed, MethodId, Problem, Source, Written, listed, setting,
+    Came, EngineMode, Env, Language, Listed, MethodId, Problem, Source, Written, Xkb, listed,
+    setting,
 };
 
 #[derive(Clone)]
 pub struct List {
     env: Env,
+    /// The setting, as it is written.
+    pub text: String,
     pub automatic: bool,
     pub rows: Vec<Listed>,
     /// What would be written of each row.
@@ -39,6 +42,7 @@ impl List {
             .collect();
         Self {
             env,
+            text: text.to_owned(),
             automatic: text.trim().is_empty(),
             rows,
             entries,
@@ -48,6 +52,18 @@ impl List {
     /// The list as it is, written.
     pub fn whole(&self) -> String {
         self.entries.join(", ")
+    }
+
+    pub fn entries(&self) -> &[String] {
+        &self.entries
+    }
+
+    /// The entries without English that comes by itself, unless the whole list does.
+    pub fn written(&self) -> Vec<String> {
+        let rows = self.rows.iter().zip(&self.entries);
+        rows.filter(|(row, _)| self.automatic || row.entry.is_some())
+            .map(|(_, entry)| entry.clone())
+            .collect()
     }
 
     pub fn entry(&self, i: usize) -> &str {
@@ -71,16 +87,24 @@ impl List {
             Some(i) => entries[i] = entry,
             None => entries.push(entry),
         }
-        let text = entries.join(", ");
+        self.check(entries.join(", "), Lost::default())
+    }
+
+    /// `text`, unless more would be lost in it than is in this list or was in `known`.
+    pub fn check(&self, text: String, known: Lost) -> Result<String, Refusal> {
         let after = lost(&listed(&text, &self.env));
-        let before = lost(&self.rows);
-        if after.twice > before.twice {
+        let now = self.lost();
+        if after.twice > now.twice.max(known.twice) {
             Err(Refusal::Twice)
-        } else if after.too_many > before.too_many {
+        } else if after.too_many > now.too_many.max(known.too_many) {
             Err(Refusal::TooMany)
         } else {
             Ok(text)
         }
+    }
+
+    pub fn lost(&self) -> Lost {
+        lost(&self.rows)
     }
 
     /// English would come back by itself: nothing else types Latin letters.
@@ -111,7 +135,7 @@ impl List {
                 continue;
             }
             match self.with(None, language.entry(method, None)) {
-                Ok(text) => return Offer::Add { method, text },
+                Ok(_) => return Offer::Add { method },
                 Err(Refusal::Twice) => {
                     there.get_or_insert(method);
                 }
@@ -126,7 +150,9 @@ impl List {
     }
 }
 
-struct Lost {
+/// How many entries of a list come to nothing, and why.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Lost {
     twice: usize,
     too_many: usize,
 }
@@ -143,7 +169,6 @@ fn lost(rows: &[Listed]) -> Lost {
 pub enum Offer {
     Add {
         method: Option<MethodId>,
-        text: String,
     },
     /// It is in the list with each of its methods: once more only on another layout.
     Layout {
@@ -179,6 +204,17 @@ impl Engines {
                 None => Some(engine.to_string()),
             },
         }
+    }
+}
+
+/// The layout the row's entry names, if the machine has it.
+pub fn chosen_layout(row: &Listed) -> Option<Xkb> {
+    match &row.came {
+        Came::Used {
+            source,
+            layout: Written::Chosen,
+        } => Some(source.layout.clone()),
+        Came::Used { .. } | Came::ByItself(_) | Came::Twice | Came::Refused(_) => None,
     }
 }
 
@@ -328,7 +364,10 @@ mod tests {
     fn a_language_is_offered_in_a_way_that_is_new() {
         let all = known(&[]);
         let adds = |text: &str, code: &str| match offer(text, code, &all) {
-            Offer::Add { text, .. } => text,
+            Offer::Add { method } => {
+                let entry = language(code).unwrap().entry(method, None);
+                list(text).with(None, entry).unwrap()
+            }
             other => panic!("{other:?}"),
         };
         assert_eq!(adds("en", "vi"), "en, vi");
@@ -348,10 +387,13 @@ mod tests {
             offer("en", "ja", &pinyin_only),
             Offer::NoEngine("no data".into())
         );
-        let Offer::Add { text, .. } = offer("en", "zh-Hant", &pinyin_only) else {
-            panic!("pinyin works");
-        };
-        assert_eq!(text, "en, zh-Hant:pinyin");
+        let traditional = language("zh-Hant").unwrap();
+        assert_eq!(
+            offer("en", "zh-Hant", &pinyin_only),
+            Offer::Add {
+                method: traditional.method_named("pinyin")
+            }
+        );
         let silent = Engines::Silent("not found".into());
         assert_eq!(
             offer("en", "yue", &silent),

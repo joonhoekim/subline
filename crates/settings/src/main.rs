@@ -43,6 +43,7 @@ mod pip;
 mod power;
 mod presets;
 mod printers;
+mod removed;
 mod rules;
 mod search;
 mod shaders;
