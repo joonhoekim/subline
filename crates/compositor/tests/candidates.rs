@@ -202,7 +202,12 @@ fn the_foot_and_the_wheel_turn_pages_and_ask_for_more_at_the_last() {
     assert_eq!((s.page, s.pages, s.more, s.asked), (1, 2, true, None));
     let first = s.rows[0].rect;
     c.pointer_to(c.at_px(middle(&s.rows[4])));
-    let wheel = || c.send(Request::PointerAxis { dx: 0.0, dy: 40.0 });
+    // A notch, as two fingers send it.
+    let wheel = || {
+        for _ in 0..3 {
+            c.send(Request::PointerAxis { dx: 0.0, dy: 5.0 });
+        }
+    };
     wheel();
     wait_for("the second page", || (shown(&c).page == 2).then_some(()));
     assert_eq!(shown(&c).asked, None, "there was one yet");

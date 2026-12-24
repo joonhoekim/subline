@@ -357,14 +357,14 @@ mod tests {
     #[rustfmt::skip]
     const LAYOUTS: &[&str] = &[
         "af(ps)", "al", "am(eastern)", "am(phonetic)", "ara", "ara(azerty)", "az", "ba", "bd",
-        "bd(probhat)", "be", "bg", "bg(phonetic)", "br", "bt", "by", "ca", "ch", "ch(fr)",
+        "bd(probhat)", "be", "bg", "bg(phonetic)", "br", "bt", "by", "by(latin)", "ca", "ch", "ch(fr)",
         "cn", "cn(tib)", "cn(ug)", "cz", "cz(qwerty)", "de", "dk", "ee", "epo", "es",
         "es(cat)", "et", "fi", "fr", "fr(oss)", "gb", "ge", "gr", "gr(polytonic)", "hk", "hr",
         "hu", "ie", "il", "il(phonetic)", "in", "in(asm-kagapa)", "in(ben_inscript)",
         "in(guj)", "in(guj-kagapa)", "in(guru)", "in(hin-kagapa)", "in(jhelum)", "in(kan)",
         "in(kan-kagapa)", "in(mal)", "in(mal_enhanced)", "in(mal_lalitha)", "in(mar-kagapa)",
         "in(marathi)", "in(ori)", "in(tam)", "in(tamilnet)", "in(tel)", "in(tel-kagapa)",
-        "in(urd-phonetic)", "iq(ku_ara)", "ir", "is", "it", "jp", "ke", "kg", "kh", "kr", "kz",
+        "in(urd-phonetic)", "iq(ku_ara)", "ir", "ir(azb)", "is", "it", "jp", "ke", "kg", "kh", "kr", "kz",
         "la", "latam", "lk", "lt", "lv", "mk", "mm", "mn", "ng(hausa)", "ng(igbo)",
         "ng(yoruba)", "nl", "no", "np", "ph", "pk", "pk(snd)", "pk(urd-crulp)", "pl", "pt",
         "ro", "rs", "rs(latin)", "ru", "ru(phonetic)", "se", "si", "sk", "sk(qwerty)", "th",

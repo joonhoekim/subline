@@ -190,8 +190,8 @@ korean = "힌디어"
 short = "हि"
 sample = "कष्टि"
 script = "Deva"
-layout = "in(hin-kagapa)"
-layouts = ["in"]
+layout = "in"
+layouts = ["in(hin-kagapa)"]
 optional = ["hi-phonetic"]
 
 [[language]]
@@ -391,6 +391,10 @@ sample = "سنڌي"
 script = "Arab"
 layout = "pk(snd)"
 
+[[language.region]]
+names = ["devanagari"]
+layout = "in"
+
 [[language]]
 code = "ps"
 iso639 = "pus"
@@ -507,6 +511,10 @@ sample = "əğı"
 script = "Latn"
 layout = "az"
 
+[[language.region]]
+names = ["IR"]
+layout = "ir(azb)"
+
 [[language]]
 code = "uz"
 iso639 = "uzb"
@@ -622,7 +630,12 @@ short = "БЕ"
 sample = "белўі"
 script = "Cyrl"
 layout = "by"
+layouts = ["by(latin)"]
 zones = ["Europe/Minsk"]
+
+[[language.region]]
+names = ["latin"]
+layout = "by(latin)"
 
 [[language]]
 code = "bg"

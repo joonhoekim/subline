@@ -214,7 +214,8 @@ FILES
     [ ! -e /usr/local/share/icons/hicolor/icon-theme.cache ] || sudo gtk-update-icon-cache -q -f -t /usr/local/share/icons/hicolor
     systemctl --user daemon-reload
     echo "uninstalled. A running session goes on until you log out; greetd itself stays installed."
-    echo "Your settings and state stay in ~/.config/subline and ~/.local/state/subline."
+    echo "Your settings and state stay in ~/.config/subline and ~/.local/state/subline, and the words"
+    echo "learned from your typing in ~/.local/share/subline/ime."
 }
 
 greeter() {

@@ -71,7 +71,10 @@ fn keyboard(file: &str) -> Option<Vec<Xkb>> {
 /// The zone of `TZ`'s value: a name, or a path to its file.
 fn zone_named(tz: &str) -> String {
     let tz = tz.strip_prefix(':').unwrap_or(tz);
-    in_zoneinfo(Path::new(tz)).unwrap_or_else(|| tz.to_owned())
+    let path = Path::new(tz);
+    in_zoneinfo(path)
+        .or_else(|| path.is_absolute().then(|| zone_of(path))?)
+        .unwrap_or_else(|| tz.to_owned())
 }
 
 /// The zone a link names, or the link it leads to.
@@ -138,8 +141,10 @@ mod tests {
         std::os::unix::fs::symlink("other", &first).unwrap();
         std::os::unix::fs::symlink("/usr/share/zoneinfo/Asia/Seoul", &second).unwrap();
         let zone = zone_of(&first);
+        let named = zone_named(&format!(":{}", first.display()));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(zone.as_deref(), Some("Asia/Seoul"));
+        assert_eq!(named, "Asia/Seoul");
     }
 
     #[test]

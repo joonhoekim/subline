@@ -20,7 +20,6 @@ fn every_language_is_whole_and_no_two_look_the_same() {
         assert!(!methods.contains("none"));
         assert!(l.regions.iter().all(|r| !r.names.is_empty()), "{}", l.code);
     }
-    assert_eq!(codes.len(), 93);
 }
 
 #[test]

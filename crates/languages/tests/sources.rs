@@ -86,12 +86,10 @@ fn the_list_of_a_system() {
         ("pl_PL.UTF-8", "Europe/Warsaw", "us,pl", "pl@pl"),
         ("C.UTF-8", "Asia/Seoul", "", "en@us, ko@us"),
         ("tlh", "Mars/Olympus", "nowhere", "en@us"),
-        (
-            "hi_IN.UTF-8",
-            "Asia/Kolkata",
-            "",
-            "hi@in(hin-kagapa), en@us",
-        ),
+        ("hi_IN.UTF-8", "Asia/Kolkata", "", "hi@in, en@us"),
+        ("be_BY.UTF-8@latin", "Europe/Minsk", "", "be@by(latin)"),
+        ("sd_IN.UTF-8@devanagari", "Asia/Kolkata", "", "sd@in, en@us"),
+        ("az_IR", "Asia/Tehran", "", "az@ir(azb), fa@ir, en@us"),
         ("nn_NO.UTF-8", "Europe/Oslo", "no", "nb@no"),
     ] {
         let env = env(locale, zone, layouts);
@@ -132,10 +130,7 @@ fn what_is_written() {
         ("en,en,, ko,", "en@us, ko@us"),
         ("vi, vi:vni", "vi@us, vi:vni@us, en@us"),
         ("en, en@us(dvorak)", "en@us, en@us(dvorak)"),
-        (
-            "hi, hi:phonetic",
-            "hi@in(hin-kagapa), hi:phonetic@us, en@us",
-        ),
+        ("hi, hi:phonetic", "hi@in, hi:phonetic@us, en@us"),
         (
             "ta, ta:none@in(tamilnet)",
             "ta@us, ta:none@in(tamilnet), en@us",
@@ -145,10 +140,7 @@ fn what_is_written() {
     ] {
         assert_eq!(written(text), list, "{text}");
     }
-    assert_eq!(
-        written("hi, hi:phonetic"),
-        "hi@in(hin-kagapa), hi:phonetic@us, en@us"
-    );
+    assert_eq!(written("hi, hi:phonetic"), "hi@in, hi:phonetic@us, en@us");
 }
 
 #[test]

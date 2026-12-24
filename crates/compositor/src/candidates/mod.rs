@@ -26,6 +26,9 @@ use strip::Strip;
 const TEXT: f32 = 22.0;
 /// The most rows on a page: the keys that choose are nine digits, or A to J.
 const MOST_ROWS: usize = 10;
+
+/// One notch of the wheel.
+const NOTCH: f64 = 15.0;
 /// How many more are asked for at a time.
 const MORE: usize = 27;
 
@@ -56,6 +59,8 @@ struct Open {
     more: bool,
     /// The next page was asked for, and is still to come.
     turning: bool,
+    /// What the wheel or two fingers went since they last turned a page.
+    wheeled: f64,
     /// How many there were when more were asked for.
     asked_at: Option<usize>,
     asked: Option<Asked>,
@@ -126,6 +131,7 @@ impl Candidates {
             page,
             more: false,
             turning: false,
+            wheeled: 0.0,
             asked_at: None,
             asked: None,
         }));
@@ -173,6 +179,7 @@ impl Candidates {
             page: page.clamp(1, MOST_ROWS),
             more,
             turning: false,
+            wheeled: 0.0,
             asked_at: None,
             asked: None,
         }));
@@ -216,6 +223,17 @@ impl Open {
             Provider::Hanja(_) => self.focus = Some(self.at),
             Provider::Engine => {}
         }
+    }
+
+    /// The pages the wheel turns by `delta`: one a notch, however many events make it up.
+    fn wheel(&mut self, delta: f64) -> isize {
+        if delta * self.wheeled < 0.0 {
+            self.wheeled = 0.0;
+        }
+        self.wheeled += delta;
+        let pages = (self.wheeled / NOTCH).trunc();
+        self.wheeled -= pages * NOTCH;
+        pages as isize
     }
 
     /// The page wanted has come.
@@ -552,8 +570,15 @@ impl Subline {
     /// The wheel turns the list's pages, and scrolls the strip.
     pub fn candidates_wheel(&mut self, delta: Point<f64, Logical>) {
         match self.candidates_view() {
-            Some(CandidatesView::List) if delta.y != 0.0 => {
-                self.candidates_page(if delta.y > 0.0 { 1 } else { -1 });
+            Some(CandidatesView::List) => {
+                let pages = self
+                    .candidates
+                    .open
+                    .as_mut()
+                    .map_or(0, |o| o.wheel(delta.y));
+                if pages != 0 {
+                    self.candidates_page(pages);
+                }
             }
             Some(CandidatesView::Strip) if self.candidates.held.is_none() => {
                 let omega = self.recognizer.config.spring_omega;
@@ -564,7 +589,7 @@ impl Subline {
                     .wheel(by, Instant::now(), omega);
                 self.request_redraw();
             }
-            Some(CandidatesView::List | CandidatesView::Strip) | None => {}
+            Some(CandidatesView::Strip) | None => {}
         }
     }
 

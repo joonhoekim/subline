@@ -199,7 +199,7 @@ An app without text-input can only be sent keys. In such an app the on-screen ke
 ## Fonts
 
 - The shell's text and the keys' letters are drawn in the [global font](looks.en.md#global-fonts), and letters missing from it in the Noto font set for their script. If that Noto font is not installed, the font fontconfig gives for the script is used. Chinese characters with the same code have different shapes in Japanese, Simplified Chinese, Traditional Chinese (Taiwan and Hong Kong) and Korean, so candidates and keys are drawn with the input language's.
-- If there is no font to draw a chosen language's letters with, that language's row in the settings app tells which package is needed. On NixOS, `programs.subline.fonts` installs the Noto fonts too.
+- If there is no font to draw a chosen language's letters with, that language's row in the settings app tells which font is needed. On NixOS, `programs.subline.fonts` installs the Noto fonts too.
 
 ## Adding a language
 
