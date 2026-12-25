@@ -1,0 +1,31 @@
+# From AOSP LatinIME rowkeys_hindi*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0), itself after InScript; the conjuncts on long presses are chosen anew.
+version = 1
+name = "हिन्दी"
+letters = ["ौ ै ा ी ू ब ह ग द ज ड", "ो े ् ि ु प र क त च ट", "ॉ ं म न व ल स य ़ ृ"]
+shift = ["औ ऐ आ ई ऊ भ ः घ ध झ ढ", "ओ ए अ इ उ फ ऱ ख थ छ ठ", "ऑ ँ ण ञ ङ ळ श ष ॅ ऋ"]
+abc = "कखग"
+period = "। . ? ! ॥ ऽ ॰"
+digits = "१ २ ३ ४ ५ ६ ७ ८ ९ ०"
+[long]
+"ड" = "ड़"
+"ढ" = "ढ़"
+"ज" = "ज्ञ ज़"
+"क" = "क्ष क़"
+"त" = "त्र"
+"र" = "्र र्"
+"श" = "श्र"
+"फ" = "फ़"
+"ख" = "ख़"
+"ग" = "ग़"
+"न" = "ऩ"
+"य" = "य़"
+"ळ" = "ऴ"
+"ॅ" = "ऍ"
+"े" = "ॆ"
+"ो" = "ॊ"
+"ए" = "ऎ ऍ"
+"ओ" = "ऒ"
+"ऋ" = "ॠ ऌ"
+"ृ" = "ॄ"
+"म" = "ॐ"

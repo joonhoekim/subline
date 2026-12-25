@@ -11,13 +11,14 @@ greetd=/etc/greetd/config.toml
 greeter_user=_greetd
 greeter_units="pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket
     wireplumber.service filter-chain.service"
-bins="/usr/local/bin/subline /usr/local/bin/subline-settings"
+programs="subline subline-settings subline-ime"
 touchpad_rule=/etc/udev/rules.d/71-subline-touchpad.rules
 
 # source destination mode
 files="
 target/release/subline /usr/local/bin/subline 755
 target/release/subline-settings /usr/local/bin/subline-settings 755
+target/release/subline-ime /usr/local/bin/subline-ime 755
 tools/session/subline-session /usr/local/bin/subline-session 755
 tools/session/io.github.joonhoekim.SublineSettings.desktop /usr/local/share/applications/io.github.joonhoekim.SublineSettings.desktop 644
 tools/icons/io.github.joonhoekim.SublineSettings.svg /usr/local/share/icons/hicolor/scalable/apps/io.github.joonhoekim.SublineSettings.svg 644
@@ -28,6 +29,16 @@ tools/session/subline-portals.conf /etc/xdg/xdg-desktop-portal/subline-portals.c
 tools/session/xdpw-subline.ini /etc/xdg/xdg-desktop-portal-wlr/subline 644
 tools/session/pam.d/subline /etc/pam.d/subline 644
 tools/session/71-subline-touchpad.rules $touchpad_rule 644
+"
+
+# Where subline-ime looks for the engines of Japanese and Chinese: Debian's packages, which may
+# come later. librime is the system's.
+engines=/usr/local/share/subline/ime
+# link target
+engine_links="
+mozc_server /usr/lib/mozc/mozc_server
+rime/build /usr/share/rime-data/build
+rime/opencc /usr/share/opencc
 "
 
 # udev reads its rules again and goes over the touchpads there are: the seat's user gets, or
@@ -50,6 +61,13 @@ preflight() {
     [ -e /usr/local/share/xdg-desktop-portal/portals/wlr.portal ] || missing="$missing xdg-desktop-portal-wlr(tools/session/xdpw.sh)"
     command -v xwayland-satellite >/dev/null || missing="$missing xwayland-satellite"
     command -v wf-recorder >/dev/null || missing="$missing wf-recorder"
+    [ -e /usr/lib/mozc/mozc_server ] || missing="$missing mozc-server"
+    [ -n "$(find /usr/lib -maxdepth 2 -name librime.so.1 2>/dev/null)" ] || missing="$missing librime1t64"
+    [ -e /usr/share/opencc/t2s.json ] || missing="$missing libopencc-data"
+    for schema in luna_pinyin bopomofo cangjie5; do
+        [ -e "/usr/share/rime-data/build/$schema.schema.yaml" ] ||
+            missing="$missing rime-data-$(echo "$schema" | tr _ -)"
+    done
     [ -z "$missing" ] || echo "not found, the session runs without them:$missing (docs/install.md)"
 }
 
@@ -66,18 +84,21 @@ install_all() {
     preflight
     if $build; then
         command -v cargo >/dev/null || die "cargo not found: Rust 1.95 or newer (docs/install.md)"
-        cargo build --release --manifest-path "$root/Cargo.toml" -p subline -p subline-settings
+        cargo build --release --manifest-path "$root/Cargo.toml" -p subline -p subline-settings -p subline-ime
         rev=$(git -C "$root" describe --always --dirty 2>/dev/null || true)
     fi
-    for bin in subline subline-settings; do
+    for bin in $programs; do
         [ -x "$root/target/release/$bin" ] || die "no target/release/$bin: build it or drop --no-build"
     done
 
     # The build this one replaces stays beside it for rollback.
-    if ! cmp -s "$root/target/release/subline" /usr/local/bin/subline ||
-        ! cmp -s "$root/target/release/subline-settings" /usr/local/bin/subline-settings; then
-        for bin in $bins; do
-            [ ! -e "$bin" ] || sudo cp -p "$bin" "$bin.prev"
+    changed=false
+    for bin in $programs; do
+        cmp -s "$root/target/release/$bin" "/usr/local/bin/$bin" || changed=true
+    done
+    if $changed; then
+        for bin in $programs; do
+            [ ! -e "/usr/local/bin/$bin" ] || sudo cp -p "/usr/local/bin/$bin" "/usr/local/bin/$bin.prev"
         done
     fi
     touchpads=true
@@ -87,6 +108,14 @@ install_all() {
     done <<FILES
 $files
 FILES
+    while read -r link target; do
+        [ -z "$link" ] || [ "$(readlink "$engines/$link")" = "$target" ] || {
+            sudo install -d -m 755 "$(dirname "$engines/$link")"
+            sudo ln -sfn "$target" "$engines/$link"
+        }
+    done <<LINKS
+$engine_links
+LINKS
     if $touchpads; then touchpads_again; fi
     # greetd's config is written once; after that it is the admin's (greeter writes it again).
     if [ ! -f "$greetd.dist" ]; then
@@ -113,11 +142,11 @@ FILES
 }
 
 rollback() {
-    for bin in $bins; do
-        [ -e "$bin.prev" ] || die "nothing to roll back to: no $bin.prev ($me installs the newest build again)"
-    done
-    for bin in $bins; do
-        sudo mv "$bin.prev" "$bin"
+    [ -e /usr/local/bin/subline.prev ] ||
+        die "nothing to roll back to: no /usr/local/bin/subline.prev ($me installs the newest build again)"
+    # The build before may be from when there was one program fewer.
+    for bin in $programs; do
+        [ ! -e "/usr/local/bin/$bin.prev" ] || sudo mv "/usr/local/bin/$bin.prev" "/usr/local/bin/$bin"
     done
     echo "back to the build of $(date -r /usr/local/bin/subline '+%Y-%m-%d %H:%M'); $me --no-build goes forward again"
     restart /usr/local/bin/subline
@@ -173,6 +202,8 @@ uninstall() {
     done <<FILES
 $files
 FILES
+    sudo rm -rf "$engines"
+    sudo rmdir --ignore-fail-on-non-empty /usr/local/share/subline 2>/dev/null || true
     touchpads_again
     home=$(greeter_home)
     for unit in $greeter_units; do
@@ -183,7 +214,8 @@ FILES
     [ ! -e /usr/local/share/icons/hicolor/icon-theme.cache ] || sudo gtk-update-icon-cache -q -f -t /usr/local/share/icons/hicolor
     systemctl --user daemon-reload
     echo "uninstalled. A running session goes on until you log out; greetd itself stays installed."
-    echo "Your settings and state stay in ~/.config/subline and ~/.local/state/subline."
+    echo "Your settings and state stay in ~/.config/subline and ~/.local/state/subline, and the words"
+    echo "learned from your typing in ~/.local/share/subline/ime."
 }
 
 greeter() {

@@ -140,7 +140,6 @@ fn apps_installed_and_removed_show_without_a_restart() {
 
 #[test]
 fn arrow_keys_pick_what_enter_opens() {
-    const RIGHT_ALT: u32 = 100;
     let (z, q, x, left, right, down, enter) = (44, 16, 45, 105, 106, 108, 28);
     let press = |compositor: &Compositor, code: u32| {
         compositor.send(Request::KeyTap { code });
@@ -176,10 +175,6 @@ fn arrow_keys_pick_what_enter_opens() {
             .then_some(())
     });
     assert_eq!(chosen(), None, "nothing is picked before a key");
-    if compositor.state().osk_hangul {
-        press(&compositor, RIGHT_ALT);
-        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
-    }
 
     for code in [z, q, x] {
         press(&compositor, code);
@@ -431,14 +426,9 @@ fn found(compositor: &Compositor) -> Vec<subline_ipc::HomeRow> {
 
 /// Types `codes` on home's search, Latin.
 fn type_keys(compositor: &Compositor, codes: &[u32]) {
-    const RIGHT_ALT: u32 = 100;
     let press = |code: u32| {
         compositor.send(Request::KeyTap { code });
     };
-    if compositor.state().osk_hangul {
-        press(RIGHT_ALT);
-        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
-    }
     for &code in codes {
         press(code);
     }
@@ -816,10 +806,6 @@ fn an_app_whose_command_fails_is_told_at_once() {
             .any(|id| id == "test.zqfail")
             .then_some(())
     });
-    if compositor.state().osk_hangul {
-        compositor.send(Request::KeyTap { code: 100 });
-        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
-    }
     for code in [44, 16, 33, 30, 23, 38] {
         compositor.send(Request::KeyTap { code });
     }

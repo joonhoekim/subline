@@ -3,16 +3,25 @@
 
 use std::path::Path;
 
-use subline_osk_layout::Shape;
+use subline_osk_layout::{Language, Shape};
 
 use crate::file::Folder;
 
 /// `$XDG_CONFIG_HOME/subline/osk/<name>.toml`.
 pub const FOLDER: Folder = Folder::new("osk", &[]);
 
+/// `$XDG_CONFIG_HOME/subline/osk/languages/<board>.toml`: a language's letters, in place of the
+/// built-in ones.
+pub const LANGUAGES: Folder = Folder::new("osk/languages", &[]);
+
 /// Reads the shape at `path`.
 pub fn load(path: &Path) -> Result<Shape, String> {
     parse(&FOLDER.read(path)?)
+}
+
+/// Reads the language's board at `path`.
+pub fn load_language(path: &Path) -> Result<Language, String> {
+    Language::parse(&LANGUAGES.read(path)?)
 }
 
 pub use subline_osk_layout::parse;

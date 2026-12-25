@@ -1,0 +1,15 @@
+# AZERTY, with é on a key of its own.
+version = 1
+name = "Français"
+letters = ["a z e r t y u i o p", "q s d f g h j k l m", "w x c v b n ' é"]
+period = ". ? ! ; : … « »"
+[long]
+a = "à â æ ä"
+c = "ç"
+e = "é è ê ë"
+i = "î ï"
+o = "ô œ ö"
+u = "ù û ü"
+y = "ÿ"
+"'" = "’"
+"é" = "è ê à ç ù"

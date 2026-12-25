@@ -27,7 +27,12 @@ use super::{
     notes,
     unlock::{Pulled, Stage},
 };
-use crate::{render::ShellElement, state::Subline, surfaces::Here};
+use crate::{
+    languages::{Press, accent},
+    render::ShellElement,
+    state::Subline,
+    surfaces::Here,
+};
 
 /// The bottom edge's pull, apart from the touchscreen's slots.
 const EDGE_SLOT: u32 = u32::MAX - 1;
@@ -170,6 +175,7 @@ impl Subline {
                 }
             },
             keys_top: self.osk_top().filter(|_| self.lock_keys_follow()),
+            layout: self.languages.layout_mark(),
         }
     }
 
@@ -355,13 +361,17 @@ impl Subline {
                         .filter(|_| here.osk && self.lock_keys_follow());
                     let layout = Layout::new(here.viewport, keys)
                         .unlocking(self.lock.unlock.reveal(self.frame));
-                    if self.lock.style.shared_panel()
-                        && self
-                            .lock
-                            .down_at
-                            .is_some_and(|at| layout.button.to_f64().contains(at))
-                    {
+                    let on = |rect: Rectangle<i32, Logical>| {
+                        self.lock.style.shared_panel()
+                            && self
+                                .lock
+                                .down_at
+                                .is_some_and(|at| rect.to_f64().contains(at))
+                    };
+                    if on(layout.button) {
                         self.lock_submit();
+                    } else if self.languages.has_layouts() && on(layout.layout_mark()) {
+                        self.languages_next_layout();
                     } else {
                         self.lock.keys_called = true;
                         self.osk_wake();
@@ -410,6 +420,7 @@ impl Subline {
             }
             Pulled::Released { open, velocity } => {
                 if !open {
+                    self.lock_untype();
                     self.lock.unlock.clear();
                     self.lock.keys_called = false;
                 }
@@ -476,7 +487,14 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// What was begun of a password goes with what was typed of it. Before the lock does: an
+    /// accent waiting is not the app's behind it.
+    pub(super) fn lock_untype(&mut self) {
+        self.typed_into_over();
+    }
+
     fn lock_close(&mut self) {
+        self.lock_untype();
         let omega = self.recognizer.config.spring_omega;
         self.lock.unlock.aim(false, Instant::now(), omega);
         self.lock_client_keys(false);
@@ -499,6 +517,13 @@ impl Subline {
 
     fn lock_own_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
         self.lock_panel_touched();
+        // The first key of a password brings the panel up, an accent's too.
+        if accent::begins(sym) && !self.lock.unlock.is_open() {
+            self.lock_open();
+        }
+        if self.compose(&Press::of_key(evdev, mods, sym)) {
+            return self.request_redraw();
+        }
         match evdev {
             code::ESC => return self.lock_close(),
             code::ENTER => return self.lock_submit(),
@@ -668,6 +693,7 @@ impl Subline {
     /// The screen went off: the panel goes down and what was typed with it.
     pub fn lock_screen_off(&mut self) {
         if self.lock.locked() {
+            self.lock_untype();
             self.lock.unlock.reset();
             self.lock_client_keys(false);
             self.osk_aim();

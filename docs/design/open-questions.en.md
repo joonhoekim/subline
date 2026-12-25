@@ -13,12 +13,19 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 - **What is known**: If `repeat_info` announces a rate of 0 and the compositor repeats by event time, it is correct regardless of load. The cost is relying on `repeated` of `wl_keyboard` v10, and having to send repeated presses without a release to lower versions. The repeat of the shell's text fields should also be measured by event time, not by when it was processed.
 - **Document**: [Keyboard and shortcuts](keys.en.md)
 
-### Typing Hangul in apps without text-input
+### Typing composed languages in apps without text-input
 
-- **Now**: Keys are synthesized and sent to such apps (some terminals, XWayland apps, Chromium and Electron started without an input method), so the on-screen keyboard shows the Latin layout and does not switch between Hangul and Latin.
-- **When to revisit**: When Hangul has to be typed often in such apps.
-- **What is known**: A synthesized key is the Latin letter at that position. If an external input method (fcitx5) is attached, the input method composes, so Hangul goes through as it is.
+- **Now**: Keys are synthesized and sent to such apps (some terminals, XWayland apps, Chromium and Electron started without an input method), so the on-screen keyboard shows only what the layout of the language now can type, and languages that compose, such as Korean and Japanese, cannot be used.
+- **When to revisit**: When such languages have to be typed often in such apps.
+- **What is known**: A synthesized key is the layout's letter. If an external input method (fcitx5) is attached, it composes.
 - **Document**: [On-screen keyboard](osk.en.md)
+
+### Inserting the Space that ends a word together with it
+
+- **Now**: The composed word is inserted as text and the Space after it is sent as a key. They are sent in order, but GTK, Qt and Firefox insert text at once and queue keys, so in what is typed while the app stalls the word overtakes the Space (`안녕 하세` becomes `안녕하세  `).
+- **When to revisit**: When spaces out of place in busy apps come up often.
+- **What is known**: Inserting the Space as text too keeps the order, but the app then sees no Space key, which changes apps that use it as a shortcut or to complete a word.
+- **Document**: [Languages and typing](languages.en.md)
 
 ### The Dubeolsik jamo arrangement of the split on-screen keyboard
 
@@ -120,7 +127,7 @@ This collects what is not decided yet. Until it is decided, the "Now" written he
 
 ### More status marks for the top bar
 
-- **Now**: Screen color (grayscale, inversion, white point, night light), performance mode and input language are not shown in the top bar.
+- **Now**: Screen color (grayscale, inversion, white point, night light) and performance mode are not shown in the top bar.
 - **When to revisit**: When forgetting that something was left on has caused trouble, or when there is room left on the right of the top bar.
 - **What is known**: The criterion for choosing is "something that causes trouble if you forget it is on, or that tells why the screen looks like this". Putting up all four screen colors is a lot. One mark is one name in `top_bar.marks` and one picture, and what has a tile shares the tile's picture.
 - **Document**: [Top bar](top-bar.en.md)

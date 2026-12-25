@@ -85,8 +85,7 @@ impl Subline {
             return;
         }
         if self.home_search().is_some() {
-            self.compose_flush();
-            self.field = None;
+            self.field_to(None);
         }
         // A finger that held it is no longer its.
         let omega = self.recognizer.config.spring_omega;

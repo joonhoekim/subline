@@ -39,7 +39,7 @@ fn middle_of(c: &Compositor, name: &str) -> (f64, f64) {
 /// A finger that leaves a button presses it only if it comes back before it lifts.
 #[test]
 fn a_button_is_pressed_by_the_finger_lifted_over_it() {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     c.send(Request::Tutorial(TutorialCommand::Start(Some(
         "tools".into(),
     ))));
@@ -235,10 +235,6 @@ fn act(
             c.wait_still();
             return c.cc_hold("tile:keyboard");
         }
-        ("keyboard", "hangul") => {
-            c.send(Request::KeyTap { code: 122 });
-            return;
-        }
         _ => {}
     }
     let Some(action) = &action else {
@@ -344,7 +340,7 @@ fn all_kept(c: &Compositor) {
 
 #[test]
 fn every_chapter_walks_in_the_grid() {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     c.wait_still();
     walk(&c);
     all_kept(&c);
@@ -363,7 +359,7 @@ fn the_first_login_is_offered_it_once() {
             .any(|n| n.summary == "subline 둘러보기")
     };
     {
-        let c = Compositor::new("1280x800")
+        let c = Compositor::korean("1280x800")
             .envs(&[("XDG_STATE_HOME", &state)])
             .config(offer)
             .start();
@@ -378,7 +374,7 @@ fn the_first_login_is_offered_it_once() {
             (!offered(&c)).then_some(())
         });
     }
-    let c = Compositor::new("1280x800")
+    let c = Compositor::korean("1280x800")
         .envs(&[("XDG_STATE_HOME", &state)])
         .config(offer)
         .start();
@@ -389,7 +385,7 @@ fn the_first_login_is_offered_it_once() {
 
 #[test]
 fn the_action_starts_it_where_it_was_left_and_closes_it() {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     c.action(subline_ipc::Action::Tutorial);
     assert_eq!(card(&c).chapter, "space");
     c.action(subline_ipc::Action::Tutorial);
@@ -485,7 +481,7 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
 
 #[test]
 fn alt_enter_is_left_to_a_field_of_the_shells() {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     c.send(Request::Tutorial(TutorialCommand::Start(Some(
         "tools.capture".into(),
     ))));

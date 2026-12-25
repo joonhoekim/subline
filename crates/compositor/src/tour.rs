@@ -585,7 +585,7 @@ impl Subline {
             }),
             detail: panel.cc.detail_shown().is_some(),
             osk: self.osk.is_up(),
-            hangul: self.osk_hangul(),
+            language: self.languages.now().id.clone(),
             capture: self.capture_mode.is_open(),
             picker: self.picker.is_open(),
             windows: self.space.elements().count(),

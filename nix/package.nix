@@ -16,6 +16,9 @@
   libadwaita,
   linux-pam,
   libpulseaudio,
+  callPackage,
+  # The conversion engines of Japanese and Chinese. Without them those languages are not offered.
+  withEngines ? true,
 }:
 
 let
@@ -44,6 +47,7 @@ let
       ../traces
     ];
   };
+  engines = callPackage ./ime-data.nix { };
 in
 rustPlatform.buildRustPackage {
   pname = "subline";
@@ -57,7 +61,7 @@ rustPlatform.buildRustPackage {
     outputHashes."smithay-0.7.0" = "sha256-AbQzihTvLsXKp1Fr+FW3DPb1QVrWxgnpwQYif8IQEZ0=";
   };
 
-  cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" ];
+  cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" "-p" "subline-ime" ];
   # Every crate's but the compositor's (its tests start compositors and D-Bus daemons), the
   # settings app's (GTK) and the device checker's.
   cargoTestFlags = [
@@ -66,6 +70,11 @@ rustPlatform.buildRustPackage {
     "--exclude" "subline-settings"
     "--exclude" "subline-check"
   ];
+
+  # subline-ime's tests with the real engines.
+  preCheck = lib.optionalString withEngines ''
+    export SUBLINE_IME_DATA=${engines}/share/subline/ime SUBLINE_IME_ALL=1
+  '';
 
   nativeBuildInputs = [
     pkg-config
@@ -101,7 +110,12 @@ rustPlatform.buildRustPackage {
     install -Dm644 tools/session/subline-session.target -t $out/lib/systemd/user
     install -Dm644 tools/session/71-subline-touchpad.rules -t $out/lib/udev/rules.d
     install -Dm644 LICENSE NOTICE.md -t $out/share/doc/subline
-    install -Dm644 crates/hanja/data/LICENSE-*.txt -t $out/share/doc/subline
+    install -Dm644 crates/{{hanja,languages}/data,osk-layout/languages}/LICENSE-*.txt -t $out/share/doc/subline
+  ''
+  + lib.optionalString withEngines ''
+    mkdir -p $out/share/subline
+    ln -s ${engines}/share/subline/ime $out/share/subline/ime
+    install -Dm644 crates/ime/licenses/* -t $out/share/doc/subline/engines
   '';
 
   # EGL, xkbcommon, libpam (the lock screen) and libpulse-simple (key sounds) are opened at run time.

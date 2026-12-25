@@ -5,13 +5,14 @@ use std::time::Instant;
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
-    utils::{Logical, Point},
+    utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::TouchEvent;
 
 use super::*;
 use crate::field::Purpose;
 use crate::providers::Consumer;
+use crate::theme::{FONT, SPACE_M};
 
 /// The panels of the displays, for the shell.
 impl Subline {
@@ -191,6 +192,28 @@ impl Subline {
             .map(|f| f.shown())
     }
 
+    /// Where the caret of the field `purpose` is, on the panel of `here` that has it.
+    pub fn panel_caret(
+        &mut self,
+        here: &Here,
+        purpose: Purpose,
+    ) -> Option<Rectangle<i32, Logical>> {
+        let (kind, head) = match purpose {
+            Purpose::Filter => (PanelKind::Clipboard, super::clipboard::HEAD_H),
+            Purpose::Symbols => (PanelKind::Symbols, super::symbols::HEAD_H),
+            Purpose::Password | Purpose::Search | Purpose::WifiPassword | Purpose::WifiName => {
+                return None;
+            }
+        };
+        let typed = self.panel_filter(purpose)?;
+        self.with_panel(here, false, |panel, cx, kit, paint, _| {
+            let rect = panel.rect(kind, cx, kit, paint)?;
+            let w = paint.width(&typed, FONT).min(rect.size.w - 2 * SPACE_M);
+            let at = rect.loc + Point::from((SPACE_M + w, 0));
+            Some(Rectangle::new(at, (0, head).into()))
+        })
+    }
+
     /// A panel's field is there exactly while the panel is out or on its way.
     pub fn panel_fields_follow(&mut self) {
         let wanted = [
@@ -204,8 +227,7 @@ impl Subline {
         if wanted.map_or(there.is_none_or(|p| !p.in_panel()), |w| there == Some(w)) {
             return;
         }
-        self.compose_flush();
-        self.field = wanted.map(crate::field::Field::new);
+        self.field_to(wanted.map(crate::field::Field::new));
         self.keyboard_focus_update();
         self.request_redraw();
     }

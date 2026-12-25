@@ -3,6 +3,7 @@
 //! and the shell's colours and sizes.
 
 pub mod calc;
+pub mod fonts;
 pub mod picture;
 pub mod terminal;
 pub mod theme;

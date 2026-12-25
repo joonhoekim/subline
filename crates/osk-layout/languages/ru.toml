@@ -1,0 +1,10 @@
+# From AOSP LatinIME rowkeys_east_slavic*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0).
+version = 1
+name = "Русский"
+letters = ["й ц у к е н г ш щ з х", "ф ы в а п р о л д ж э", "я ч с м и т ь б ю"]
+abc = "АБВ"
+period = ". ? ! ; : … — « » №"
+[long]
+"е" = "ё"
+"ь" = "ъ"

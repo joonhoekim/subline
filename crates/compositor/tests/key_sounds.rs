@@ -7,7 +7,6 @@ use std::path::Path;
 
 use common::{Compositor, client::TestWindow, keys, wait_for};
 use subline_ipc::{Action, Event, FeedbackKind, Request, Response, Socket};
-use subline_osk_layout::Layer;
 
 fn listen(compositor: &Compositor) -> Socket {
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
@@ -44,9 +43,9 @@ fn a_class_sounds_as_its_setting_says() {
     compositor.wait_still();
     let mut events = listen(&compositor);
     compositor.tap(keys::letter('q'));
-    compositor.tap(keys::key(Layer::Hangul, "Ctrl"));
-    compositor.tap(keys::key_where(Layer::Hangul, |_, a| {
-        a == subline_osk_layout::Action::Space
+    compositor.tap(keys::key(keys::Layer::Hangul, "Ctrl"));
+    compositor.tap(keys::key_where(keys::Layer::Hangul, |_, a| {
+        *a == subline_osk_layout::Action::Space
     }));
     let on = |name: &str, on: bool| (name.to_owned(), on);
     assert_eq!(
@@ -72,11 +71,11 @@ fn a_password_sounds_the_same_for_every_character() {
     compositor.wait_still();
     let mut events = listen(&compositor);
     compositor.tap(keys::letter('q'));
-    compositor.tap(keys::key_where(Layer::Latin, |_, a| {
-        a == subline_osk_layout::Action::Space
+    compositor.tap(keys::key_where(keys::Layer::Latin, |_, a| {
+        *a == subline_osk_layout::Action::Space
     }));
-    compositor.tap(keys::key(Layer::Latin, "1"));
-    compositor.tap(keys::key(Layer::Latin, "⌫"));
+    compositor.tap(keys::key(keys::Layer::Latin, "1"));
+    compositor.tap(keys::key(keys::Layer::Latin, "⌫"));
     let names: Vec<String> = heard(&mut events, 4).into_iter().map(|(n, _)| n).collect();
     assert_eq!(
         names,

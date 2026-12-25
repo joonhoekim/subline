@@ -13,7 +13,7 @@ use subline_ipc::{Action, Event, FeedbackKind, PowerHook, Request, Response, She
 const PASSWORD: &str = "qwe";
 
 fn start(args: &[&str], config: Option<&str>) -> Compositor {
-    Compositor::new("952x1520")
+    Compositor::korean("952x1520")
         .args(args)
         .envs(&[("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))])
         .config(config.unwrap_or("version = 1\n"))
@@ -469,37 +469,40 @@ fn the_unlock_hook_is_for_the_own_lock_only() {
 #[test]
 fn no_hangul_behind_the_lock() {
     let c = start(&["--physical-keyboard"], None);
-    let before = c.state().osk_hangul;
+    let before = c.state().language == "ko";
     c.key(100);
     assert_ne!(
-        c.state().osk_hangul,
+        c.state().language == "ko",
         before,
-        "right Alt as Hangul (korean:ralt_hangul) switches before the lock"
+        "right Alt switches before the lock"
     );
     if before {
         c.key(100);
     }
-    assert!(c.state().osk_hangul);
+    assert!(c.state().language == "ko");
     let s = locked(&c);
-    assert!(!s.osk_hangul, "a password is Latin");
+    assert!(s.language != "ko", "a password is Latin");
     c.key(100);
-    assert!(!c.state().osk_hangul);
+    assert!(c.state().language != "ko");
     for code in [16, 17, 18, 28] {
         c.key(code);
     }
     let s = wait_for("unlocked by the Latin password", || {
         Some(c.state()).filter(|s| !s.locked)
     });
-    assert!(s.osk_hangul, "Hangul again, as before the lock");
+    assert!(s.language == "ko", "Hangul again, as before the lock");
 
     let c = start(&[], None);
     locked(&c);
     c.tap((0.5, 0.45));
     wait_for("the keyboard up", || c.state().osk.then_some(()));
     c.wait_still();
-    assert!(!c.state().osk_hangul);
+    assert!(c.state().language != "ko");
     c.tap(keys::at(4, 3.875));
-    assert!(!c.state().osk_hangul, "한/영 does nothing behind the lock");
+    assert!(
+        c.state().language != "ko",
+        "한/영 does nothing behind the lock"
+    );
     type_on_keys(&c, PASSWORD);
     wait_for("unlocked", || (!c.state().locked).then_some(()));
     c.wait_still();
@@ -513,10 +516,10 @@ fn no_hangul_behind_the_lock() {
     });
     wait_for("the keyboard up", || c.state().osk.then_some(()));
     c.wait_still();
-    let before = c.state().osk_hangul;
+    let before = c.state().language == "ko";
     c.tap(keys::at(4, 3.875));
     assert_ne!(
-        c.state().osk_hangul,
+        c.state().language == "ko",
         before,
         "and once unlocked it switches"
     );

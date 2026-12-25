@@ -4,7 +4,7 @@
 //! method too. Both are read with the seat's keymap.
 
 use smithay::{
-    backend::input::{Event, InputEvent, KeyboardKeyEvent},
+    backend::input::{Event, InputEvent, KeyState, KeyboardKeyEvent},
     reexports::wayland_server::Resource,
     utils::SERIAL_COUNTER,
     wayland::virtual_keyboard::{
@@ -35,6 +35,11 @@ impl VirtualKeyboardHandler for Subline {
                     event.time(),
                     true,
                 );
+                if event.state() == KeyState::Pressed
+                    && event.key_code().raw() == subline_osk_layout::code::TAB + 8
+                {
+                    self.field_untold();
+                }
             }
             InputEvent::DeviceAdded { device }
             | InputEvent::Special(VirtualKeyboardSpecialEvent::KeymapChanged { device }) => {

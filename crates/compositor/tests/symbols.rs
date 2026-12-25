@@ -24,7 +24,7 @@ const SUPER: u32 = 125;
 const BILLIARDS: [u32; 8] = [18, 37, 32, 19, 49, 17, 37, 32];
 
 fn typing(typing: Typing) -> (Compositor, TestWindow) {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     let w = TestWindow::open_typing_as(&c.wayland, "test.typing", 0xff202020, typing);
     wait_for("text input entered", || {
         w.text.entered.load(Ordering::Relaxed).then_some(())
@@ -165,7 +165,7 @@ fn the_keys_go_by_symbol_row_and_group() {
 
 #[test]
 fn an_app_that_takes_no_text_gets_the_symbol_on_the_clipboard() {
-    let c = Compositor::start("1280x800");
+    let c = Compositor::korean("1280x800").start();
     let _w = c.open("test.keys", 0xff202020);
     open(&c);
     for code in BILLIARDS {

@@ -17,7 +17,7 @@ use std::{
 
 use smithay_client_toolkit::shm::{Shm, ShmHandler, slot::SlotPool};
 use wayland_client::{
-    Connection, Dispatch, QueueHandle, WEnum,
+    Connection, Dispatch, QueueHandle, WEnum, event_created_child,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_compositor::WlCompositor, wl_registry::WlRegistry, wl_seat::WlSeat, wl_shm,
@@ -36,6 +36,10 @@ use wayland_protocols_misc::{
         zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
     },
 };
+use wayland_protocols_wlr::foreign_toplevel::v1::client::{
+    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+    zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+};
 
 /// What the input method heard.
 #[derive(Default)]
@@ -45,13 +49,38 @@ pub struct ImLog {
     pub dones: AtomicU32,
     /// (evdev code, pressed) through the keyboard grab.
     pub keys: Mutex<Vec<(u32, bool)>>,
-    pub keymap: AtomicBool,
+    /// The grab's events in the order they came.
+    pub grabbed: Mutex<Vec<Grabbed>>,
+    /// The texts around the cursor it was told, in order.
+    pub surrounding: Mutex<Vec<String>>,
+    /// Whom it composes for and which window has the keyboard, in the order it was told.
+    pub places: Mutex<Vec<Told>>,
+    /// Keymaps given to the grab.
+    pub keymaps: AtomicU32,
     /// The text cursor, popup-local, last told to the popup.
     pub rectangle: Mutex<Option<(i32, i32, i32, i32)>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Activated,
+    /// The state of a window.
+    Window,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grabbed {
+    Keymap,
+    /// evdev code, pressed
+    Key(u32, bool),
+    /// The layout the modifiers came with.
+    Group(u32),
+}
+
 enum Command {
+    /// For the state of that count of done events, else the last.
     Text {
+        state: Option<u32>,
         commit: Option<String>,
         preedit: Option<String>,
     },
@@ -92,7 +121,13 @@ impl InputMethod {
 
     /// Commits the text and preedit as one state (commit_string, set_preedit_string, commit).
     pub fn text(&self, commit: Option<&str>, preedit: Option<&str>) {
+        self.text_for(None, commit, preedit);
+    }
+
+    /// The same, answering the state it knew after `state` done events.
+    pub fn text_for(&self, state: Option<u32>, commit: Option<&str>, preedit: Option<&str>) {
         self.commands.lock().unwrap().push(Command::Text {
+            state,
             commit: commit.map(str::to_owned),
             preedit: preedit.map(str::to_owned),
         });
@@ -152,6 +187,9 @@ fn run(
     let vk_manager: ZwpVirtualKeyboardManagerV1 = globals
         .bind(&qh, 1..=1, ())
         .expect("zwp_virtual_keyboard_manager_v1");
+    let _windows: ZwlrForeignToplevelManagerV1 = globals
+        .bind(&qh, 1..=1, ())
+        .expect("zwlr_foreign_toplevel_manager_v1");
     let shm = Shm::bind(&globals, &qh).unwrap();
     let mut pool = SlotPool::new(64 * 64 * 4, &shm).unwrap();
     let im = manager.get_input_method(&seat, &qh, ());
@@ -172,7 +210,11 @@ fn run(
         }
         for command in std::mem::take(&mut *commands.lock().unwrap()) {
             match command {
-                Command::Text { commit, preedit } => {
+                Command::Text {
+                    state,
+                    commit,
+                    preedit,
+                } => {
                     if let Some(text) = commit {
                         im.commit_string(text);
                     }
@@ -180,7 +222,7 @@ fn run(
                         let end = text.len() as i32;
                         im.set_preedit_string(text, end, end);
                     }
-                    im.commit(log.dones.load(Ordering::Relaxed));
+                    im.commit(state.unwrap_or_else(|| log.dones.load(Ordering::Relaxed)));
                 }
                 Command::Forward { code, pressed } => {
                     assert!(vk_ready, "the virtual keyboard has no keymap yet");
@@ -275,12 +317,18 @@ impl Dispatch<ZwpInputMethodV2, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            zwp_input_method_v2::Event::Activate => state.log.active.store(true, Ordering::Relaxed),
+            zwp_input_method_v2::Event::Activate => {
+                state.log.places.lock().unwrap().push(Told::Activated);
+                state.log.active.store(true, Ordering::Relaxed)
+            }
             zwp_input_method_v2::Event::Deactivate => {
                 state.log.active.store(false, Ordering::Relaxed)
             }
             zwp_input_method_v2::Event::Done => {
                 state.log.dones.fetch_add(1, Ordering::Relaxed);
+            }
+            zwp_input_method_v2::Event::SurroundingText { text, .. } => {
+                state.log.surrounding.lock().unwrap().push(text)
             }
             zwp_input_method_v2::Event::Unavailable => {
                 state.log.unavailable.store(true, Ordering::Relaxed)
@@ -306,7 +354,8 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
                 let text = String::from_utf8_lossy(&text);
                 assert!(text.contains("xkb_keymap"), "a keymap");
                 state.keymap = Some((fd, size));
-                state.log.keymap.store(true, Ordering::Relaxed);
+                state.log.grabbed.lock().unwrap().push(Grabbed::Keymap);
+                state.log.keymaps.fetch_add(1, Ordering::Relaxed);
             }
             zwp_input_method_keyboard_grab_v2::Event::Key {
                 key,
@@ -315,9 +364,44 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for State {
             } => {
                 let pressed = key_state
                     == WEnum::Value(wayland_client::protocol::wl_keyboard::KeyState::Pressed);
+                let grabbed = Grabbed::Key(key, pressed);
+                state.log.grabbed.lock().unwrap().push(grabbed);
                 state.log.keys.lock().unwrap().push((key, pressed));
             }
+            zwp_input_method_keyboard_grab_v2::Event::Modifiers { group, .. } => {
+                let grabbed = Grabbed::Group(group);
+                state.log.grabbed.lock().unwrap().push(grabbed);
+            }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &ZwlrForeignToplevelManagerV1,
+        _: zwlr_foreign_toplevel_manager_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+
+    event_created_child!(State, ZwlrForeignToplevelManagerV1, [zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ())]);
+}
+
+impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrForeignToplevelHandleV1,
+        event: zwlr_foreign_toplevel_handle_v1::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_foreign_toplevel_handle_v1::Event::State { .. } = event {
+            state.log.places.lock().unwrap().push(Told::Window);
         }
     }
 }

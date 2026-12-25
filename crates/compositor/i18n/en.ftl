@@ -224,11 +224,10 @@ media-paused = Paused
 ## The dock
 
 osk-menu = On-screen keyboard
-osk-menu-hangul = Korean (Dubeolsik)
-osk-menu-latin = English
 osk-menu-hanja = Convert to Hanja
 osk-menu-symbols = Symbols and emoji
-osk-latin-only = English · no Korean here
+osk-menu-flick = 12 Keys
+osk-keys-only = No { $language } here
 osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock
 dock-unpin = Unpin
@@ -426,3 +425,10 @@ edge-mode-browser = Browser
 edge-mode-cell = Cell { $at }
 edge-mode-grid = Grid { $n }
 edge-mode-send-to-grid = Window to grid { $n }
+
+engine-title = Input Languages
+engine-missing = { $language } cannot be converted
+engine-missing-packages = { $why }. On Debian and Ubuntu: sudo apt install { $packages }
+engine-missing-about = { $why }
+engine-given-up = The conversion engine keeps failing
+engine-given-up-about = Japanese and Chinese type the letters of the keyboard. Choose the language again to try once more

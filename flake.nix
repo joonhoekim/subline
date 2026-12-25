@@ -17,6 +17,8 @@
       packages = forAll (pkgs: rec {
         subline = pkgs.callPackage ./nix/package.nix { };
         default = subline;
+        # The conversion engines by themselves, for a cargo build (tools/dev/ime-data.sh).
+        ime-data = pkgs.callPackage ./nix/ime-data.nix { };
         # The machine tools/vm.sh runs a working tree in.
         vm =
           (nixpkgs.lib.nixosSystem {

@@ -99,7 +99,7 @@ A single pull down gesture in the left zone has stages by distance, like the [bo
 
 ## Right: status
 
-The right group is, from the left, the resource monitor, the status marks, the clipboard button (when clipboard history is on), sound, Bluetooth, Wi-Fi, the battery picture and percentage, and the clock. The pictures follow the common shapes of mobile OSes and GNOME, and are drawn by the shell without an icon theme. This is so that they look the same on every machine. They are redrawn only when the state changes.
+The right group is, from the left, the resource monitor, the status marks, the input language's short name (with two [languages](languages.en.md#switching) or more), the clipboard button (when clipboard history is on), sound, Bluetooth, Wi-Fi, the battery picture and percentage, and the clock. The pictures follow the common shapes of mobile OSes and GNOME, and are drawn by the shell without an icon theme. This is so that they look the same on every machine. They are redrawn only when the state changes.
 
 ### Pictures that are always there
 
@@ -128,7 +128,7 @@ Small pictures shown only while that state holds (the SSH mark can also show dim
 
 - Those that can be turned off, and the sound picture (`volume`), are not shown when removed from `top_bar.marks`. The default is all of them.
 - A mark that has a tile is the same picture as the tile ([Control center](control-center.en.md)). Wi-Fi and Bluetooth have a different picture per state, so they are separate.
-- There are no marks for screen color (grayscale, inversion, white point, night light), performance mode or input language. Whether to put them up is not decided ([Open questions](open-questions.en.md)).
+- There are no marks for screen color (grayscale, inversion, white point, night light) or performance mode. Whether to put them up is not decided ([Open questions](open-questions.en.md)).
 
 ### SSH mark
 
@@ -140,7 +140,7 @@ A small mark reading 'SSH' sits beside the remote desktop mark. It is yellow whi
 - The menu is read only. Pressing a row does nothing, and there is no button to disconnect.
 - Pressing outside the menu or pressing Esc closes it. Pressing the mark again closes it too. While the menu is open, its rows follow the logins as they come and go. When every login has ended only the past ones are left, and with `connected` the mark and the menu go away together.
 - Locking closes the menu, and the lock screen has neither the mark nor the menu.
-- A finger can pick this mark too. It is the only finger target on the right that picks one picture ("Mouse and wheel on the right" below). The target is wider than the mark, to the minimum size a finger presses.
+- A finger can pick this mark too. This mark and the input language are the only things on the right a finger can pick ("Mouse and wheel on the right" below). The target is wider than the mark, to the minimum size a finger presses.
 
 ### Resource monitor
 
@@ -179,7 +179,7 @@ List of disks:
 
 ### Mouse and wheel on the right
 
-A finger belongs to the zone: a tap in the right zone is the control center everywhere but on the SSH mark. A finger cannot pick one picture in a 32 px strip. The SSH mark has no place in the control center, so it gives a finger a target too. The mouse can pick one picture, so it opens the place that changes it.
+A finger belongs to the zone: a tap in the right zone is the control center everywhere but on the SSH mark and the input language. A finger cannot pick one picture in a 32 px strip. Those two have no place in the control center, so they give a finger a target too. The mouse can pick one picture, so it opens the place that changes it.
 
 | Pressed with the mouse | What opens |
 | --- | --- |
@@ -187,12 +187,13 @@ A finger belongs to the zone: a tap in the right zone is the control center ever
 | Wi-Fi, hotspot, Bluetooth, VPN | Its own detail |
 | Battery, power saver | The Power detail |
 | SSH mark | The menu of logins ("SSH mark" above) |
+| Input language | Goes to the next language |
 | Other status marks | Control center |
 | Resource monitor | The notification center's system tab (the control center if that tab is turned off) |
 | Clipboard button | [Clipboard history](clipboard.en.md) |
 | Clock | The notification center's calendar tab (the control center if that tab is turned off) |
 
-- Nothing is turned on or off directly in the top bar. The pictures are small and easy to press by mistake, and this makes the mouse arrive at the same place as what the finger does. If the same place is already open, it goes inside it.
+- Nothing but the input language is changed directly in the top bar. The pictures are small and easy to press by mistake, and this makes the mouse arrive at the same place as what the finger does. If the same place is already open, it goes inside it.
 - Over the sound and microphone muted pictures, the wheel changes the volume one step (5 %) at a time and the OSD appears as with the volume keys. Rolling up makes it louder. A touchpad's fine scrolling is taken as one step per 60 ms.
 
 ## Physics of the panels coming out

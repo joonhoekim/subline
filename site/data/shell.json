@@ -128,6 +128,10 @@
       "en": "Move window to display above",
       "ko": "창을 위 디스플레이로 보내기"
     },
+    "next-language": {
+      "en": "Next Input Language",
+      "ko": "다음 입력 언어"
+    },
     "notifications": {
       "en": "Notifications",
       "ko": "알림"
@@ -441,6 +445,10 @@
     [
       "Mod+Space",
       "home"
+    ],
+    [
+      "Mod+Shift+Space",
+      "next-language"
     ],
     [
       "Mod+D",
@@ -1384,12 +1392,13 @@
             "ko": "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 누를 때 저절로도 올라와요. 터치 화면이 아니면 키보드를 꺼내고 넣는 단계는 건너뛰어도 돼요."
           },
           {
+            "action": "next-language",
             "done": [
-              "changed:hangul"
+              "changed:language"
             ],
-            "en": "Switch between Hangul and Latin: the Hangul key (right Alt by default), or the on-screen keyboard's language key.",
-            "id": "hangul",
-            "ko": "한글과 영문을 바꿔 보세요: 한/영 키(기본으로 오른쪽 Alt), 또는 화상 키보드의 언어 키."
+            "en": "Switch the input language: this shortcut, the language's name on the top bar and the on-screen keyboard's language key go to the next one. The Hangul key (with Korean, right Alt too) goes between the last two. With a single language you can skip this.",
+            "id": "language",
+            "ko": "입력 언어를 바꿔 보세요: 이 단축키나 상단 바의 언어 이름, 화상 키보드의 언어 키가 다음 언어로 넘어가요. 한/영 키(한국어를 쓰면 오른쪽 Alt도)는 방금 쓰던 두 언어를 오가요. 언어가 하나뿐이면 건너뛰어도 돼요."
           },
           {
             "action": "toggle-keyboard",

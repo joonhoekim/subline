@@ -89,7 +89,7 @@ Wayland에는 앱이 터치를 처리했는지 알리는 방법이 없다. 그�
 
 ### 배열
 
-- keymap은 `keyboard.xkb_layout`, `keyboard.xkb_variant`, `keyboard.xkb_options`(setxkbmap이 받는 그대로)로 만든다. 옵션의 기본은 `korean:ralt_hangul`(오른쪽 Alt가 한/영)이고, 옵션을 바꿀 때 한/영 키를 지키려면 이것을 남긴다. `keyboard.rctrl_hanja`를 켜면 옵션에 `korean:rctrl_hanja`가 더해진다(오른쪽 Ctrl이 [한자 키](hanja.md)).
+- keymap은 [입력 언어 목록](languages.md#배열)의 배열을 그룹으로 담고 `keyboard.xkb_options`(setxkbmap이 받는 그대로)를 더해 만든다. `keyboard.right_alt_language`가 켜져 있으면 오른쪽 Alt가 언어 키이고, `keyboard.rctrl_hanja`를 켜면 오른쪽 Ctrl이 [한자 키](hanja.md)다. 둘 다 모든 그룹에 걸린다.
 - 설정 파일이 바뀌면 그 자리에서 새 keymap을 만들어 앱에 알린다. xkb가 만들지 못하는 값이면 경고를 남기고 앞의 keymap을 둔다.
 - 셸 단축키는 keymap의 글자로 찾는다. 라틴 글자가 없는 배열이면 그 키 자리의 라틴 글자다.
 - 내장 한글은 keymap과 상관없이 키 자리로 조합하므로 어느 배열에서나 두벌식이다. 화상 키보드가 배열을 따르는 법은 [화상 키보드](osk.md)에 있다.

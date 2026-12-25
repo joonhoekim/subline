@@ -53,6 +53,9 @@ pub fn index() -> Vec<(Hit, Vec<String>)> {
                 if knob.key == "appearance.look" {
                     fields.extend(crate::knobs::look_words());
                 }
+                if knob.key == crate::languages::KEY {
+                    fields.extend(crate::languages::words());
+                }
                 let place = if group_title.is_empty() {
                     (page.title)()
                 } else {
@@ -134,6 +137,11 @@ mod tests {
             assert_eq!(search("wireless")[0].title, "Wi-Fi");
             assert_eq!(search("vibration")[0].key, None);
             assert!(search("와이파이").is_empty());
+            assert!(
+                search("vietnamese")
+                    .iter()
+                    .any(|h| h.key == Some("keyboard.languages"))
+            );
         });
     }
 

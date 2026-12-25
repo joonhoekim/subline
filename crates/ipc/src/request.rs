@@ -197,6 +197,8 @@ pub enum Request {
     ScreenPower(bool),
     /// Headless only: what the power policy hears from outside, without the outside.
     Power(PowerHook),
+    /// Headless only: candidates as an engine would give them, without one.
+    Candidates(CandidatesHook),
     /// The input devices libinput has, each touchscreen with the display its touches land on.
     Inputs,
     /// Home's app icons where they lie on the focused display, while it shows home.
@@ -209,6 +211,12 @@ pub enum Request {
     SettingsWritten,
     /// The rows home's search found besides apps, while it shows them.
     HomeFound,
+    /// Types in this input language, by its id in the state's `languages` or as
+    /// `keyboard.languages` writes it.
+    Language(String),
+    /// Deletes what the conversion engines learned; answered once it is, or with why it is not
+    /// ("busy: …" while another session has it).
+    ForgetTyping,
     /// Opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`,
     /// `spawn:<command>`) at `place`, else where its binding would; answered at once with the id
     /// its window will have. A place moves no display's view and not the keyboard.
@@ -374,6 +382,19 @@ pub enum PowerHook {
     Unlock,
     /// The shell's own lock fails, as a panic in it would.
     Break,
+}
+
+/// Headless only: what a conversion engine would have the shell do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CandidatesHook {
+    /// The room of the strip over the on-screen keyboard's keys is kept, or not.
+    Strip(bool),
+    /// `given` is offered (`subline_ime::Candidates`, or null for none) in the shapes of `language`.
+    Show {
+        given: serde_json::Value,
+        language: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

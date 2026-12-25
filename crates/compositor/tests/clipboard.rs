@@ -337,7 +337,7 @@ fn the_text_outlives_the_app_that_copied_it() {
 
 #[test]
 fn the_panel_filters_as_typed_and_keeps_the_keys_from_the_app() {
-    let c = Compositor::start("952x1520");
+    let c = Compositor::korean("952x1520").start();
     let mut app = App::open(&c, "test.paster");
     for t in ["안녕 세상", "another line", "안녕하세요"] {
         app.copy(t, false);
@@ -490,8 +490,8 @@ fn the_panel_calls_no_keyboard_and_a_key_touched_types_its_filter() {
     c.wait_still();
     // A key beside the panel is the keyboard's: the panel stays and filters.
     c.tap(common::keys::key_where(
-        subline_osk_layout::Layer::Latin,
-        |_, a| a == subline_osk_layout::Action::Char('b'),
+        common::keys::Layer::Latin,
+        |_, a| common::keys::types(a, 'b'),
     ));
     let p = wait_for("filtered by touch", || {
         Some(panel(&c)).filter(|p| !p.filter.is_empty())

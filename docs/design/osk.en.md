@@ -2,7 +2,7 @@
 
 [← Design](../design.en.md)
 
-The on-screen keyboard (OSK) lives inside the compositor. The compositor draws the keyboard itself and also acts as the input method, and touches on the keyboard share the shell's gesture engine. This document covers when and how the keyboard appears, how keys are typed, the layouts, Hangul and external input methods, and customization.
+The on-screen keyboard (OSK) lives inside the compositor. The compositor draws the keyboard itself and also acts as the input method, and touches on the keyboard share the shell's gesture engine. This document covers when and how the keyboard appears, how keys are typed, the layouts, Hangul and external input methods, and customization. How languages are chosen and switched, and where each language's letters are, is in [Languages and typing](languages.en.md).
 
 ## Showing
 
@@ -112,7 +112,7 @@ There are two layouts, chosen for portrait and for landscape: `keyboard.style_po
 
 ### Mobile
 
-Like a phone, it is ten cells wide with four rows of letters, and numbers and symbols are pages. Keys such as `[` and `]` are not hunted for in the narrow positions of the 60% but typed large on the symbol page.
+Like a phone, it keeps numbers and symbols on pages and types letters large. Korean and English are ten cells wide with three rows of letters. Where the letters of other languages are is decided by [each language's board](languages.en.md#boards-of-the-on-screen-keyboard): it is as wide as the language's longest row, with up to four rows of letters. Keys such as `[` and `]` are not hunted for in the narrow positions of the 60% but typed large on the symbol page.
 
 | Row | Keys |
 | --- | --- |
@@ -149,18 +149,18 @@ The shape of a physical 60% keyboard with arrow keys added. On a screen with roo
 
 ### Following the xkb layout
 
-The letter keys of the English layout follow the compositor's xkb keymap ([Input ownership](input.en.md)). Each key has a position (an evdev code), and the character that code produces in the keymap is used as the label and typed.
+The letter keys of a language without a board file follow the compositor's xkb keymap ([Input ownership](input.en.md)). Each key has a position (an evdev code), and the character that code produces in the keymap is used as the label and typed.
 
 - So in `de` (QWERTZ) the US Y position is z, and in `fr` (AZERTY) the number row is `& é " ' ( …`. A dead key shows and types its accent as a character (it does not compose). With several layouts, the first one is followed.
 - What is sent matches the label: with an input field, the character goes through text-input; with a modifier applied or without an input field, the key position that produces that character is looked up in the keymap and sent as a key. The app receives the same keymap, so it becomes the same character.
 - In the mobile layout, where the keymap produces a letter at a position that only the 60% has (ü ö ä ß in `de`), that key is kept in that row. If it is not a letter, it belongs to the symbol page.
-- The symbol and function layouts and the Hangul layout stay as they are: Dubeolsik is decided by position.
+- The symbol and function layouts and those of languages with a board file stay as they are. Hangul is a board too, and Dubeolsik is decided by position.
 
 ### Shape files
 
 The two default layouts are data too (they are built into the binary in the same format as shape files). With a name written in `keyboard.osk_layout`, the pages written by `~/.config/subline/osk/<name>.toml` replace those pages of the default layout, and pages not written stay the default.
 
-- The pages are Hangul, English, two symbol pages and function, and a key is one of a character, a key position (an evdev code, shown and typed as the keymap's character) or an action. The label, the width, the long-press characters and where to divide in the split keyboard can be set per key and per row. A row that sets where to divide is divided there as in the mobile, and a row that does not is divided as in the 60%.
+- The pages are letters (`letters`), the twelve flicked keys (`flick`), two symbol pages (`symbols`, `symbols2`) and function (`function`). The letter page leaves rows for the language's letters with `letters = "rest"` and `"next"`, so one file serves every language. A key is one of a character, a key position (an evdev code, shown and typed as the keymap's character) or an action. The label, the width, the long-press characters and where to divide in the split keyboard can be set per key and per row. A row that sets where to divide is divided there as in the mobile, and a row that does not is divided as in the 60%.
 - Reading is strict: if even one thing is wrong, the whole file is discarded, the default layout is used, and one warning line says where it was wrong. When it is fixed, it is read again at once.
 - The examples show the format: `tools/osk-layouts/` (Colemak written by character, ISO 60% written by position) and the default layouts in `crates/osk-layout/layouts/`.
 
@@ -175,11 +175,11 @@ The physical keyboard uses the same built-in Dubeolsik automaton.
 
 - The 한/영 state and the character being composed are shared by the on-screen keyboard and the physical keyboard. Changing it from either side is the same.
 - A character is decided by the key position, not the keysym. It is Dubeolsik regardless of the keymap or Caps Lock.
-- The key that switches is the `Hangul` keysym, and by default the right Alt is that key (xkb `korean:ralt_hangul`, [Input ownership](input.en.md)).
+- The key that switches is the [language key](languages.en.md#switching). With Korean in the list the right Alt is one too by default.
 - Keys pressed with Ctrl, Alt or Super, and keys that are not characters (Enter, arrow keys), go to the app as they are after the character being composed is committed. ⌫ during composition undoes one step.
 - When input focus changes, or the app is touched or clicked, the character being composed is committed (the cursor may be moved).
 - The Hanja key turns the Hangul just typed into Hanja ([Hanja conversion](hanja.en.md)).
-- Languages other than Korean and English are left to an external input method.
+- How other languages are chosen and typed is in [Languages and typing](languages.en.md).
 
 ### External input methods
 

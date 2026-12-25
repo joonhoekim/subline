@@ -82,7 +82,7 @@ fn logs_in_through_greetd_with_the_osk() {
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     assert!(
-        !compositor.state().osk_hangul,
+        compositor.state().language != "ko",
         "a password is Latin, and the keys show it"
     );
     let types = || {

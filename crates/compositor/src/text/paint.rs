@@ -196,14 +196,32 @@ impl Paint {
         block: Block,
         halo: [u8; 4],
     ) -> &Label {
+        let face = Face::Shell;
+        self.looking(text, size, scale, block, Look { color, halo, face })
+    }
+
+    /// A line in `face`'s font.
+    pub fn label_in(
+        &mut self,
+        text: &str,
+        size: f32,
+        color: [u8; 4],
+        scale: f64,
+        face: Face,
+    ) -> &Label {
+        let halo = [0; 4];
+        self.looking(text, size, scale, LINE, Look { color, halo, face })
+    }
+
+    fn looking(&mut self, text: &str, size: f32, scale: f64, block: Block, look: Look) -> &Label {
         let key = LabelKey {
             text: text.to_owned(),
             size: (size * 100.0) as u32,
-            color,
+            color: look.color,
             scale: (scale * 100.0) as u64,
             block,
-            halo,
-            face: Face::Shell,
+            halo: look.halo,
+            face: look.face,
         };
         let frame = self.stamp();
         let sized = self.sized(size);
@@ -215,20 +233,7 @@ impl Paint {
         } = self;
         let entry = labels.entry(key).or_insert_with(|| {
             rasters[0] += 1;
-            (
-                raster.render(
-                    text,
-                    sized,
-                    scale,
-                    block,
-                    Look {
-                        color,
-                        halo,
-                        face: Face::Shell,
-                    },
-                ),
-                frame,
-            )
+            (raster.render(text, sized, scale, block, look), frame)
         });
         entry.1 = entry.1.max(frame);
         &entry.0
@@ -623,6 +628,7 @@ fn give_back() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::Han;
 
     #[test]
     fn a_halo_reaches_past_the_text_and_leaves_its_size() {
@@ -637,6 +643,15 @@ mod tests {
             paint.haloed("Mm", 13.0, [255; 4], 1.0, LINE, [0; 4]).pad == 0,
             "no halo without alpha"
         );
+    }
+
+    #[test]
+    fn a_label_is_kept_for_each_face() {
+        let mut paint = Paint::default();
+        for han in [Han::Japanese, Han::Simplified, Han::Japanese] {
+            paint.label_in("\u{76f4}", 20.0, [255; 4], 1.0, Face::Han(han));
+        }
+        assert_eq!(paint.labels.len(), 2);
     }
 
     #[test]

@@ -1,0 +1,17 @@
+# From AOSP LatinIME rowkeys_thai*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0): Kedmanee, with ฃ and ฅ added.
+version = 1
+name = "ไทย"
+letters = [
+    "ๅ / _ ภ ถ ุ ึ ค ต จ ข ช",
+    "ๆ ไ ำ พ ะ ั ี ร น ย บ ล",
+    "ฟ ห ก ด เ ้ ่ า ส ว ง ฃ",
+    "ผ ป แ อ ิ ื ท ม ใ ฝ",
+]
+shift = [
+    "+ ๑ ๒ ๓ ๔ ู ฿ ๕ ๖ ๗ ๘ ๙",
+    "๐ \" ฎ ฑ ธ ํ ๊ ณ ฯ ญ ฐ ,",
+    "ฤ ฆ ฏ โ ฌ ็ ๋ ษ ศ ซ . ฅ",
+    "( ) ฉ ฮ ฺ ์ ? ฒ ฬ ฦ",
+]
+abc = "กขค"

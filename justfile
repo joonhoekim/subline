@@ -14,6 +14,7 @@ test name="":
         {{ nix }} cargo nextest run --workspace
         {{ nix }} cargo test --workspace --doc
     else
+        {{ nix }} cargo build -p subline-ime
         {{ nix }} cargo nextest run -p subline --test {{ name }}
     fi
 
@@ -28,7 +29,7 @@ check rev="HEAD":
     {{ nix }} tools/test-changed.py run {{ rev }}
 
 build:
-    {{ nix }} cargo build -p subline -p subline-settings
+    {{ nix }} cargo build -p subline -p subline-settings -p subline-ime
 
 # A headless subline to look at by hand: start, key, copy, msg, shot, run, env, log, stop.
 try *args:

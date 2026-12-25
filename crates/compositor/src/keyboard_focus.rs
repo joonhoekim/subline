@@ -80,7 +80,18 @@ impl Subline {
         };
         let keyboard = self.keyboard();
         if keyboard.current_focus() != focus {
-            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+            // kitty takes no text once the keyboard left it.
+            self.compose_flush();
+            if self.field.is_none() {
+                self.typed_into_over();
+            }
+            // Smithay holds the keyboard locked while it moves, and says nothing of a move to no
+            // one: what else is to follow does so from here.
+            keyboard.set_focus(self, focus.clone(), SERIAL_COUNTER.next_serial());
+            // fcitx5 tells windows apart by these, and drops its word at a change heard after it
+            // was activated.
+            self.foreign_toplevels_refresh();
+            self.text_input_focus(focus);
             self.attention_seen();
             self.pointer_refocus();
         }

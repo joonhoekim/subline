@@ -1,8 +1,12 @@
 use std::sync::OnceLock;
 
 use crate::{
-    Action, KeyDef, Keymap, Layer, LongFrom, Page, PageDef, Shape, ShapeKey, action_label,
-    keymap::us_char, shape,
+    Action, Board, Gives, KeyDef, Layer, Letters, LongFrom, Page, PageDef, Part, RowDef, Rows,
+    Shape, ShapeKey, Stroke, Typed, action_label,
+    keymap::{us_char, us_key},
+    language::{Face, Slot},
+    shape,
+    text::{capital, is_letter, shown},
 };
 
 /// Full width in portrait, split to the two thumbs in landscape.
@@ -57,12 +61,10 @@ impl Style {
     }
 }
 
-/// What the keyboard is made of besides its layer: the keymap the Latin keys follow, the
-/// built-in board of each form, a shape of one's own over it, and how wide the split keyboard's
-/// halves are.
+/// What the keyboard is made of besides its letters: the built-in board of each form, a shape of
+/// one's own over it, and how wide the split keyboard's halves are.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrangement {
-    pub keymap: Keymap,
     /// The board of the full-width keyboard, and of the split one.
     pub style: Style,
     pub split_style: Style,
@@ -73,13 +75,12 @@ pub struct Arrangement {
 
 impl Default for Arrangement {
     fn default() -> Self {
-        Self::US
+        Self::FULL
     }
 }
 
 impl Arrangement {
-    pub const US: Self = Self {
-        keymap: Keymap::US,
+    pub const FULL: Self = Self {
         style: Style::Full,
         split_style: Style::Full,
         shape: None,
@@ -93,121 +94,99 @@ impl Arrangement {
         }
     }
 
+    fn has(&self, form: Form, page: Page) -> bool {
+        let own = self.shape.as_ref().and_then(|s| s.page(page));
+        own.or_else(|| self.style(form).shape().page(page))
+            .is_some()
+    }
+
     /// A page as one's own shape writes it, or as the board does (its first page of symbols
     /// for one it does not have), with the width its rows spread over.
     fn page(&self, form: Form, page: Page) -> (&PageDef, f64) {
         let style = self.style(form);
         let board = style.shape();
-        let units = |s: &Shape| s.units.or(board.units).unwrap_or(0.0);
+        let units = |def: &PageDef, s: &Shape| def.units.or(s.units).or(board.units).unwrap_or(0.0);
         match self
             .shape
             .as_ref()
-            .and_then(|s| Some((s.page(page)?, units(s))))
+            .and_then(|s| s.page(page).map(|def| (def, units(def, s))))
         {
             Some(found) => found,
             None => {
-                let def = board.page(page).or_else(|| board.page(Page::Symbols));
-                (
-                    def.unwrap_or_else(|| {
+                let def = board
+                    .page(page)
+                    .or_else(|| board.page(Page::Symbols))
+                    .unwrap_or_else(|| {
                         panic!(
                             "the built-in {} board has no {} page",
                             style.name(),
                             page.name()
                         )
-                    }),
-                    units(board),
-                )
+                    });
+                (def, units(def, board))
             }
         }
     }
 }
 
-/// The page a layer shows, and whether shifted.
-pub(super) fn page_of(layer: Layer) -> (Page, bool) {
-    match layer {
-        Layer::Hangul => (Page::Hangul, false),
-        Layer::HangulShift => (Page::Hangul, true),
-        Layer::Latin => (Page::Latin, false),
-        Layer::LatinShift => (Page::Latin, true),
-        Layer::Symbols => (Page::Symbols, false),
-        Layer::Symbols2 => (Page::Symbols2, false),
-        Layer::Function => (Page::Function, false),
-    }
-}
-
-pub(super) fn layer_of(page: Page, shift: bool) -> Layer {
-    match (page, shift) {
-        (Page::Hangul, false) => Layer::Hangul,
-        (Page::Hangul, true) => Layer::HangulShift,
-        (Page::Latin, false) => Layer::Latin,
-        (Page::Latin, true) => Layer::LatinShift,
-        (Page::Symbols, _) => Layer::Symbols,
-        (Page::Symbols2, _) => Layer::Symbols2,
-        (Page::Function, _) => Layer::Function,
-    }
-}
-
-/// The key a page's key is on its plain or shifted face; none for a key kept only for a letter
-/// the keymap does not put there.
-fn cell(def: &KeyDef, keymap: &Keymap, shift: bool) -> Option<Cell> {
-    if let ShapeKey::Code(code) = def.key
-        && def.if_letter
-        && !keymap
-            .char(code, false)
-            .or_else(|| us_char(code, false))
-            .is_some_and(char::is_alphabetic)
-    {
-        return None;
-    }
-    let label = if shift {
-        def.shift_label.as_ref().or(def.label.as_ref())
-    } else {
-        def.label.as_ref()
-    };
-    let (own, action) = match def.key {
-        ShapeKey::Char {
-            plain,
-            shift: shifted,
-        } => {
-            let c = if shift {
-                shifted.unwrap_or_else(|| plain.to_uppercase().next().unwrap_or(plain))
-            } else {
-                plain
-            };
-            (c.to_string(), Action::Char(c))
-        }
-        ShapeKey::Code(code) => match keymap.char(code, shift).or_else(|| us_char(code, shift)) {
-            Some(c) => (c.to_string(), Action::Char(c)),
-            None => (action_label(Action::Key(code)), Action::Key(code)),
-        },
-        ShapeKey::Action(action) => (action_label(action), action),
-    };
-    Some(Cell {
-        label: label.cloned().unwrap_or(own),
-        action,
-        width: def.width,
-        long: def.long.clone(),
-    })
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Key {
+    /// What it shows; what it types is its action's.
     pub label: String,
     pub action: Action,
     /// Position and size in pixels within the keyboard area.
     pub rect: (f64, f64, f64, f64),
+    /// What a finger on a flick key gives where it lands, then to the left, up, right and down;
+    /// empty for any other key.
+    pub flick: Vec<Key>,
 }
 
-/// A key of a row before it is placed.
+/// Something else a key types.
 #[derive(Debug, Clone)]
-struct Cell {
-    label: String,
-    action: Action,
-    width: f64,
-    long: Vec<char>,
+pub(crate) struct Offer {
+    pub label: String,
+    pub action: Action,
+    /// A short way to what another page has, not a letter of the language.
+    pub shortcut: bool,
 }
 
-pub(super) struct Row {
+/// A key of a row before it is placed; without an action, room left empty.
+#[derive(Debug, Clone)]
+pub(crate) struct Cell {
+    label: String,
+    action: Option<Action>,
+    width: f64,
+    pub offers: Vec<Offer>,
+    flick: Vec<Offer>,
+}
+
+impl Cell {
+    fn new(label: String, action: Action, width: f64) -> Self {
+        Self {
+            label,
+            action: Some(action),
+            width,
+            offers: Vec::new(),
+            flick: Vec::new(),
+        }
+    }
+
+    fn room(width: f64) -> Self {
+        Self {
+            label: String::new(),
+            action: None,
+            width,
+            offers: Vec::new(),
+            flick: Vec::new(),
+        }
+    }
+
+    fn types(&self) -> bool {
+        matches!(self.action, Some(Action::Type(_))) && self.flick.is_empty()
+    }
+}
+
+struct Row {
     cells: Vec<Cell>,
     split: Option<usize>,
     indent: f64,
@@ -219,105 +198,540 @@ impl Row {
     }
 }
 
-/// The rows `layer` shows, the width they spread over, and where a long press looks.
-pub(super) fn rows(
-    arrangement: &Arrangement,
-    form: Form,
-    layer: Layer,
-) -> (Vec<Row>, f64, &[LongFrom]) {
-    let (page, shift) = page_of(layer);
-    let (def, units) = arrangement.page(form, page);
-    let rows: Vec<Row> = def
-        .rows
-        .iter()
-        .map(|r| {
-            let mut row = Row {
-                cells: Vec::new(),
-                split: r.split,
-                indent: r.indent,
-            };
-            for (i, key) in r.keys.iter().enumerate() {
-                match cell(key, &arrangement.keymap, shift) {
-                    Some(cell) => row.cells.push(cell),
-                    None => row.split = row.split.map(|s| if i < s { s - 1 } else { s }),
-                }
-            }
-            row
-        })
-        .collect();
-    let units = rows.iter().map(Row::width).fold(units, f64::max);
-    (rows, units, &def.long)
+/// A key and what a long press on it finds by itself.
+pub(crate) struct Placed {
+    pub key: Key,
+    pub offers: Vec<Offer>,
 }
 
-/// Keys laid out in a keyboard area of `size` pixels, each row spread over the shape's width
-/// in key units (a wider row over its own).
-pub fn layout(arrangement: &Arrangement, form: Form, layer: Layer, size: (f64, f64)) -> Vec<Key> {
-    placed(arrangement, form, layer, size)
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect()
+/// A board as it is shown: its letters on an arrangement, in a form and a size.
+#[derive(Debug, Clone, Copy)]
+pub struct View<'a> {
+    pub arrangement: &'a Arrangement,
+    pub letters: &'a Letters,
+    /// Only what the keymap types shows.
+    pub keys_only: bool,
+    pub form: Form,
+    pub size: (f64, f64),
 }
 
-pub(super) fn placed(
-    arrangement: &Arrangement,
-    form: Form,
-    layer: Layer,
-    size: (f64, f64),
-) -> Vec<(Key, Vec<char>)> {
-    let (rows, units, _) = rows(arrangement, form, layer);
-    let row_h = size.1 / rows.len() as f64;
-    let mut keys = Vec::new();
-    match form {
-        Form::Full => {
-            let unit = size.0 / units;
-            for (i, row) in rows.iter().enumerate() {
-                place(
-                    &mut keys,
-                    &row.cells,
-                    (row.indent * unit, i as f64 * row_h),
-                    unit,
-                    row_h,
-                );
-            }
-        }
-        Form::Split => {
-            let mut halves: Vec<(Vec<Cell>, Vec<Cell>)> = rows.iter().map(halves).collect();
-            let width = |cells: &[Cell]| cells.iter().map(|k| k.width).sum::<f64>();
-            let widest = rows
-                .iter()
-                .zip(&halves)
-                .map(|(row, (l, r))| (row.indent + width(l)).max(width(r)))
-                .fold(units / 2.0 + 0.75, f64::max);
-            for (row, (left, right)) in rows.iter().zip(&mut halves) {
-                if row.split.is_none() {
-                    continue;
-                }
-                let (Some(last), Some(first)) = (left.last().cloned(), right.first().cloned())
-                else {
-                    continue;
-                };
-                let types = |c: &Cell| matches!(c.action, Action::Char(_));
-                if types(&last) && width(right) + last.width <= widest {
-                    right.insert(0, last);
-                } else if types(&first) && row.indent + width(left) + first.width <= widest {
-                    left.push(first);
-                }
-            }
-            let unit = size.0 * arrangement.split_width / widest;
-            for (i, (row, (left, right))) in rows.iter().zip(&halves).enumerate() {
-                let y = i as f64 * row_h;
-                place(&mut keys, left, (row.indent * unit, y), unit, row_h);
-                place(
-                    &mut keys,
-                    right,
-                    (size.0 - width(right) * unit, y),
-                    unit,
-                    row_h,
-                );
-            }
+impl<'a> View<'a> {
+    pub fn new(
+        arrangement: &'a Arrangement,
+        board: &'a Board,
+        form: Form,
+        size: (f64, f64),
+    ) -> Self {
+        Self {
+            arrangement,
+            letters: board.shown(),
+            keys_only: board.keys_only,
+            form,
+            size,
         }
     }
-    keys
+
+    /// The page a layer shows, and whether shifted.
+    pub(crate) fn page_of(&self, layer: Layer) -> (Page, bool) {
+        let letters = if self.letters.is_flick() && self.arrangement.has(self.form, Page::Flick) {
+            Page::Flick
+        } else {
+            Page::Letters
+        };
+        match layer {
+            Layer::Letters => (letters, false),
+            Layer::LettersShift => (letters, true),
+            Layer::Symbols => (Page::Symbols, false),
+            Layer::Symbols2 => (Page::Symbols2, false),
+            Layer::Function => (Page::Function, false),
+        }
+    }
+
+    /// The keys of `layer`, laid out in the keyboard's area.
+    pub fn keys(&self, layer: Layer) -> Vec<Key> {
+        let (page, shift) = self.page_of(layer);
+        self.placed(page, shift, false)
+            .into_iter()
+            .map(|p| p.key)
+            .collect()
+    }
+
+    /// Where a long press on `page` looks.
+    pub(crate) fn long(&self, page: Page) -> &'a [LongFrom] {
+        &self.arrangement.page(self.form, page).0.long
+    }
+
+    fn typed(&self, text: &str) -> Action {
+        Action::Type(Typed {
+            gives: Gives::Text(text.to_owned()),
+            stroke: self.letters.keymap().stroke(text),
+        })
+    }
+
+    fn shows(&self, text: &str) -> String {
+        shown(text, self.letters.language().rtl)
+    }
+
+    fn offer(&self, text: &str, shortcut: bool) -> Offer {
+        Offer {
+            label: self.shows(text),
+            action: self.typed(text),
+            shortcut,
+        }
+    }
+
+    /// Whether what the language writes here can be typed: always, but where only keys go.
+    fn typable(&self, text: &str) -> bool {
+        !self.keys_only || self.letters.keymap().stroke(text).is_some()
+    }
+
+    fn text_cell(&self, text: &str, width: f64) -> Cell {
+        Cell::new(self.shows(text), self.typed(text), width)
+    }
+
+    fn face(&self, face: &Face, width: f64) -> Cell {
+        let action = match &face.gives {
+            Gives::Text(text) | Gives::Dead(text) => self.typed(text),
+            Gives::Us(c) => Action::Type(Typed {
+                gives: Gives::Us(*c),
+                stroke: us_key(*c).map(|(code, shift)| Stroke {
+                    code,
+                    shift,
+                    level3: false,
+                }),
+            }),
+        };
+        let mut cell = Cell::new(self.shows(&face.shown), action, width);
+        cell.offers = face.long.iter().map(|t| self.offer(t, false)).collect();
+        cell
+    }
+
+    fn slot(&self, slot: &Slot, shift: bool) -> Cell {
+        match slot {
+            Slot::Letter { plain, shift: over } => self.face(if shift { over } else { plain }, 1.0),
+            Slot::Flick(kana) => {
+                let flick: Vec<Offer> = kana.iter().map(|k| self.offer(k, false)).collect();
+                Cell {
+                    flick,
+                    ..self.text_cell(&kana[0], 1.0)
+                }
+            }
+            Slot::CycleKana => Cell::new(action_label(&Action::CycleKana), Action::CycleKana, 1.0),
+        }
+    }
+
+    /// The face an input method gives the key with `us` on it, if it has one there.
+    fn method_face(&self, us: char, shift: bool, width: f64) -> Option<Cell> {
+        match self.letters.label(us)? {
+            Slot::Letter { plain, shift: over } => {
+                // Without a Shift of its own, a shifted key is the keymap's.
+                if shift && !self.letters.has_shift() {
+                    return None;
+                }
+                Some(self.face(if shift { over } else { plain }, width))
+            }
+            Slot::Flick(_) | Slot::CycleKana => None,
+        }
+    }
+
+    fn char_cell(&self, def: &KeyDef, page: Page, shift: bool) -> Cell {
+        let ShapeKey::Char {
+            plain,
+            shift: shifted,
+        } = def.key
+        else {
+            unreachable!("asked for a character key only");
+        };
+        let language = self.letters.language();
+        let symbols = match page {
+            Page::Symbols | Page::Symbols2 => true,
+            Page::Letters | Page::Flick | Page::Function => false,
+        };
+        let part = match def.part {
+            Some(Part::Comma) => &language.comma,
+            Some(Part::Period) => &language.period,
+            None => &Vec::new(),
+        };
+        let digit = plain
+            .to_digit(10)
+            .filter(|_| symbols)
+            .and_then(|d| language.digits.get((d as usize + 9) % 10));
+        let mut cell = if let Some((first, rest)) = part.split_first()
+            && self.typable(first)
+        {
+            let mut cell = self.text_cell(first, def.width);
+            cell.offers = rest.iter().map(|t| self.offer(t, false)).collect();
+            cell
+        } else if let Some(digit) = digit
+            && self.typable(digit)
+        {
+            let mut cell = self.text_cell(digit, def.width);
+            cell.offers.push(self.offer(&plain.to_string(), false));
+            cell
+        } else if page == Page::Letters
+            && let Some(cell) = self.method_face(plain, shift, def.width)
+        {
+            cell
+        } else {
+            let text = own_text(plain, shifted, shift);
+            self.text_cell(&text, def.width)
+        };
+        let label = if shift {
+            def.shift_label.as_ref().or(def.label.as_ref())
+        } else {
+            def.label.as_ref()
+        };
+        if let Some(label) = label {
+            cell.label.clone_from(label);
+        }
+        cell
+    }
+
+    fn code_cell(
+        &self,
+        code: u32,
+        own: Option<(char, Option<char>)>,
+        shift: bool,
+        width: f64,
+    ) -> Cell {
+        if let Some(cell) = us_char(code, false).and_then(|c| self.method_face(c, shift, width)) {
+            return cell;
+        }
+        if let Some((plain, shifted)) = own {
+            return self.text_cell(&own_text(plain, shifted, shift), width);
+        }
+        let keymap = self.letters.keymap();
+        let here = |level: usize| keymap.text(code, level);
+        let Some(text) = here(shift as usize)
+            .map(str::to_owned)
+            .or_else(|| us_char(code, shift).map(String::from))
+        else {
+            let action = Action::Key(code);
+            return Cell::new(action_label(&action), action, width);
+        };
+        let mut cell = self.text_cell(&text, width);
+        if keymap.is_dead(code, shift as usize) {
+            cell.action = Some(Action::Type(Typed {
+                gives: Gives::Dead(text),
+                stroke: Some(Stroke {
+                    code,
+                    shift,
+                    level3: false,
+                }),
+            }));
+        }
+        if let Some(name) = self
+            .letters
+            .name_of(code, shift)
+            .filter(|_| !self.keys_only)
+        {
+            cell.label = self.shows(name);
+            if let (Some(us), Some(Action::Type(typed))) = (us_char(code, shift), &mut cell.action)
+            {
+                typed.gives = Gives::Us(us);
+            }
+        }
+        let (near, far) = (2 + shift as usize, 3 - shift as usize);
+        for text in [near, far].into_iter().filter_map(here) {
+            let known = [here(0), here(1)].contains(&Some(text))
+                || cell.offers.iter().any(|o| o.label == self.shows(text));
+            if is_letter(text) && !known {
+                cell.offers.push(self.offer(text, false));
+            }
+        }
+        cell
+    }
+
+    fn cell(&self, def: &KeyDef, page: Page, shift: bool) -> Cell {
+        let mut cell = match &def.key {
+            ShapeKey::Char { .. } => self.char_cell(def, page, shift),
+            ShapeKey::Code { code, own } => self.code_cell(*code, *own, shift, def.width),
+            ShapeKey::Action(action) => {
+                let label = match action {
+                    Action::Page(None) => self.letters.language().abc.clone(),
+                    Action::Type(_)
+                    | Action::CycleKana
+                    | Action::Shift
+                    | Action::Backspace
+                    | Action::Space
+                    | Action::Enter
+                    | Action::Language
+                    | Action::Symbols
+                    | Action::Function
+                    | Action::Key(_)
+                    | Action::Mod(_)
+                    | Action::Page(Some(_)) => None,
+                };
+                let label = label.unwrap_or_else(|| action_label(action));
+                Cell::new(label, action.clone(), def.width)
+            }
+            ShapeKey::Letters(_) => unreachable!("the rows of letters are laid out by themselves"),
+        };
+        if let Some(label) = &def.label
+            && !matches!(def.key, ShapeKey::Char { .. })
+        {
+            cell.label.clone_from(label);
+        }
+        let listed = def.long.iter().map(|c| self.offer(&c.to_string(), true));
+        cell.offers.extend(listed);
+        self.only_keys(cell)
+    }
+
+    /// Where only keys go, what the keymap does not type is left out: its place stays empty.
+    fn only_keys(&self, mut cell: Cell) -> Cell {
+        if !self.keys_only {
+            return cell;
+        }
+        let typed = |action: &Action| {
+            if let Action::Type(typed) = action {
+                typed.stroke.is_some()
+            } else {
+                true
+            }
+        };
+        cell.offers.retain(|o| typed(&o.action));
+        match &cell.action {
+            Some(action) if !typed(action) => Cell::room(cell.width),
+            _ => cell,
+        }
+    }
+
+    /// The language's row `at` as cells, each offering the character in its place on `from`.
+    fn letters_row(&self, at: usize, from: Option<Page>, shift: bool, offers: bool) -> Vec<Cell> {
+        let symbols: Vec<Cell> = from
+            .filter(|_| offers)
+            .and_then(|page| {
+                let row = self.arrangement.page(self.form, page).0.rows.get(at)?;
+                let plain =
+                    |k: &&KeyDef| matches!(k.key, ShapeKey::Char { .. }) && k.part.is_none();
+                Some(
+                    row.keys
+                        .iter()
+                        .filter(plain)
+                        .map(|k| self.cell(k, page, false))
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        self.letters.language().rows[at]
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                let mut cell = self.slot(slot, shift);
+                if let Some(symbol) = symbols.get(i)
+                    && let Some(action) = &symbol.action
+                    && cell.flick.is_empty()
+                {
+                    cell.offers.push(Offer {
+                        label: symbol.label.clone(),
+                        action: action.clone(),
+                        shortcut: true,
+                    });
+                }
+                self.only_keys(cell)
+            })
+            .collect()
+    }
+
+    /// The rows of a page, and the width they spread over.
+    fn rows(&self, page: Page, shift: bool, offers: bool) -> (Vec<Row>, f64) {
+        let (def, given) = self.arrangement.page(self.form, page);
+        let language = self.letters.language();
+        let letters_in = |r: &RowDef| {
+            r.keys.iter().enumerate().find_map(|(i, k)| {
+                if let ShapeKey::Letters(rows) = k.key {
+                    Some((i, rows))
+                } else {
+                    None
+                }
+            })
+        };
+        // The row holding the language's last letters has keys beside them, no narrower than a
+        // letter.
+        let sides = |r: &RowDef| {
+            r.keys
+                .iter()
+                .filter(|k| !matches!(k.key, ShapeKey::Letters(_)) && !self.left_out(&k.key))
+                .count()
+        };
+        let mut next = 0;
+        let mut taken: Vec<(&RowDef, Option<usize>)> = Vec::new();
+        for r in &def.rows {
+            match letters_in(r) {
+                // A layout may type no letters.
+                Some(_) if language.rows.is_empty() => {}
+                Some((_, Rows::Rest)) => {
+                    let rest = language.rows.len() - 1;
+                    taken.extend((next..rest).map(|at| (r, Some(at))));
+                    next = rest;
+                }
+                Some((_, Rows::Next)) => {
+                    taken.push((r, Some(next)));
+                    next += 1;
+                }
+                None => taken.push((r, None)),
+            }
+        }
+        let units = taken
+            .iter()
+            .filter_map(|(r, at)| Some(language.rows[(*at)?].len() + sides(r)))
+            .fold(given, |most, n| most.max(n as f64));
+        let mut rows: Vec<Row> = taken
+            .into_iter()
+            .map(|(r, at)| match (at, letters_in(r)) {
+                (Some(at), Some((place, _))) => {
+                    let letters = self.letters_row(at, r.keys[place].long_from, shift, offers);
+                    self.around(r, place, letters, (page, shift), units)
+                }
+                _ => Row {
+                    cells: r.keys.iter().map(|k| self.cell(k, page, shift)).collect(),
+                    split: r.split,
+                    indent: r.indent,
+                },
+            })
+            .collect();
+        let units = rows.iter().map(Row::width).fold(units, f64::max);
+        // Where the letters are wider than the shape, the space bar takes what its row has left.
+        if units > given {
+            for row in &mut rows {
+                let left = units - row.width();
+                let space = |c: &&mut Cell| c.action == Some(Action::Space);
+                if left > 0.0
+                    && let Some(space) = row.cells.iter_mut().find(space)
+                {
+                    space.width += left;
+                }
+            }
+        }
+        (rows, units)
+    }
+
+    /// ⇧ beside letters it does not change.
+    fn left_out(&self, key: &ShapeKey) -> bool {
+        *key == ShapeKey::Action(Action::Shift) && !self.letters.has_shift()
+    }
+
+    /// A row of letters with the keys `r` puts beside them, which share what is left of `units`
+    /// by their widths; letters alone stand in the middle. Split, half the letters go left.
+    fn around(
+        &self,
+        r: &RowDef,
+        place: usize,
+        letters: Vec<Cell>,
+        (page, shift): (Page, bool),
+        units: f64,
+    ) -> Row {
+        let n = letters.len();
+        let split = r.split.map_or(
+            place + n.div_ceil(2),
+            |s| {
+                if s > place { s + n - 1 } else { s }
+            },
+        );
+        let left = units - n as f64;
+        let wide = |keep: &dyn Fn(&KeyDef) -> bool| {
+            let sides = r.keys.iter().enumerate().filter(|(i, _)| *i != place);
+            sides
+                .map(|(_, k)| k)
+                .filter(|k| keep(k))
+                .map(|k| k.width)
+                .sum::<f64>()
+        };
+        let all = wide(&|_| true);
+        if all == 0.0 {
+            return Row {
+                cells: letters,
+                split: Some(split),
+                indent: left / 2.0,
+            };
+        }
+        let width = |k: &KeyDef| (left * k.width / all).max(1.0);
+        let kept: f64 = r
+            .keys
+            .iter()
+            .enumerate()
+            .filter(|(i, k)| *i != place && !self.left_out(&k.key))
+            .map(|(_, k)| width(k))
+            .sum();
+        let mut letters = Some(letters);
+        let mut cells = Vec::new();
+        for (i, key) in r.keys.iter().enumerate() {
+            if i == place {
+                cells.extend(letters.take().into_iter().flatten());
+            } else if self.left_out(&key.key) {
+                cells.push(Cell::room((left - kept).max(0.0)));
+            } else {
+                cells.push(Cell {
+                    width: width(key),
+                    ..self.cell(key, page, shift)
+                });
+            }
+        }
+        Row {
+            cells,
+            split: Some(split),
+            indent: 0.0,
+        }
+    }
+
+    /// A page's keys in the keyboard's area, each row spread over the shape's width in key units
+    /// (a wider row over its own). `offers`: with what each letter offers from another page.
+    pub(crate) fn placed(&self, page: Page, shift: bool, offers: bool) -> Vec<Placed> {
+        let (rows, units) = self.rows(page, shift, offers);
+        let size = self.size;
+        let row_h = size.1 / rows.len() as f64;
+        let mut keys = Vec::new();
+        match self.form {
+            Form::Full => {
+                let unit = size.0 / units;
+                for (i, row) in rows.iter().enumerate() {
+                    place(
+                        &mut keys,
+                        &row.cells,
+                        (row.indent * unit, i as f64 * row_h),
+                        unit,
+                        row_h,
+                    );
+                }
+            }
+            Form::Split => {
+                let mut halves: Vec<(Vec<Cell>, Vec<Cell>)> = rows.iter().map(halves).collect();
+                let width = |cells: &[Cell]| cells.iter().map(|k| k.width).sum::<f64>();
+                let widest = rows
+                    .iter()
+                    .zip(&halves)
+                    .map(|(row, (l, r))| (row.indent + width(l)).max(width(r)))
+                    .fold(units / 2.0 + 0.75, f64::max);
+                for (row, (left, right)) in rows.iter().zip(&mut halves) {
+                    if row.split.is_none() {
+                        continue;
+                    }
+                    let (Some(last), Some(first)) = (left.last().cloned(), right.first().cloned())
+                    else {
+                        continue;
+                    };
+                    if last.types() && width(right) + last.width <= widest {
+                        right.insert(0, last);
+                    } else if first.types() && row.indent + width(left) + first.width <= widest {
+                        left.push(first);
+                    }
+                }
+                let unit = size.0 * self.arrangement.split_width / widest;
+                for (i, (row, (left, right))) in rows.iter().zip(&halves).enumerate() {
+                    let y = i as f64 * row_h;
+                    place(&mut keys, left, (row.indent * unit, y), unit, row_h);
+                    place(
+                        &mut keys,
+                        right,
+                        (size.0 - width(right) * unit, y),
+                        unit,
+                        row_h,
+                    );
+                }
+            }
+        }
+        keys
+    }
 }
 
 /// A row's keys under the left thumb and under the right: where the shape says, a space bar
@@ -327,7 +741,7 @@ fn halves(row: &Row) -> (Vec<Cell>, Vec<Cell>) {
     let cells = &row.cells;
     match (
         row.split,
-        cells.iter().position(|k| k.action == Action::Space),
+        cells.iter().position(|k| k.action == Some(Action::Space)),
     ) {
         (Some(at), _) => (cells[..at].to_vec(), cells[at..].to_vec()),
         (None, Some(s)) => {
@@ -368,18 +782,35 @@ fn split_point(row: &[Cell], target: f64) -> usize {
     row.len()
 }
 
-fn place(keys: &mut Vec<(Key, Vec<char>)>, row: &[Cell], origin: (f64, f64), unit: f64, h: f64) {
+/// What a character key of a shape types: `shift`, or the capital, with Shift.
+fn own_text(plain: char, shifted: Option<char>, shift: bool) -> String {
+    let plain = plain.to_string();
+    if !shift {
+        return plain;
+    }
+    shifted
+        .map(String::from)
+        .or_else(|| capital(&plain))
+        .unwrap_or(plain)
+}
+
+fn place(keys: &mut Vec<Placed>, row: &[Cell], origin: (f64, f64), unit: f64, h: f64) {
     let mut x = origin.0;
     for c in row {
-        keys.push((
-            Key {
-                label: c.label.clone(),
-                action: c.action,
-                rect: (x, origin.1, c.width * unit, h),
-            },
-            c.long.clone(),
-        ));
-        x += c.width * unit;
+        let rect = (x, origin.1, c.width * unit, h);
+        x += rect.2;
+        let Some(action) = &c.action else { continue };
+        let key = |label: &str, action: &Action, flick: Vec<Key>| Key {
+            label: label.to_owned(),
+            action: action.clone(),
+            rect,
+            flick,
+        };
+        let flick = c.flick.iter().map(|o| key(&o.label, &o.action, Vec::new()));
+        keys.push(Placed {
+            key: key(&c.label, action, flick.collect()),
+            offers: c.offers.clone(),
+        });
     }
 }
 
@@ -404,17 +835,153 @@ pub fn hit(keys: &[Key], x: f64, y: f64) -> Option<&Key> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
+    use std::sync::Arc;
+
     use super::*;
-    use crate::{Modifier, alternates, code};
+    use crate::{Hint, Keymap};
+
+    /// A page of the Korean board or of the keymap's.
+    #[derive(Debug, Clone, Copy)]
+    pub enum On {
+        Hangul,
+        HangulShift,
+        Latin,
+        LatinShift,
+        Symbols,
+        Symbols2,
+        Function,
+    }
+
+    pub const ALL_LAYERS: [On; 7] = [
+        On::Hangul,
+        On::HangulShift,
+        On::Latin,
+        On::LatinShift,
+        On::Symbols,
+        On::Symbols2,
+        On::Function,
+    ];
+
+    fn with<T>(
+        (keymap, on): (&Keymap, On),
+        (arrangement, form, size): (&Arrangement, Form, (f64, f64)),
+        read: impl FnOnce(&View, Layer) -> T,
+    ) -> T {
+        let keymap = Arc::new(keymap.clone());
+        let (korean, layer) = match on {
+            On::Hangul => (true, Layer::Letters),
+            On::HangulShift => (true, Layer::LettersShift),
+            On::Latin => (false, Layer::Letters),
+            On::LatinShift => (false, Layer::LettersShift),
+            On::Symbols => (false, Layer::Symbols),
+            On::Symbols2 => (false, Layer::Symbols2),
+            On::Function => (false, Layer::Function),
+        };
+        let letters = if korean {
+            Letters::built_in("ko", keymap).unwrap()
+        } else {
+            Letters::of_keymap(keymap)
+        };
+        let view = View {
+            arrangement,
+            letters: &letters,
+            keys_only: false,
+            form,
+            size,
+        };
+        read(&view, layer)
+    }
+
+    pub fn layout_on(
+        keymap: &Keymap,
+        arrangement: &Arrangement,
+        form: Form,
+        on: On,
+        size: (f64, f64),
+    ) -> Vec<Key> {
+        with((keymap, on), (arrangement, form, size), |v, layer| {
+            v.keys(layer)
+        })
+    }
+
+    pub fn layout(arrangement: &Arrangement, form: Form, on: On, size: (f64, f64)) -> Vec<Key> {
+        layout_on(&Keymap::us(), arrangement, form, on, size)
+    }
+
+    pub fn alternates(
+        arrangement: &Arrangement,
+        form: Form,
+        on: On,
+        size: (f64, f64),
+        key: &Key,
+    ) -> Vec<Key> {
+        with(
+            (&Keymap::us(), on),
+            (arrangement, form, size),
+            |v, layer| v.alternates(layer, key, true),
+        )
+    }
+
+    pub fn hints(arrangement: &Arrangement, form: Form, on: On, size: (f64, f64)) -> Vec<Hint> {
+        with(
+            (&Keymap::us(), on),
+            (arrangement, form, size),
+            |v, layer| v.hints(layer, true),
+        )
+    }
+
+    /// QWERTZ's letters: Y and Z change places, and there are more of them.
+    pub fn german() -> Keymap {
+        let letter = |lower, upper| [Some(lower), Some(upper), None, None];
+        let moved = [
+            (12, letter('ß', '?')),
+            (21, letter('z', 'Z')),
+            (26, letter('ü', 'Ü')),
+            (39, letter('ö', 'Ö')),
+            (40, letter('ä', 'Ä')),
+            (44, letter('y', 'Y')),
+            (86, letter('<', '>')),
+        ];
+        let us = (1..=53).filter_map(|code| {
+            let at = |shift| crate::us_char(code, shift);
+            Some((code, letter(at(false)?, at(true)?)))
+        });
+        Keymap::new("German", us.chain(moved), None)
+    }
+
+    /// The key typing `c` as text on a US keymap.
+    pub fn text(c: char) -> Action {
+        Action::Type(Typed {
+            gives: Gives::Text(c.to_string()),
+            stroke: Keymap::us().stroke(&c.to_string()),
+        })
+    }
+
+    /// The key in the place of the US `c`, for an input method.
+    pub fn place(c: char) -> Action {
+        Action::Type(Typed {
+            gives: Gives::Us(c),
+            stroke: Keymap::us().stroke(&c.to_string()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        testing::{ALL_LAYERS, On, alternates, layout, place, text},
+        *,
+    };
+    use crate::{Modifier, code};
 
     #[test]
     fn long_press_offers_the_shifted_key_and_the_symbol() {
         let size = (1500.0, 500.0);
         let labels = |layer, label| {
-            let keys = layout(&Arrangement::US, Form::Full, layer, size);
+            let keys = layout(&Arrangement::FULL, Form::Full, layer, size);
             alternates(
-                &Arrangement::US,
+                &Arrangement::FULL,
                 Form::Full,
                 layer,
                 size,
@@ -425,35 +992,26 @@ mod tests {
             .collect::<Vec<_>>()
         };
         assert_eq!(
-            labels(Layer::Hangul, "ㅂ"),
-            [
-                ("ㅃ".to_owned(), Action::Char('Q')),
-                ("·".to_owned(), Action::Char('·'))
-            ]
+            labels(On::Hangul, "ㅂ"),
+            [("ㅃ".to_owned(), place('Q')), ("·".to_owned(), text('·'))]
         );
         assert_eq!(
-            labels(Layer::Hangul, "ㅁ"),
-            [("@".to_owned(), Action::Char('@'))],
+            labels(On::Hangul, "ㅁ"),
+            [("@".to_owned(), text('@'))],
             "no ㅁ twice"
         );
         assert_eq!(
-            labels(Layer::Latin, "a"),
-            [
-                ("A".to_owned(), Action::Char('A')),
-                ("@".to_owned(), Action::Char('@'))
-            ]
+            labels(On::Latin, "a"),
+            [("A".to_owned(), text('A')), ("@".to_owned(), text('@'))]
         );
-        assert_eq!(
-            labels(Layer::Latin, "1"),
-            [("!".to_owned(), Action::Char('!'))]
-        );
-        assert!(labels(Layer::Latin, "Tab").is_empty());
-        let split = layout(&Arrangement::US, Form::Split, Layer::Latin, (1600.0, 300.0));
+        assert_eq!(labels(On::Latin, "1"), [("!".to_owned(), text('!'))]);
+        assert!(labels(On::Latin, "Tab").is_empty());
+        let split = layout(&Arrangement::FULL, Form::Split, On::Latin, (1600.0, 300.0));
         assert_eq!(
             alternates(
-                &Arrangement::US,
+                &Arrangement::FULL,
                 Form::Split,
-                Layer::Latin,
+                On::Latin,
                 (1600.0, 300.0),
                 &find(&split, "p")
             )[0]
@@ -469,7 +1027,7 @@ mod tests {
     #[test]
     fn every_row_spans_the_width() {
         for layer in ALL_LAYERS {
-            let keys = layout(&Arrangement::US, Form::Full, layer, (1500.0, 500.0));
+            let keys = layout(&Arrangement::FULL, Form::Full, layer, (1500.0, 500.0));
             for row in 0..5 {
                 let y = row as f64 * 100.0;
                 let span: f64 = keys
@@ -484,10 +1042,10 @@ mod tests {
 
     #[test]
     fn letters_numbers_modifiers_and_arrows_on_one_layout() {
-        let keys = layout(&Arrangement::US, Form::Full, Layer::Hangul, (1500.0, 500.0));
-        assert_eq!(find(&keys, "ㅂ").action, Action::Char('q'));
+        let keys = layout(&Arrangement::FULL, Form::Full, On::Hangul, (1500.0, 500.0));
+        assert_eq!(find(&keys, "ㅂ").action, place('q'));
         assert_eq!(find(&keys, "ㅂ").rect.0, 150.0, "after a 1.5-unit Tab");
-        assert_eq!(find(&keys, "1").action, Action::Char('1'));
+        assert_eq!(find(&keys, "1").action, text('1'));
         assert_eq!(find(&keys, "Ctrl").action, Action::Mod(Modifier::Ctrl));
         assert_eq!(
             find(&keys, "↑").rect.0,
@@ -495,38 +1053,33 @@ mod tests {
             "↑ sits over ↓"
         );
         let shifted = layout(
-            &Arrangement::US,
+            &Arrangement::FULL,
             Form::Full,
-            Layer::HangulShift,
+            On::HangulShift,
             (1500.0, 500.0),
         );
-        assert_eq!(find(&shifted, "ㄲ").action, Action::Char('R'));
+        assert_eq!(find(&shifted, "ㄲ").action, place('R'));
         assert_eq!(
             find(&shifted, "!").action,
-            Action::Char('!'),
+            text('!'),
             "shift reaches the number row"
         );
     }
 
     #[test]
     fn hold_layers_swap_keys_in_place() {
-        let sym = layout(
-            &Arrangement::US,
-            Form::Full,
-            Layer::Symbols,
-            (1500.0, 500.0),
-        );
-        let base = layout(&Arrangement::US, Form::Full, Layer::Latin, (1500.0, 500.0));
+        let sym = layout(&Arrangement::FULL, Form::Full, On::Symbols, (1500.0, 500.0));
+        let base = layout(&Arrangement::FULL, Form::Full, On::Latin, (1500.0, 500.0));
         assert_eq!(
             hit(&sym, 160.0, 150.0).unwrap().action,
-            Action::Char('·'),
+            text('·'),
             "q becomes ·"
         );
-        assert_eq!(hit(&base, 160.0, 150.0).unwrap().action, Action::Char('q'));
+        assert_eq!(hit(&base, 160.0, 150.0).unwrap().action, text('q'));
         let fun = layout(
-            &Arrangement::US,
+            &Arrangement::FULL,
             Form::Full,
-            Layer::Function,
+            On::Function,
             (1500.0, 500.0),
         );
         assert_eq!(find(&fun, "F12").action, Action::Key(code::F12));
@@ -535,12 +1088,7 @@ mod tests {
 
     #[test]
     fn split_keeps_both_halves_at_the_edges() {
-        let keys = layout(
-            &Arrangement::US,
-            Form::Split,
-            Layer::Hangul,
-            (1600.0, 300.0),
-        );
+        let keys = layout(&Arrangement::FULL, Form::Split, On::Hangul, (1600.0, 300.0));
         assert_eq!(find(&keys, "Esc").rect.0, 0.0);
         let half = 1600.0 * SPLIT_FRACTION;
         assert!(
@@ -569,7 +1117,7 @@ mod tests {
 
     #[test]
     fn the_key_at_the_cut_is_under_both_thumbs() {
-        let keys = layout(&Arrangement::US, Form::Split, Layer::Latin, (1600.0, 300.0));
+        let keys = layout(&Arrangement::FULL, Form::Split, On::Latin, (1600.0, 300.0));
         for label in ["6", "y", "h", "b"] {
             let at: Vec<f64> = keys
                 .iter()
@@ -584,9 +1132,9 @@ mod tests {
         assert_eq!(keys.iter().filter(|k| k.label == "t").count(), 1);
         let mobile = Arrangement {
             split_style: Style::Mobile,
-            ..Arrangement::US
+            ..Arrangement::FULL
         };
-        let hangul = layout(&mobile, Form::Split, Layer::Hangul, (1600.0, 300.0));
+        let hangul = layout(&mobile, Form::Split, On::Hangul, (1600.0, 300.0));
         let twice: Vec<&str> = hangul
             .iter()
             .filter(|k| k.action != Action::Space)
@@ -608,30 +1156,30 @@ mod tests {
     fn the_split_halves_are_as_wide_as_set() {
         let narrow = Arrangement {
             split_width: 0.3,
-            ..Arrangement::US
+            ..Arrangement::FULL
         };
-        let keys = layout(&narrow, Form::Split, Layer::Hangul, (1600.0, 300.0));
+        let keys = layout(&narrow, Form::Split, On::Hangul, (1600.0, 300.0));
         let half = 1600.0 * 0.3;
         assert!(
             keys.iter()
                 .all(|k| k.rect.0 + k.rect.2 <= half + 1e-9 || k.rect.0 >= 1600.0 - half - 1e-9)
         );
         let left_end = |a: &Arrangement| {
-            layout(a, Form::Split, Layer::Hangul, (1600.0, 300.0))
+            layout(a, Form::Split, On::Hangul, (1600.0, 300.0))
                 .iter()
                 .map(|k| k.rect.0 + k.rect.2)
                 .filter(|&x| x < 800.0)
                 .fold(0.0, f64::max)
         };
         assert!(
-            left_end(&narrow) < left_end(&Arrangement::US) * 0.85,
+            left_end(&narrow) < left_end(&Arrangement::FULL) * 0.85,
             "narrower than the default"
         );
     }
 
     #[test]
     fn hits_keys() {
-        let keys = layout(&Arrangement::US, Form::Full, Layer::Hangul, (1500.0, 500.0));
+        let keys = layout(&Arrangement::FULL, Form::Full, On::Hangul, (1500.0, 500.0));
         assert_eq!(hit(&keys, 5.0, 50.0).unwrap().label, "Esc");
         assert_eq!(hit(&keys, 180.0, 250.0).unwrap().label, "ㅁ");
         assert!(hit(&keys, 500.0, 550.0).is_none());
@@ -639,23 +1187,14 @@ mod tests {
 }
 
 #[cfg(test)]
-const ALL_LAYERS: [Layer; 7] = [
-    Layer::Hangul,
-    Layer::HangulShift,
-    Layer::Latin,
-    Layer::LatinShift,
-    Layer::Symbols,
-    Layer::Symbols2,
-    Layer::Function,
-];
-
-#[cfg(test)]
 mod mobile_tests {
-    use super::*;
-    use crate::{Modifier, alternates, code, hints};
+    use super::{
+        testing::{ALL_LAYERS, On, alternates, german, hints, layout, layout_on, text},
+        *,
+    };
+    use crate::{Modifier, code};
 
     const MOBILE: Arrangement = Arrangement {
-        keymap: Keymap::US,
         style: Style::Mobile,
         split_style: Style::Mobile,
         shape: None,
@@ -672,19 +1211,17 @@ mod mobile_tests {
 
     #[test]
     fn every_ascii_character_is_on_a_letter_or_symbol_page() {
-        let typed: Vec<char> = [
-            Layer::Latin,
-            Layer::LatinShift,
-            Layer::Symbols,
-            Layer::Symbols2,
-        ]
-        .into_iter()
-        .flat_map(|l| layout(&MOBILE, Form::Full, l, SIZE))
-        .filter_map(|k| match k.action {
-            Action::Char(c) => Some(c),
-            _ => None,
-        })
-        .collect();
+        let typed: Vec<char> = [On::Latin, On::LatinShift, On::Symbols, On::Symbols2]
+            .into_iter()
+            .flat_map(|l| layout(&MOBILE, Form::Full, l, SIZE))
+            .filter_map(|k| match k.action {
+                Action::Type(Typed {
+                    gives: Gives::Text(text),
+                    ..
+                }) => text.chars().next(),
+                _ => None,
+            })
+            .collect();
         let missing: String = (0x21u8..=0x7e)
             .map(char::from)
             .filter(|c| !typed.contains(c))
@@ -694,7 +1231,7 @@ mod mobile_tests {
 
     #[test]
     fn four_rows_of_ten_units_with_the_middle_row_set_in() {
-        let keys = layout(&MOBILE, Form::Full, Layer::Hangul, SIZE);
+        let keys = layout(&MOBILE, Form::Full, On::Hangul, SIZE);
         assert_eq!(find(&keys, "ㅂ").rect, (0.0, 0.0, 100.0, 100.0));
         assert_eq!(find(&keys, "ㅁ").rect.0, 50.0, "half a key in");
         assert_eq!(
@@ -725,7 +1262,7 @@ mod mobile_tests {
 
     #[test]
     fn split_puts_consonants_left_and_vowels_right() {
-        let keys = layout(&MOBILE, Form::Split, Layer::Hangul, (1600.0, 400.0));
+        let keys = layout(&MOBILE, Form::Split, On::Hangul, (1600.0, 400.0));
         let left = |label: &str| find(&keys, label).rect.0 < 800.0;
         for c in [
             "ㅂ", "ㅈ", "ㄷ", "ㄱ", "ㅅ", "ㅁ", "ㄴ", "ㅇ", "ㄹ", "ㅎ", "ㅋ", "ㅌ", "ㅊ", "ㅍ",
@@ -760,24 +1297,24 @@ mod mobile_tests {
                 .map(|k| k.label)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(offered(Layer::Hangul, "ㅂ"), ["ㅃ", "1"]);
-        assert_eq!(offered(Layer::Hangul, "ㅁ"), ["@"]);
-        assert_eq!(offered(Layer::Latin, "q"), ["Q", "1"]);
-        assert_eq!(offered(Layer::Latin, "l"), ["L", ")"]);
-        assert_eq!(offered(Layer::Latin, "m"), ["M", "?"]);
-        assert_eq!(offered(Layer::Latin, "."), ["…", "!", "?"]);
-        let symbols = layout(&MOBILE, Form::Full, Layer::Symbols, SIZE);
+        assert_eq!(offered(On::Hangul, "ㅂ"), ["ㅃ", "1"]);
+        assert_eq!(offered(On::Hangul, "ㅁ"), ["@"]);
+        assert_eq!(offered(On::Latin, "q"), ["Q", "1"]);
+        assert_eq!(offered(On::Latin, "l"), ["L", ")"]);
+        assert_eq!(offered(On::Latin, "m"), ["M", "?"]);
+        assert_eq!(offered(On::Latin, "."), ["…", "!", "?"]);
+        let symbols = layout(&MOBILE, Form::Full, On::Symbols, SIZE);
         let row = |keys: &[Key], y: f64| {
             keys.iter()
-                .filter(|k| k.rect.1 == y && matches!(k.action, Action::Char(_)))
+                .filter(|k| k.rect.1 == y && matches!(k.action, Action::Type(_)))
                 .map(|k| k.label.clone())
                 .collect::<Vec<_>>()
         };
-        let letters = layout(&MOBILE, Form::Full, Layer::Latin, SIZE);
+        let letters = layout(&MOBILE, Form::Full, On::Latin, SIZE);
         for (y, of) in [(100.0, 100.0), (200.0, 200.0)] {
             let longs: Vec<String> = row(&letters, y)
                 .iter()
-                .map(|l| offered(Layer::Latin, l)[1].clone())
+                .map(|l| offered(On::Latin, l)[1].clone())
                 .collect();
             assert_eq!(
                 longs,
@@ -785,13 +1322,11 @@ mod mobile_tests {
                 "row at {y} offers the 123 page's row in order"
             );
         }
-        let hints = hints(&MOBILE, Form::Full, Layer::Hangul, SIZE);
+        let hints = hints(&MOBILE, Form::Full, On::Hangul, SIZE);
         let at = |label: &str| {
             hints
                 .iter()
-                .find(|h| {
-                    h.0 == find(&layout(&MOBILE, Form::Full, Layer::Hangul, SIZE), label).rect
-                })
+                .find(|h| h.0 == find(&layout(&MOBILE, Form::Full, On::Hangul, SIZE), label).rect)
                 .map(|h| (h.1.clone(), h.2.clone()))
         };
         assert_eq!(at("ㅂ"), Some((Some("ㅃ".into()), Some("1".into()))));
@@ -800,7 +1335,7 @@ mod mobile_tests {
 
     #[test]
     fn page_keys_and_the_function_page() {
-        let symbols = layout(&MOBILE, Form::Full, Layer::Symbols, SIZE);
+        let symbols = layout(&MOBILE, Form::Full, On::Symbols, SIZE);
         assert_eq!(find(&symbols, "ABC").action, Action::Page(None));
         assert_eq!(
             find(&symbols, "#+=").action,
@@ -812,16 +1347,16 @@ mod mobile_tests {
         );
         assert_eq!(
             find(&symbols, "ABC").rect,
-            find(&layout(&MOBILE, Form::Full, Layer::Latin, SIZE), "123").rect,
+            find(&layout(&MOBILE, Form::Full, On::Latin, SIZE), "123").rect,
             "ABC where 123 was"
         );
-        let more = layout(&MOBILE, Form::Full, Layer::Symbols2, SIZE);
+        let more = layout(&MOBILE, Form::Full, On::Symbols2, SIZE);
         assert_eq!(
             find(&more, "123").action,
             Action::Page(Some(Layer::Symbols))
         );
-        assert_eq!(find(&more, "[").action, Action::Char('['));
-        let function = layout(&MOBILE, Form::Full, Layer::Function, SIZE);
+        assert_eq!(find(&more, "[").action, text('['));
+        let function = layout(&MOBILE, Form::Full, On::Function, SIZE);
         for label in [
             "F1", "F12", "Esc", "Tab", "Del", "Ctrl", "Alt", "Super", "←", "↑", "↓", "→", "PgUp",
             "Home",
@@ -831,37 +1366,25 @@ mod mobile_tests {
         assert_eq!(find(&function, "Ctrl").action, Action::Mod(Modifier::Ctrl));
         let full = Arrangement {
             split_style: Style::Mobile,
-            ..Arrangement::US
+            ..Arrangement::FULL
         };
         assert_eq!(
-            find(&layout(&full, Form::Full, Layer::Symbols2, SIZE), "Esc").action,
+            find(&layout(&full, Form::Full, On::Symbols2, SIZE), "Esc").action,
             Action::Key(code::ESC),
             "a board without the page shows its symbols"
         );
         assert_eq!(
-            layout(&full, Form::Split, Layer::Hangul, SIZE).len(),
-            layout(&MOBILE, Form::Split, Layer::Hangul, SIZE).len(),
+            layout(&full, Form::Split, On::Hangul, SIZE).len(),
+            layout(&MOBILE, Form::Split, On::Hangul, SIZE).len(),
             "each form its own board"
         );
     }
 
     #[test]
-    fn a_keymaps_letters_where_the_board_has_no_key_stay() {
-        let de = Keymap::new([
-            (21, [Some('z'), Some('Z')]),
-            (44, [Some('y'), Some('Y')]),
-            (26, [Some('ü'), Some('Ü')]),
-            (39, [Some('ö'), Some('Ö')]),
-            (40, [Some('ä'), Some('Ä')]),
-            (12, [Some('ß'), Some('?')]),
-            (86, [Some('<'), Some('>')]),
-        ]);
-        let arrangement = Arrangement {
-            keymap: de,
-            ..MOBILE
-        };
-        let keys = layout(&arrangement, Form::Full, Layer::Latin, SIZE);
-        for c in ["ü", "ö", "ä", "ß", "z", "y"] {
+    fn a_keymaps_letters_are_all_on_its_board() {
+        let layout = |form, on, size| layout_on(&german(), &MOBILE, form, on, size);
+        let keys = layout(Form::Full, On::Latin, SIZE);
+        for c in ["ü", "ö", "ä", "z", "y"] {
             find(&keys, c);
         }
         assert!(
@@ -870,122 +1393,105 @@ mod mobile_tests {
                 .any(|k| k.label == "<" || k.label == ";" || k.label == "["),
             "no punctuation from the US places"
         );
-        let split = layout(&arrangement, Form::Split, Layer::Latin, (1600.0, 400.0));
+        let split = layout(Form::Split, On::Latin, (1600.0, 400.0));
         assert!(
             find(&split, "c").rect.0 < 800.0 && find(&split, "b").rect.0 > 800.0,
             "the split stays after v"
         );
-        let us = layout(&MOBILE, Form::Full, Layer::Latin, SIZE);
+        assert_eq!(keys.iter().filter(|k| k.rect.1 == 0.0).count(), 11);
+        let us = super::testing::layout(&MOBILE, Form::Full, On::Latin, SIZE);
         assert_eq!(us.iter().filter(|k| k.rect.1 == 0.0).count(), 10);
     }
 }
 
 #[cfg(test)]
 mod arrangement_tests {
-    use super::*;
+    use super::{
+        testing::{On, german, layout, layout_on, place, text},
+        *,
+    };
     use crate::parse;
 
-    /// QWERTZ's letters that move: Y and Z swap places.
-    fn qwertz() -> Keymap {
-        Keymap::new([
-            (21, [Some('z'), Some('Z')]),
-            (44, [Some('y'), Some('Y')]),
-            (12, [Some('ß'), Some('?')]),
-            (26, [Some('ü'), Some('Ü')]),
-        ])
-    }
+    const SIZE: (f64, f64) = (1500.0, 500.0);
 
-    fn label_at(keys: &[Key], code: u32) -> String {
-        let us = us_char(code, false).unwrap();
-        let built = layout(&Arrangement::US, Form::Full, Layer::Latin, (1500.0, 500.0));
-        let rect = built
-            .iter()
-            .find(|k| k.action == Action::Char(us))
-            .unwrap()
-            .rect;
-        keys.iter().find(|k| k.rect == rect).unwrap().label.clone()
+    /// The key where the 60% board has the US `c`.
+    fn at(keys: &[Key], c: char) -> &Key {
+        let built = layout(&Arrangement::FULL, Form::Full, On::Latin, SIZE);
+        let rect = built.iter().find(|k| k.action == text(c)).unwrap().rect;
+        keys.iter().find(|k| k.rect == rect).unwrap()
     }
 
     #[test]
-    fn latin_keys_follow_the_keymap_by_position() {
-        let arrangement = Arrangement {
-            keymap: qwertz(),
-            ..Default::default()
+    fn keys_follow_the_keymap_by_position() {
+        let full = |on| layout_on(&german(), &Arrangement::FULL, Form::Full, on, SIZE);
+        let keys = full(On::Latin);
+        let label = |c| at(&keys, c).label.as_str();
+        assert_eq!(
+            [label('y'), label('z'), label('-'), label('['), label('q')],
+            ["z", "y", "ß", "ü", "q"]
+        );
+        let Action::Type(typed) = &at(&keys, 'y').action else {
+            panic!("z is typed");
         };
-        let keys = layout(&arrangement, Form::Full, Layer::Latin, (1500.0, 500.0));
+        assert_eq!(typed.gives, Gives::Text("z".into()));
         assert_eq!(
-            (
-                label_at(&keys, 21),
-                label_at(&keys, 44),
-                label_at(&keys, 12),
-                label_at(&keys, 26)
-            ),
-            ("z".into(), "y".into(), "ß".into(), "ü".into())
-        );
-        assert_eq!(
-            label_at(&keys, 16),
-            "q",
-            "the rest as the keymap leaves them"
-        );
-        let z = keys.iter().find(|k| k.label == "z").unwrap();
-        assert_eq!(z.action, Action::Char('z'));
-        let shifted = layout(&arrangement, Form::Full, Layer::LatinShift, (1500.0, 500.0));
-        assert!(shifted.iter().any(|k| k.label == "Z" && k.rect == z.rect));
-        let hangul = layout(&arrangement, Form::Full, Layer::Hangul, (1500.0, 500.0));
-        assert_eq!(
-            hangul,
-            layout(&Arrangement::US, Form::Full, Layer::Hangul, (1500.0, 500.0)),
-            "2-bul stays where it is"
-        );
-        assert_eq!(
-            arrangement.keymap.key('z'),
-            Some((21, false)),
+            typed.stroke,
+            Some(Stroke::plain(21)),
             "and goes out as that key"
         );
-        assert_eq!(arrangement.keymap.key('Ü'), Some((26, true)));
-        assert_eq!(arrangement.keymap.key('é'), None);
-        assert_eq!(Keymap::US.key('z'), Some((44, false)));
+        assert_eq!(at(&full(On::LatinShift), 'y').label, "Z");
+
+        let hangul = full(On::Hangul);
+        assert_eq!(at(&hangul, 'y').label, "ㅛ", "2-bul stays where it is");
+        assert_eq!(at(&hangul, 'y').action, place('y'));
+        assert_eq!(at(&hangul, '-').label, "ß", "the rest as the keymap says");
     }
 
     #[test]
-    fn a_shape_of_ones_own_takes_the_latin_layers() {
+    fn a_shape_of_ones_own_takes_the_letters() {
         let shape = parse(
-            r#"version = 2
-[latin]
-[[latin.row]]
-keys = ["q", { code = 21 }, { action = "backspace", width = 2 }]
-[[latin.row]]
+            r#"version = 3
+[letters]
+[[letters.row]]
+keys = ["q", { code = 21 }, { code = 18, char = "f" }, { action = "backspace", width = 2 }]
+[[letters.row]]
 keys = [{ action = "esc" }, { action = "space", label = "space", width = 3 }]
 "#,
         )
         .unwrap();
         let arrangement = Arrangement {
-            keymap: qwertz(),
             shape: Some(shape),
             ..Default::default()
         };
-        let keys = layout(&arrangement, Form::Full, Layer::Latin, (1500.0, 500.0));
-        let labels: Vec<&str> = keys.iter().map(|k| k.label.as_str()).collect();
-        assert_eq!(labels, ["q", "z", "⌫", "Esc", "space"]);
+        let full = |on| layout_on(&german(), &arrangement, Form::Full, on, SIZE);
+        let labels = |on| -> Vec<String> { full(on).into_iter().map(|k| k.label).collect() };
+        assert_eq!(labels(On::Latin), ["q", "z", "f", "⌫", "Esc", "space"]);
         assert_eq!(
-            keys[0].rect,
+            full(On::Latin)[0].rect,
             (0.0, 0.0, 100.0, 250.0),
             "spread as fifteen units"
         );
-        let shifted = layout(&arrangement, Form::Full, Layer::LatinShift, (1500.0, 500.0));
+        assert_eq!(labels(On::LatinShift)[..3], ["Q", "Z", "F"]);
         assert_eq!(
-            (shifted[0].label.as_str(), shifted[1].label.as_str()),
-            ("Q", "Z")
+            labels(On::HangulShift)[..3],
+            ["ㅃ", "ㅛ", "ㄸ"],
+            "an input method's keys by their places"
         );
         assert_eq!(
-            layout(&arrangement, Form::Full, Layer::Hangul, (1500.0, 500.0)).len(),
-            layout(&Arrangement::US, Form::Full, Layer::Hangul, (1500.0, 500.0)).len(),
-            "Hangul is built in"
+            labels(On::Symbols).len(),
+            layout(&Arrangement::FULL, Form::Full, On::Symbols, SIZE).len(),
+            "the symbols are built in"
         );
-        let split = layout(&arrangement, Form::Split, Layer::Latin, (1600.0, 300.0));
+        let split = layout_on(
+            &german(),
+            &arrangement,
+            Form::Split,
+            On::Latin,
+            (1600.0, 300.0),
+        );
         assert_eq!(
             split.len(),
-            7,
+            8,
             "the space bar is cut in two, and the key at the cut repeats"
         );
     }

@@ -21,7 +21,22 @@ Lenovo and Legion are trademarks of Lenovo. Microsoft and Surface are trademarks
 - `crates/hanja/data/characters.txt`, `words.txt` and `symbols.txt` are derived from the data of libhangul: `hanja.txt` (Copyright (c) 2005,2006 Choe Hwanjin) and `mssymbol.txt` (Copyright (c) 2005-2014 Choe Hwanjin), BSD-3-Clause; its text is in `crates/hanja/data/LICENSE-libhangul.txt`.
 - `crates/hanja/data/words.txt` also uses the word counts of 현대 국어 사용 빈도 조사, 국립국어원 (공공누리 제1유형: 출처표시), <https://www.korean.go.kr/front/etcData/etcDataView.do?mn_id=46&etc_seq=61>.
 - `crates/hanja/data/characters.txt` and `crates/hanja/tests/ksx1001.txt` use the Unihan database of Unicode 18.0. Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/hanja/data/LICENSE-unicode.txt`.
+- `crates/languages/data/methods/*.toml` are converted from the input methods of [m17n-db](https://www.nongnu.org/m17n/) 1.8.10 (Copyright (C) National Institute of Advanced Industrial Science and Technology (AIST) and the authors each `.mim` file names), LGPL-2.1-or-later; its text is in `crates/languages/data/LICENSE-m17n.txt`.
+- `crates/languages/tests/words/vi-telex.tsv` holds the test vectors of [fcitx5-unikey](https://github.com/fcitx/fcitx5-unikey) (`test/testunikey.cpp`, Copyright 2021 CSSlayer), GPL-2.0-or-later; the Vietnamese methods are checked against them.
+- The other files of `crates/languages/tests/words/` hold names from Unicode CLDR (`common/main`). Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
 - `crates/symbols/data/symbols.txt` is derived from Unicode CLDR 49.1 annotations (Korean and English) and from `emoji-test.txt` and `UnicodeData.txt` of Unicode 18.0. Copyright © 1991-2026 Unicode, Inc. Unicode License v3 (Unicode-3.0); its text is in `crates/symbols/data/UNICODE-LICENSE.txt`.
+- `crates/osk-layout/languages/{ar,cs,el,fa,he,hi,hy,ka,ru,th,uk}.toml` are derived from the keyboards of AOSP LatinIME (<https://android.googlesource.com/platform/packages/inputmethods/LatinIME>). Copyright (C) The Android Open Source Project, Apache-2.0; its text is in `crates/osk-layout/languages/LICENSE-APACHE-2.0.txt`. The files say what was changed.
+
+## Conversion engines
+
+`subline-ime` runs these as programs and libraries of their own; the packages of subline carry or name them unchanged, apart from the schemas being compiled. The licence texts are in `crates/ime/licenses/`, and the Nix package installs them in `share/doc/subline/engines/`. On Debian the engines are Debian's packages, with their own copyright files.
+
+- [mozc](https://github.com/google/mozc) (BSD-3-Clause), `mozc_server` alone, with the dictionary built into it: from IPAdic (NAIST, ICOT), Okinawa Dictionary (public domain), Japanese Usage Dictionary (BSD-2-Clause) and others, whose notices are in `mozc-credits.html`. `crates/ime/proto/` holds mozc's protocol definitions and `crates/ime/src/mozc/proto/` what is generated from them, under the same licence.
+- [librime](https://github.com/rime/librime) (BSD-3-Clause).
+- [OpenCC](https://github.com/BYVoid/OpenCC) (Apache-2.0), its conversion tables.
+- The rime schemas and dictionaries [luna-pinyin](https://github.com/rime/rime-luna-pinyin), [terra-pinyin](https://github.com/rime/rime-terra-pinyin), [bopomofo](https://github.com/rime/rime-bopomofo), [cangjie](https://github.com/rime/rime-cangjie), [stroke](https://github.com/rime/rime-stroke), [essay](https://github.com/rime/rime-essay) and [prelude](https://github.com/rime/rime-prelude) (LGPL-3.0). By their `AUTHORS`, they use data of Chewing (LGPL), OpenCC and the Android Pinyin IME (Apache-2.0), 萌典 (CC0-1.0) and CNS11643 (stroke), and cangjie comes from ibus-table (LGPL). `cangjie5.dict.yaml` itself says "GPL".
+- `luna_pinyin.dict.yaml` and `terra_pinyin.dict.yaml` also name [CC-CEDICT](https://cc-cedict.org/), published by MDBG, among the works they use; terra_pinyin gives its licence as [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- [rime-cantonese](https://github.com/rime/rime-cantonese) (CC-BY-4.0), by CanCLID, with its list of place names `jyut6ping3.maps`: data © OpenStreetMap and its contributors, under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
 ## Projects that informed the design
 

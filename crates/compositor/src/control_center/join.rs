@@ -132,7 +132,7 @@ struct Open {
     stage: Stage,
     /// It starts on Latin keys, as most names and every password are; whether they were Hangul
     /// before.
-    hangul: bool,
+    language: Option<crate::languages::Kept>,
 }
 
 enum Stage {
@@ -476,7 +476,7 @@ impl Subline {
             peek: false,
             reveal: Reveal::at(0.0),
             stage: Stage::Up(None),
-            hangul: false,
+            language: None,
         });
         self.join_focus(focus);
     }
@@ -522,16 +522,15 @@ impl Subline {
             peek: true,
             reveal: Reveal::at(0.0),
             stage: Stage::Up(None),
-            hangul: false,
+            language: None,
         });
     }
 
     fn join_up(&mut self, mut open: Open) {
         open.reveal
             .aim(true, Instant::now(), self.recognizer.config.spring_omega);
-        open.hangul = self.osk_hangul();
+        open.language = Some(self.languages_plain());
         self.join.open = Some(open);
-        self.osk_latin(true);
         self.request_redraw();
     }
 
@@ -550,7 +549,7 @@ impl Subline {
             Part::Password => (Purpose::WifiPassword, open.password.clone()),
             _ => (Purpose::WifiName, open.name.clone()),
         };
-        self.field = Some(Field::holding(purpose, text));
+        self.field_to(Some(Field::holding(purpose, text)));
         self.osk_wake();
         self.request_redraw();
     }
@@ -563,15 +562,17 @@ impl Subline {
         };
         open.stage = Stage::Going;
         open.reveal.aim(false, Instant::now(), omega);
-        let hangul = open.hangul;
+        let language = open.language.take();
         if self
             .field
             .as_ref()
             .is_some_and(|f| matches!(f.purpose, Purpose::WifiName | Purpose::WifiPassword))
         {
-            self.field = None;
+            self.field_to(None);
         }
-        self.osk_latin(!hangul);
+        if let Some(language) = language {
+            self.languages_back(&language);
+        }
         self.osk_wake();
         self.request_redraw();
     }
@@ -667,6 +668,19 @@ impl Subline {
     }
 
     /// The room the card is in on `here`, and the card.
+    /// Where the caret of the network's name is on the card.
+    pub fn join_caret(&mut self, here: &Here) -> Option<Rectangle<i32, Logical>> {
+        let card = self.join_card(here)?;
+        let (name, _) = self.join_typed()?;
+        let (rect, _) = card.hits.iter().find(|(_, part)| *part == Part::Name)?;
+        let room = rect.size.w - 2 * SPACE_M;
+        let x = rect.loc.x + SPACE_M + self.paint.width(&name, FONT).min(room);
+        Some(Rectangle::new(
+            (x, rect.loc.y).into(),
+            (0, rect.size.h).into(),
+        ))
+    }
+
     fn join_card(&mut self, here: &Here) -> Option<Card> {
         let open = self
             .join

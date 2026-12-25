@@ -60,6 +60,7 @@ impl Subline {
         if !relock {
             self.lock_take();
         }
+        self.lock_untype();
         self.lock.hold_by(Holder::Client);
         self.lock.unlock.reset();
         self.lock.client.owner = Some(locker.ext_session_lock().clone());

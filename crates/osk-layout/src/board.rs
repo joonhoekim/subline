@@ -1,11 +1,15 @@
-use crate::keymap::{code, named_keys};
+use std::sync::Arc;
+
+use crate::{
+    Gives, Letters, Stroke,
+    keymap::{code, named_keys},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
-    Hangul,
-    HangulShift,
-    Latin,
-    LatinShift,
+    /// The language's letters.
+    Letters,
+    LettersShift,
     /// While 123 is held: digits and symbols on the letter keys.
     Symbols,
     /// The mobile board's second page of symbols (#+=).
@@ -14,10 +18,20 @@ pub enum Layer {
     Function,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What a key types, apart from what it shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Typed {
+    /// What the text or the input method gets.
+    pub gives: Gives,
+    /// The press that makes the active keymap type it, if there is one.
+    pub stroke: Option<Stroke>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// A QWERTY key; in the Hangul layers it goes through the 2-bul automaton.
-    Char(char),
+    Type(Typed),
+    /// ゛゜小: the last kana to its voiced, half-voiced and small form, and round again.
+    CycleKana,
     Shift,
     Backspace,
     Space,
@@ -104,11 +118,11 @@ impl Modifiers {
 #[derive(Debug, Clone)]
 pub struct Board {
     pub layer: Layer,
-    /// Hangul picked with 한/영; what shows is `hangul_shown`.
-    pub hangul: bool,
-    /// Where it types takes no composed text (no text-input: the characters go out as their
-    /// keys), so the Latin letters show whatever is picked: what is seen is what is typed.
-    pub latin_only: bool,
+    /// The letters picked; what shows is `shown`.
+    pub letters: Arc<Letters>,
+    /// Where it types takes no text (no text-input: characters go out as their keys), so only
+    /// what the keymap types shows, whatever is picked: what is seen is what is typed.
+    pub keys_only: bool,
     pub mods: Modifiers,
     /// A hold layer key under a finger: the layer and the finger's slot.
     pub hold: Option<(Layer, u32)>,
@@ -124,12 +138,12 @@ pub struct Board {
     pub shift_locked: bool,
 }
 
-impl Default for Board {
-    fn default() -> Self {
+impl Board {
+    pub fn new(letters: Arc<Letters>) -> Self {
         Self {
-            layer: Layer::Hangul,
-            hangul: true,
-            latin_only: false,
+            layer: Layer::Letters,
+            letters,
+            keys_only: false,
             mods: Modifiers::default(),
             hold: None,
             hold_used: false,
@@ -139,11 +153,37 @@ impl Default for Board {
             shift_locked: false,
         }
     }
-}
 
-impl Board {
+    /// Other letters: whatever was shifted, latched, held or kept up lets go.
+    pub fn show(&mut self, letters: Arc<Letters>) {
+        *self = Self {
+            keys_only: self.keys_only,
+            ..Self::new(letters)
+        };
+    }
+
+    /// Back on the letters, not shifted for good.
+    pub fn letters_back(&mut self) {
+        self.layer = Layer::Letters;
+        self.locked = None;
+        self.shift_locked = false;
+    }
+
+    /// The fingers holding a layer or Shift are gone.
+    pub fn let_go(&mut self) {
+        self.hold = None;
+        if self.shift_hold.take().is_some() {
+            self.set_shift(false);
+        }
+    }
+
+    /// The letters that show, and type.
+    pub fn shown(&self) -> &Letters {
+        self.letters.shown(self.keys_only)
+    }
+
     pub fn shifted(&self) -> bool {
-        matches!(self.layer, Layer::HangulShift | Layer::LatinShift)
+        self.layer == Layer::LettersShift
     }
 
     pub fn set_shift(&mut self, on: bool) {
@@ -151,10 +191,8 @@ impl Board {
             self.shift_locked = false;
         }
         self.layer = match (self.layer, on) {
-            (Layer::Hangul, true) => Layer::HangulShift,
-            (Layer::Latin, true) => Layer::LatinShift,
-            (Layer::HangulShift, false) => Layer::Hangul,
-            (Layer::LatinShift, false) => Layer::Latin,
+            (Layer::Letters, true) => Layer::LettersShift,
+            (Layer::LettersShift, false) => Layer::Letters,
             (other, _) => other,
         };
     }
@@ -192,36 +230,6 @@ impl Board {
         }
     }
 
-    /// Hangul shows, and types.
-    pub fn hangul_shown(&self) -> bool {
-        self.hangul && !self.latin_only
-    }
-
-    /// The letters follow where it types: Latin there takes only keys; the pick is kept for the
-    /// next place that takes text.
-    pub fn set_latin_only(&mut self, on: bool) {
-        if self.latin_only == on {
-            return;
-        }
-        self.latin_only = on;
-        if matches!(
-            self.layer,
-            Layer::Hangul | Layer::HangulShift | Layer::Latin | Layer::LatinShift
-        ) {
-            let shifted = self.shifted();
-            self.layer = self.base_layer();
-            self.set_shift(shifted);
-        }
-    }
-
-    /// 한/영: the letters change and anything shifted or locked lets go.
-    pub fn set_hangul(&mut self, hangul: bool) {
-        self.hangul = hangul;
-        self.layer = self.base_layer();
-        self.locked = None;
-        self.shift_locked = false;
-    }
-
     /// A key went out: a held or locked Shift stays, a tapped one is used up.
     pub fn shift_spent(&mut self) {
         if self.shift_locked {
@@ -231,14 +239,6 @@ impl Board {
             self.shift_used = true;
         } else {
             self.set_shift(false);
-        }
-    }
-
-    pub(crate) fn base_layer(&self) -> Layer {
-        if self.hangul_shown() {
-            Layer::Hangul
-        } else {
-            Layer::Latin
         }
     }
 
@@ -261,7 +261,7 @@ impl Board {
 }
 
 /// What an action's key shows when a shape does not say.
-pub fn action_label(action: Action) -> String {
+pub fn action_label(action: &Action) -> String {
     match action {
         Action::Shift => "⇧".into(),
         Action::Backspace => "⌫".into(),
@@ -277,21 +277,36 @@ pub fn action_label(action: Action) -> String {
         Action::Mod(Modifier::Ctrl) => "Ctrl".into(),
         Action::Mod(Modifier::Alt) => "Alt".into(),
         Action::Mod(Modifier::Super) => "Super".into(),
+        Action::CycleKana => "゛゜小".into(),
         Action::Key(code) => named_keys()
             .iter()
-            .find(|(_, c, _)| *c == code)
+            .find(|(_, c, _)| c == code)
             .map_or_else(|| code.to_string(), |(_, _, label)| (*label).into()),
-        Action::Char(c) => c.to_string(),
+        Action::Type(typed) => match &typed.gives {
+            Gives::Text(text) | Gives::Dead(text) => text.clone(),
+            Gives::Us(c) => c.to_string(),
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Keymap;
+
+    fn korean() -> Board {
+        Board::new(Arc::new(
+            Letters::built_in("ko", Arc::new(Keymap::us())).unwrap(),
+        ))
+    }
+
+    fn english() -> Arc<Letters> {
+        Arc::new(Letters::of_keymap(Arc::new(Keymap::us())))
+    }
 
     #[test]
     fn shift_tapped_lasts_one_key_held_lasts_all() {
-        let mut b = Board::default();
+        let mut b = korean();
         b.set_shift(true);
         assert!(b.shifted());
         b.shift_spent();
@@ -305,17 +320,15 @@ mod tests {
 
     #[test]
     fn a_held_layer_wins_over_the_symbols_lock() {
-        let mut b = Board::default();
-        assert_eq!(b.shown_layer(), Layer::Hangul);
+        let mut b = korean();
+        assert_eq!(b.shown_layer(), Layer::Letters);
         b.toggle_symbols();
         assert_eq!(b.shown_layer(), Layer::Symbols);
         b.hold = Some((Layer::Function, 1));
         assert_eq!(b.shown_layer(), Layer::Function);
-        b.hangul = false;
-        assert_eq!(b.base_layer(), Layer::Latin);
         b.hold = None;
         b.toggle_symbols();
-        assert_eq!(b.shown_layer(), Layer::Hangul, "123 tapped again lets go");
+        assert_eq!(b.shown_layer(), Layer::Letters, "123 tapped again lets go");
         b.locked = Some(Layer::Symbols2);
         b.toggle_symbols();
         assert_eq!(b.shown_layer(), Layer::Symbols, "from #+= to 123");
@@ -323,7 +336,7 @@ mod tests {
 
     #[test]
     fn shift_latches_locks_and_lets_go() {
-        let mut b = Board::default();
+        let mut b = korean();
         b.shift_tap(0);
         b.shift_lift(0);
         assert_eq!(b.shift_latch(), Latch::Latched, "a tap latches");
@@ -345,8 +358,22 @@ mod tests {
         );
         b.shift_tap(0);
         b.shift_tap(0);
-        b.set_hangul(false);
-        assert_eq!((b.layer, b.shift_latch()), (Layer::Latin, Latch::Off));
+        b.show(english());
+        assert_eq!((b.layer, b.shift_latch()), (Layer::Letters, Latch::Off));
+    }
+
+    #[test]
+    fn where_only_keys_go_a_composed_board_shows_the_keymaps_letters() {
+        let mut b = korean();
+        b.set_shift(true);
+        b.keys_only = true;
+        assert_eq!(b.shown().id(), &crate::BoardId::Keymap);
+        assert!(b.shifted(), "the same Shift over other letters");
+        b.show(english());
+        assert!(b.keys_only && b.shown() == &*b.letters);
+        b.keys_only = false;
+        b.show(korean().letters);
+        assert_eq!(b.shown().id(), &crate::BoardId::Language("ko".into()));
     }
 
     #[test]

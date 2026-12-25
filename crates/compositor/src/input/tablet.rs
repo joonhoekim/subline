@@ -250,6 +250,7 @@ impl Subline {
                                 self.focus_output(&output);
                             }
                             self.focus_at(pos);
+                            self.field_untold();
                             tool.down(
                                 self,
                                 &DownEvent {

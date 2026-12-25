@@ -1,0 +1,20 @@
+# From AOSP LatinIME rowkeys_georgian*.xml (Copyright (C) The Android Open Source Project,
+# Apache-2.0), without the Latin capitals it has where a key has no second letter.
+version = 1
+name = "ქართული"
+letters = ["ქ წ ე რ ტ ყ უ ი ო პ", "ა ს დ ფ გ ჰ ჯ კ ლ", "ზ ხ ც ვ ბ ნ მ"]
+shift = ["ქ ჭ ე ღ თ ყ უ ი ო პ", "ა შ დ ფ გ ჰ ჟ კ ლ", "ძ ხ ჩ ვ ბ ნ მ"]
+abc = "აბგ"
+period = ". ? ! ; : … „ “ « » №"
+[long]
+"ე" = "ჱ"
+"ყ" = "ჸ"
+"ი" = "ჲ"
+"ა" = "ჺ"
+"ფ" = "ჶ"
+"გ" = "ჹ"
+"ჰ" = "ჵ"
+"ჯ" = "ჷ"
+"ხ" = "ჴ"
+"ვ" = "ჳ"
+"ნ" = "ჼ"

@@ -1,0 +1,13 @@
+# QWERTZ, with the umlauts on keys of their own.
+version = 1
+name = "Deutsch"
+letters = ["q w e r t z u i o p ü", "a s d f g h j k l ö ä", "y x c v b n m"]
+period = ". ? ! ; : … „ “ ‚ ‘ §"
+[long]
+s = "ß ẞ"
+e = "é è ê ë"
+a = "à â á"
+o = "ô ó ò"
+u = "ú ù û"
+c = "ç"
+n = "ñ"

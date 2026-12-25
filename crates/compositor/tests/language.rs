@@ -12,7 +12,7 @@ fn shot(compositor: &Compositor) -> common::Shot {
 
 #[test]
 fn a_language_chosen_redraws_the_shell_in_it_and_auto_goes_back() {
-    let compositor = Compositor::start("1280x800");
+    let compositor = Compositor::new("1280x800").languages("en").start();
     compositor.action(Action::Home);
     let korean = shot(&compositor);
     compositor.configure("[appearance]\nlanguage = \"en\"\n");

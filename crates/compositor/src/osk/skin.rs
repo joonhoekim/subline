@@ -2,63 +2,142 @@
 
 use super::*;
 
-/// What each key position types in the keymap xkb makes of these names; the US layout when xkb
-/// cannot make it. The first layout of several. A dead key shows its accent.
-pub fn keymap_of(layout: &str, variant: &str, options: &str) -> Keymap {
-    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    let Some(map) = xkb::Keymap::new_from_names(
-        &context,
-        "",
-        "",
-        layout,
-        variant,
-        (!options.is_empty()).then(|| options.to_owned()),
-        xkb::KEYMAP_COMPILE_NO_FLAGS,
-    ) else {
-        return Keymap::US;
-    };
-    Keymap::new((1..=255u32).filter_map(|code| {
-        let at = |level| {
-            map.key_get_syms_by_level(Keycode::new(code + 8), 0, level)
-                .first()
-                .copied()
-                .and_then(printable)
-        };
-        let plain = at(0)?;
-        Some((code, [Some(plain), at(1).or(Some(plain))]))
-    }))
+/// What a board's file for `source` may be called, the closest first. A file's name has no `:@()`.
+fn board_names(source: &subline_languages::Source) -> Vec<String> {
+    let code = &source.language.code;
+    let plain = |c: char| if c.is_ascii_alphanumeric() { c } else { '-' };
+    let id: String = source.id.chars().map(plain).collect();
+    let mut names = Vec::new();
+    if source.method.is_some() {
+        names.extend(source.language.boards.iter().cloned());
+    }
+    names.push(id.trim_end_matches('-').to_owned());
+    if let Some(method) = source.method {
+        // The Chinese scripts share a method's board.
+        let base = code.split('-').next().unwrap_or(code);
+        let method = method.name();
+        names.extend([
+            format!("{code}-{method}"),
+            format!("{base}-{method}"),
+            method.to_owned(),
+        ]);
+    }
+    names.push(code.clone());
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| seen.insert(n.clone()));
+    names
 }
 
-pub(super) fn printable(sym: Keysym) -> Option<char> {
-    match char::from_u32(xkb::keysym_to_utf32(sym)) {
-        Some(c) if c != '\0' && !c.is_control() => Some(c),
-        _ => Some(match xkb::keysym_get_name(sym).as_str() {
-            "dead_grave" => '`',
-            "dead_acute" => '´',
-            "dead_circumflex" => '^',
-            "dead_tilde" => '~',
-            "dead_diaeresis" => '¨',
-            "dead_cedilla" => '¸',
-            "dead_abovering" => '°',
-            "dead_caron" => 'ˇ',
-            "dead_macron" => '¯',
-            "dead_breve" => '˘',
-            "dead_doubleacute" => '˝',
-            "dead_ogonek" => '˛',
-            "dead_abovedot" => '˙',
-            _ => return None,
-        }),
+/// What the method of `source` makes of the keys of its layout, by code and Shift.
+fn method_faces(
+    source: &subline_languages::Source,
+    keymap: &Keymap,
+) -> BTreeMap<(u32, bool), String> {
+    let mut faces = BTreeMap::new();
+    let Some(method) = source.method else {
+        return faces;
+    };
+    for code in 1..=255 {
+        for shift in [false, true] {
+            let mut typed = keymap.text(code, usize::from(shift)).unwrap_or("").chars();
+            let key = subline_languages::Key {
+                us: us_char(code, shift),
+                text: typed.next().filter(|_| typed.next().is_none()),
+            };
+            if let Some(face) = method.face(key) {
+                faces.insert((code, shift), face);
+            }
+        }
     }
+    faces
 }
 
 impl Subline {
-    /// The keymap changed: the Latin keys show and type what it does.
-    pub fn osk_follow_keymap(&mut self, layout: &str, variant: &str, options: &str) {
-        let keymap = keymap_of(layout, variant, options);
-        if keymap != self.osk.arrangement.keymap {
-            self.osk.arrangement.keymap = keymap;
-            self.osk.rearranged += 1;
-            self.osk_rearranged();
+    /// The boards of the input languages: each from its file, else from its layout.
+    pub fn osk_boards_make(&mut self) {
+        let mut before = std::mem::take(&mut self.osk.languages);
+        let sources = self.languages.sources().to_vec();
+        let mut boards: Vec<Boards> = Vec::new();
+        for source in &sources {
+            let keymap = self.languages.keymap(source).clone();
+            let title = self.languages.title(source);
+            let plain = Letters::of_keymap(keymap.clone()).named(&title);
+            // Letters a method makes are no use without one that runs.
+            let composes = source.method.is_some();
+            let faces = method_faces(source, &keymap);
+            let mut own = Vec::new();
+            for name in board_names(source) {
+                let read = self.osk_language_read(&mut before, &name);
+                let Some(language) = read.or_else(|| Language::built_in(&name)) else {
+                    continue;
+                };
+                let id = BoardId::Language(name.clone());
+                let letters = Letters::new(id, language, keymap.clone()).with_names(faces.clone());
+                if composes || !letters.composed() {
+                    own.push((name, letters));
+                }
+            }
+            let made = match source.method.map(|m| m.reads()) {
+                None => plain.clone(),
+                Some(Reads::Text) => plain.clone().with_names(faces),
+                Some(Reads::Position) => Letters::of_method(keymap, faces).named(&title),
+            };
+            let kept = |letters: Letters| {
+                let old = self.osk.boards.iter().chain(&boards);
+                let mut old = old.flat_map(|b| {
+                    let own = b.all.iter().map(|(_, letters)| letters);
+                    own.chain([&b.made, &b.plain])
+                });
+                let same = old.find(|l| ***l == letters).cloned();
+                same.unwrap_or_else(|| Arc::new(letters))
+            };
+            let new = Boards {
+                all: own.into_iter().map(|(n, l)| (n, kept(l))).collect(),
+                chosen: 0,
+                made: kept(made),
+                plain: kept(plain),
+            };
+            boards.push(new);
+        }
+        self.osk.boards = boards;
+        self.osk_boards_choose();
+        self.osk.rearranged += 1;
+        self.osk_board_settle();
+        self.osk_rearranged();
+    }
+
+    /// `osk/languages/<name>.toml` in place of the board that comes with the keyboard, if there is
+    /// one; a broken one leaves that board, with one warning for it.
+    fn osk_language_read(
+        &mut self,
+        before: &mut BTreeMap<String, Chosen>,
+        name: &str,
+    ) -> Option<Language> {
+        let chosen = match before.remove(name) {
+            Some(chosen) => self.osk.languages.entry(name.to_owned()).or_insert(chosen),
+            None => self.osk.languages.entry(name.to_owned()).or_default(),
+        };
+        chosen.choose(name, &osk_shape::LANGUAGES);
+        // Looked at before it is read: a change while reading is seen the next time.
+        chosen.changed();
+        let none = chosen.path().is_none_or(|p| !p.exists()).then_some(None);
+        crate::settings::picked(
+            chosen,
+            "keyboard board",
+            none,
+            |p| osk_shape::load_language(p).map(Some),
+            "not a board's name: letters, digits, - and _",
+            "the built-in board stays",
+        )
+        .flatten()
+    }
+
+    /// A language's file came, went or changed on disk: read again.
+    pub fn osk_languages_poll(&mut self) {
+        // Every one is looked at: the others would tell of the same change again.
+        let changed = self.osk.languages.values_mut().map(Chosen::changed);
+        if changed.fold(false, |any, changed| any | changed) {
+            self.osk_boards_make();
         }
     }
 
@@ -78,14 +157,6 @@ impl Subline {
         shading.presses.push_front(((x as f32, y as f32), now));
         shading.presses.truncate(crate::osk::shader::PRESSES);
         shading.last_touch = Some(now);
-    }
-
-    /// Typing a password: behind the lock, in the shell's secret field, or in an app's field whose
-    /// content type says so.
-    pub fn osk_secret(&self) -> bool {
-        self.lock.locked()
-            || self.field.as_ref().is_some_and(|f| f.secret())
-            || self.text_input_secret()
     }
 
     /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of
@@ -120,7 +191,7 @@ impl Subline {
         self.osk.skin.as_ref().filter(|_| self.modal().is_none())
     }
 
-    pub(super) fn osk_color(&self, role: Role) -> [u8; 4] {
+    pub fn osk_color(&self, role: Role) -> [u8; 4] {
         skinned(self.osk_skin(), role)
     }
 
@@ -243,7 +314,7 @@ impl Subline {
         }
     }
 
-    pub(super) fn osk_rearranged(&mut self) {
+    pub fn osk_rearranged(&mut self) {
         self.osk.baked.forget();
         self.request_redraw();
     }
@@ -252,25 +323,107 @@ impl Subline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::languages::keymap;
+    use subline_osk_layout::LEVELS;
+
+    /// The US layout where xkb cannot make it.
+    fn keymap_of(layout: &str) -> Keymap {
+        let layout = layout.parse().unwrap();
+        keymap::compile(&[layout], "", keymap::Replaced::default())
+            .map_or_else(Keymap::us, |map| keymap::typed_by(&map, 0))
+    }
 
     #[test]
     fn the_keymap_says_what_each_position_types() {
-        let de = keymap_of("de", "", "");
-        if de == Keymap::US {
+        let de = keymap_of("de");
+        if de == Keymap::us() {
             return; // No xkb data here.
         }
         assert_eq!(
-            (de.char(21, false), de.char(44, false), de.char(26, true)),
-            (Some('z'), Some('y'), Some('Ü'))
+            (de.text(21, 0), de.text(44, 0), de.text(26, 1)),
+            (Some("z"), Some("y"), Some("Ü"))
         );
-        assert_eq!(de.char(41, false), Some('^'), "a dead key shows its accent");
-        assert_eq!(de.char(86, false), Some('<'), "the ISO key");
-        assert_eq!(keymap_of("fr", "", "").char(16, false), Some('a'));
-        assert_eq!(keymap_of("us", "dvorak", "").char(16, false), Some('\''));
+        assert_eq!(de.text(41, 0), Some("^"), "a dead key shows its accent");
+        assert_eq!(de.text(86, 0), Some("<"), "the ISO key");
+        assert_eq!(keymap_of("fr").text(16, 0), Some("a"));
+        assert_eq!(keymap_of("us(dvorak)").text(16, 0), Some("'"));
         assert_eq!(
-            keymap_of("nowhere", "", ""),
-            Keymap::US,
+            keymap_of("nowhere"),
+            Keymap::us(),
             "what xkb cannot make is the US layout"
         );
+    }
+    /// The layouts languages are typed with, as `layout(variant)`.
+    #[rustfmt::skip]
+    const LAYOUTS: &[&str] = &[
+        "af(ps)", "al", "am(eastern)", "am(phonetic)", "ara", "ara(azerty)", "az", "ba", "bd",
+        "bd(probhat)", "be", "bg", "bg(phonetic)", "br", "bt", "by", "by(latin)", "ca", "ch", "ch(fr)",
+        "cn", "cn(tib)", "cn(ug)", "cz", "cz(qwerty)", "de", "dk", "ee", "epo", "es",
+        "es(cat)", "et", "fi", "fr", "fr(oss)", "gb", "ge", "gr", "gr(polytonic)", "hk", "hr",
+        "hu", "ie", "il", "il(phonetic)", "in", "in(asm-kagapa)", "in(ben_inscript)",
+        "in(guj)", "in(guj-kagapa)", "in(guru)", "in(hin-kagapa)", "in(jhelum)", "in(kan)",
+        "in(kan-kagapa)", "in(mal)", "in(mal_enhanced)", "in(mal_lalitha)", "in(mar-kagapa)",
+        "in(marathi)", "in(ori)", "in(tam)", "in(tamilnet)", "in(tel)", "in(tel-kagapa)",
+        "in(urd-phonetic)", "iq(ku_ara)", "ir", "ir(azb)", "is", "it", "jp", "ke", "kg", "kh", "kr", "kz",
+        "la", "latam", "lk", "lt", "lv", "mk", "mm", "mn", "ng(hausa)", "ng(igbo)",
+        "ng(yoruba)", "nl", "no", "np", "ph", "pk", "pk(snd)", "pk(urd-crulp)", "pl", "pt",
+        "ro", "rs", "rs(latin)", "ru", "ru(phonetic)", "se", "si", "sk", "sk(qwerty)", "th",
+        "th(pat)", "tj", "tm", "tr", "tr(f)", "tr(ku)", "tw", "ua", "us", "us(altgr-intl)",
+        "us(dvorak)", "us(intl)", "uz", "uz(latin)", "vn", "za",
+    ];
+
+    /// Every letter a layout types, with AltGr as well, is on the board made from it.
+    #[test]
+    fn a_board_made_from_any_layout_has_all_its_letters() {
+        if keymap_of("de") == Keymap::us() {
+            eprintln!("skipped: no xkb data here");
+            return;
+        }
+        let mobile = Arrangement {
+            style: Style::Mobile,
+            split_style: Style::Mobile,
+            ..Arrangement::default()
+        };
+        for name in LAYOUTS {
+            let keymap = keymap_of(name);
+            let board = Letters::of_keymap(Arc::new(keymap.clone()));
+            let typed: Vec<&str> = (1..255)
+                .flat_map(|code| (0..LEVELS).map(move |level| (code, level)))
+                .filter_map(|(code, level)| keymap.text(code, level))
+                .filter(|text| subline_osk_layout::is_letter(text))
+                .collect();
+            assert!(typed.len() >= 26, "{name}: {typed:?}");
+            for (form, size) in [(Form::Full, (952.0, 250.0)), (Form::Split, (1520.0, 250.0))] {
+                let view = View {
+                    arrangement: &mobile,
+                    letters: &board,
+                    keys_only: false,
+                    form,
+                    size,
+                };
+                let mut reached = std::collections::HashSet::new();
+                for layer in [Layer::Letters, Layer::LettersShift] {
+                    let keys = view.keys(layer);
+                    let mut across = BTreeMap::new();
+                    for key in &keys {
+                        *across.entry(key.rect.1.round() as i32).or_insert(0) += 1;
+                    }
+                    assert!(across.len() <= 5, "{name}: four rows and the bottom one");
+                    assert!(across.values().all(|&n| n <= 14), "{name}: {across:?}");
+                    for key in &keys {
+                        let more = view.alternates(layer, key, false);
+                        for key in std::iter::once(key).chain(&more) {
+                            if let Action::Type(typed) = &key.action
+                                && let Gives::Text(text) = &typed.gives
+                            {
+                                reached.insert(text.clone());
+                            }
+                        }
+                    }
+                }
+                let missing: Vec<_> = typed.iter().filter(|t| !reached.contains(**t)).collect();
+                assert!(missing.is_empty(), "{name} {form:?}: no {missing:?}");
+            }
+        }
     }
 }

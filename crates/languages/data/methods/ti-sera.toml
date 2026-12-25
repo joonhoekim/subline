@@ -1,0 +1,8 @@
+# am-sera.toml, converted from m17n-db 1.8.10 (LGPL-2.1-or-later, LICENSE-m17n.txt), and the letter
+# Tigrinya has besides (U+1347).
+base = "am-sera"
+
+[rules]
+"`Soa" = "ፇ"
+"S2oa" = "ፇ"
+"SSoa" = "ፇ"

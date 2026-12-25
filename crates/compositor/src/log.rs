@@ -74,6 +74,10 @@ pub fn init() {
     }
     let filter =
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    // Their traces tell every key typed and every text drawn, and no level may.
+    let filter = ["smithay::input::keyboard=info", "cosmic_text=info"]
+        .into_iter()
+        .fold(filter, |f, quiet| f.add_directive(quiet.parse().unwrap()));
     if QUEUED.get().is_some() {
         tracing_subscriber::fmt()
             .with_env_filter(filter)

@@ -38,6 +38,8 @@ pub struct Form {
     pub typed: usize,
     pub shake: f64,
     pub feedback: Feedback,
+    /// The keyboard layout's short name, where there is a choice.
+    pub layout: Option<String>,
 }
 
 impl Layout {
@@ -93,6 +95,18 @@ impl Layout {
             rect.loc.y += drop;
         }
         self
+    }
+
+    /// The password's two rows: its label's, then the dots'.
+    fn password_top(&self) -> i32 {
+        self.password.loc.y + (self.password.size.h - 2 * self.row_h) / 2
+    }
+
+    /// Where the keyboard layout's name is, and is tapped for the next.
+    pub fn layout_mark(&self) -> Rect {
+        let w = (2 * self.row_h).min(self.password.size.w / 2);
+        let x = self.password.loc.x + self.password.size.w - w;
+        Rect::new((x, self.password_top()).into(), (w, self.row_h).into())
     }
 
     pub fn value_size(&self) -> f32 {
@@ -190,7 +204,7 @@ impl Layout {
         }
 
         let busy = matches!(form.feedback, Feedback::Busy(_));
-        let y = self.password.loc.y + (self.password.size.h - 2 * self.row_h) / 2;
+        let y = self.password_top();
         items.push(text(
             tr!("lock-password").to_uppercase(),
             label,
@@ -199,6 +213,16 @@ impl Layout {
             y + self.row_h / 2,
             Align::Left,
         ));
+        if let Some(layout) = form.layout {
+            items.push(text(
+                layout,
+                self.value_size(),
+                p.white,
+                right,
+                y + self.row_h / 2,
+                Align::Right,
+            ));
+        }
         let dot = px(3.2 * self.u).clamp(1, (self.row_h / 2).max(1));
         let step = dot + px(2.6 * self.u);
         let count = form.typed.max(6).min((w / step).max(1) as usize);

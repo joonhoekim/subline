@@ -93,6 +93,7 @@ impl Subline {
             state.lock_style_poll();
             state.look_poll();
             state.osk_shape_poll();
+            state.osk_languages_poll();
             state.key_sounds_poll();
             state.osk_skin_poll();
             state.cursor_poll();
@@ -187,6 +188,7 @@ impl Subline {
         self.look_choose();
         self.ssh_menu_follow();
         self.osk_shape_choose();
+        self.osk_languages_poll();
         self.osk_style_choose();
         self.key_sounds_choose();
         self.osk_skin_choose();
@@ -262,7 +264,9 @@ impl Subline {
             s.number("keyboard.repeat_delay_ms") as i32,
         );
         self.keyboard().change_repeat_info(rate, delay);
-        self.keyboard_layout_apply();
+        self.languages_apply();
+        self.engine_learn_follow();
+        self.osk_boards_follow();
         if (0..self.grids.len()).any(|g| self.grids.get(g).grid() != self.settings.grid_size(g)) {
             self.seams_let_go_all();
         }

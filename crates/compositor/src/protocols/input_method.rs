@@ -63,12 +63,23 @@ struct BoundMethod {
     object: ZwpInputMethodV2,
     /// Done events sent.
     done: u32,
-    /// The text input it is active for.
-    active: Option<ZwpTextInputV3>,
+    active: Option<Active>,
     incoming: Incoming,
+    /// What it shows of the word it composes.
+    shown: String,
     grab: Option<ZwpInputMethodKeyboardGrabV2>,
     /// What the grab was last told of the modifiers.
     mods: Option<SerializedMods>,
+}
+
+/// What the input method composes for.
+#[derive(Debug)]
+struct Active {
+    text_input: ZwpTextInputV3,
+    /// The text input's lifetime (`TextInputs::epoch`).
+    epoch: u64,
+    /// The first of its done events that was about this: text for one before is not for here.
+    since: u32,
 }
 
 #[derive(Debug)]
@@ -86,6 +97,23 @@ struct Popup {
 pub struct InputMethod {
     bound: Option<BoundMethod>,
     popups: Vec<Popup>,
+}
+
+impl BoundMethod {
+    fn tell_mods(&mut self, mods: SerializedMods) {
+        if let Some(grab) = &self.grab
+            && self.mods != Some(mods)
+        {
+            grab.modifiers(
+                SERIAL_COUNTER.next_serial().into(),
+                mods.depressed,
+                mods.latched,
+                mods.locked,
+                mods.layout_effective,
+            );
+            self.mods = Some(mods);
+        }
+    }
 }
 
 impl InputMethod {
@@ -126,6 +154,7 @@ struct TextPlace {
 
 /// The text cursor on the screen, and the room around it under the top bar and over the on-screen
 /// keyboard.
+#[derive(Clone)]
 pub struct TextCursor {
     pub output: Output,
     pub at: Rectangle<i32, Logical>,
@@ -145,16 +174,23 @@ impl Subline {
     /// Activates the input method for the active text input, or deactivates it, as who owns text
     /// input and the focus say.
     pub fn input_method_sync(&mut self) {
-        let target = match self.input_method_external() {
+        let target = match self.input_method_external() && !self.text_input_secret() {
             true => self.text_inputs.active().map(|(ti, _)| ti.clone()),
             false => None,
         };
+        let epoch = self.text_inputs.epoch();
         let Some(bound) = &mut self.input_method.bound else {
             return;
         };
-        if bound.active == target {
+        let same = match (&bound.active, &target) {
+            (Some(active), Some(ti)) => active.text_input == *ti && active.epoch == epoch,
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        if same {
             return;
         }
+        bound.shown.clear();
         if bound.active.take().is_some() {
             bound.object.deactivate();
             bound.object.done();
@@ -174,7 +210,11 @@ impl Subline {
             }
             bound.object.done();
             bound.done = bound.done.wrapping_add(1);
-            bound.active = Some(ti);
+            bound.active = Some(Active {
+                text_input: ti,
+                epoch,
+                since: bound.done,
+            });
             self.input_popups_place();
         }
         self.request_redraw();
@@ -190,7 +230,7 @@ impl Subline {
             .input_method
             .bound
             .as_mut()
-            .filter(|b| b.active.as_ref() == Some(ti))
+            .filter(|b| b.active.as_ref().is_some_and(|a| a.text_input == *ti))
         else {
             return;
         };
@@ -227,16 +267,14 @@ impl Subline {
             code.saturating_sub(8),
             state,
         );
-        if bound.mods != Some(mods.serialized) {
-            let m = mods.serialized;
-            grab.modifiers(
-                SERIAL_COUNTER.next_serial().into(),
-                m.depressed,
-                m.latched,
-                m.locked,
-                m.layout_effective,
-            );
-            bound.mods = Some(m);
+        bound.tell_mods(mods.serialized);
+    }
+
+    /// The layout changed, not by a key the grab has: it reads the next one with it.
+    pub fn input_method_mods(&mut self) {
+        let mods = self.keyboard().modifier_state().serialized;
+        if let Some(bound) = &mut self.input_method.bound {
+            bound.tell_mods(mods);
         }
     }
 
@@ -411,7 +449,12 @@ impl Subline {
             return;
         };
         let incoming = std::mem::take(&mut bound.incoming);
-        if bound.active.is_none() {
+        let Some(active) = &bound.active else {
+            return;
+        };
+        // The count wraps: behind is less than half of it back.
+        if serial.wrapping_sub(active.since) > u32::MAX / 2 {
+            tracing::debug!("input method commit for a text input that is gone");
             return;
         }
         if serial != bound.done {
@@ -422,6 +465,7 @@ impl Subline {
             );
         }
         let (preedit, begin, end) = incoming.preedit.unwrap_or_default();
+        bound.shown.clone_from(&preedit);
         self.text_inputs.deliver(
             incoming.delete,
             incoming.commit.as_deref().unwrap_or(""),
@@ -430,10 +474,34 @@ impl Subline {
         );
     }
 
-    fn input_method_grab(&mut self, grab: ZwpInputMethodKeyboardGrabV2) {
-        let keyboard = self.keyboard();
+    /// What the input method composes is typed as it shows, and it starts anew.
+    pub fn input_method_finish(&mut self) {
+        let Some(bound) = &mut self.input_method.bound else {
+            return;
+        };
+        let shown = std::mem::take(&mut bound.shown);
+        if !shown.is_empty() {
+            self.text_inputs.send(&shown, "");
+            self.text_inputs.renew();
+            self.input_method_sync();
+        }
+    }
+
+    /// The keymap changed: the grab reads its keys with the new one.
+    pub fn input_method_keymap(&mut self) {
+        let grab = self.input_method.bound.as_mut().and_then(|bound| {
+            bound.mods = None;
+            bound.grab.clone()
+        });
+        if let Some(grab) = grab {
+            self.input_method_keymap_send(&grab);
+            self.input_method_mods();
+        }
+    }
+
+    fn input_method_keymap_send(&mut self, grab: &ZwpInputMethodKeyboardGrabV2) {
         // Safety: the keymap is only read into a file within the call.
-        let keymap = keyboard.with_xkb_state(self, |context| unsafe {
+        let keymap = self.keyboard().with_xkb_state(self, |context| unsafe {
             KeymapFile::new(context.xkb().lock().unwrap().keymap())
         });
         if let Err(err) = keymap.with_fd(false, |fd, size| {
@@ -441,23 +509,20 @@ impl Subline {
         }) {
             tracing::warn!(?err, "input method: keymap not sent");
         }
+    }
+
+    fn input_method_grab(&mut self, grab: ZwpInputMethodKeyboardGrabV2) {
+        self.input_method_keymap_send(&grab);
         let s = &self.settings;
         grab.repeat_info(
             s.number("keyboard.repeat_rate") as i32,
             s.number("keyboard.repeat_delay_ms") as i32,
         );
-        let m = keyboard.modifier_state().serialized;
-        grab.modifiers(
-            SERIAL_COUNTER.next_serial().into(),
-            m.depressed,
-            m.latched,
-            m.locked,
-            m.layout_effective,
-        );
         if let Some(bound) = &mut self.input_method.bound {
-            bound.mods = Some(m);
+            bound.mods = None;
             bound.grab = Some(grab);
         }
+        self.input_method_mods();
     }
 
     fn input_method_gone(&mut self) {
@@ -519,6 +584,7 @@ impl Dispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodManagerData {
                 done: 0,
                 active: None,
                 incoming: Incoming::default(),
+                shown: String::new(),
                 grab: None,
                 mods: None,
             });

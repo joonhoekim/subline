@@ -86,6 +86,19 @@ Look files ([User looks](looks.en.md#user-looks)) are made and changed on the ap
 
 While a shortcut is being recorded, the app asks the compositor to inhibit shortcuts (keyboard-shortcuts-inhibit). So a combination that is in use is recorded instead of being run, and the app says what will change. System keys (VT switching, Ctrl+Alt+Backspace, the device's buttons and function keys) are still received by the compositor first, so they are chosen by typing them.
 
+## Input languages
+
+The top of the Keyboard page edits the [list of input languages](languages.en.md#the-list-of-languages). What the list decides, and the order things are chosen in when it is empty, are in that document.
+
+- Each language is a row. Under its name in its own language is its name in the settings app's language, with a method or layout that is not the default. The opened row changes the method, the layout and the place in the list.
+- While "Follow the System" is on, the list chosen by itself shows as it is. The first change turns it off and writes the list to the config file. Turning it on again deletes the list from the file, which the message that follows can undo.
+- A language to add is chosen from a list with a search field, which finds it by its own name, its Korean and English names and its code.
+- A language that cannot be added and a method that cannot be used are dimmed, with the reason: there are four layouts already, or the conversion engine is missing or does not answer. The engines are asked for once, by `subline-ime --probe`, when the page opens.
+- The only language that types Latin letters cannot be removed.
+- An entry written by hand that cannot be read is a row of its own, as it is written, with the reason. Entries that are not changed stay as they are written.
+- Where no font can draw a language's letters, the row names the font to install, and the row's title is then in the settings app's language.
+- Deleting what the engines learned asks first.
+
 ## System settings
 
 Wi-Fi, Bluetooth, sound, power, date and time, users, language and region, default apps and autostart, and printers are also handled directly by this app. GNOME may not be on the device, so the app does not rely on gnome-control-center and has no rows that open its panels.
@@ -104,7 +117,7 @@ Wi-Fi, Bluetooth, sound, power, date and time, users, language and region, defau
 | Users | AccountsService | Only the user's own account is handled. The account type is only shown: changing oneself to a standard user can lose sudo |
 | Password | `passwd` in a pseudo-terminal | PAM checks the current password and the strength of the new one, and no administrator rights are needed. AccountsService's SetPassword needs administrator authentication and a hash made by the caller, and `pkexec chpasswd` does not check the current password |
 | Language and region | The system locale of localed | The PAM of a login session reads only the system locale, so a per-user locale does not reach the session. So the system value is changed, and it applies to every user from the next login. The language of the shell and the settings app is chosen separately (`appearance.language`) |
-| Keyboard layout | Not offered | subline's keymap does not follow localed |
+| Keyboard layout | Not offered | subline's layouts come from the [list of input languages](#input-languages) |
 | Default apps | GIO (`mimeapps.list`) | Choosing for the representative format of a kind also writes that app for the other formats of the same kind |
 | Autostart | XDG autostart entries | Turning one off is a copy with `Hidden=true` in the user's folder. The subline session starts entries through systemd's xdg-autostart generator, and the generator does not read `X-GNOME-Autostart-enabled` |
 | Custom apps | Desktop entries in `$XDG_DATA_HOME/applications` | Only entries that carry the mark the app made are shown and edited. The icon is written as text (a theme name or a picture path) |

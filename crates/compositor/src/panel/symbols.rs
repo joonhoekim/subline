@@ -29,7 +29,7 @@ use crate::{
 };
 
 const COLS: i32 = 10;
-const HEAD_H: i32 = 48;
+pub(super) const HEAD_H: i32 = 48;
 const FOOT_H: i32 = 36;
 const TITLE_H: i32 = 30;
 const ROWS: i32 = 7;

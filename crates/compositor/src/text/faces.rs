@@ -1,6 +1,9 @@
-use std::cell::OnceCell;
+use std::{cell::OnceCell, collections::HashMap};
 
-use cosmic_text::{Family, FontSystem, SwashCache};
+use cosmic_text::{Family, FontSystem, SwashCache, fontdb};
+use unicode_script::Script;
+
+use super::scripts::{Han, Scripts, script_families};
 
 /// The fonts a text is in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -9,21 +12,33 @@ pub enum Face {
     Shell,
     /// The colour emoji font: another font's plain drawing of an emoji would come first.
     Emoji,
-    /// A Korean font with Hanja: another's would be Chinese or Japanese shapes.
-    Hanja,
+    /// The font with these shapes of Chinese characters, for the text of a language that is not
+    /// the session's.
+    Han(Han),
 }
 
 pub(super) struct Text {
     pub(super) fonts: FontSystem,
     pub(super) cache: SwashCache,
     pub(super) mono: bool,
-    /// The families of `Face::Emoji` and `Face::Hanja`, asked for when first drawn with.
+    /// Whose Chinese characters the shell's own text has.
+    pub(super) session: Han,
+    /// The families of `Face::Emoji` and of each `Face::Han`, asked for when first drawn with.
     pub(super) emoji: OnceCell<Option<String>>,
-    pub(super) hanja: OnceCell<Option<String>>,
+    pub(super) han: [OnceCell<Option<String>>; Han::COUNT],
+    /// The families of marks alone, by the script they are of.
+    pub(super) marks: HashMap<Script, Option<String>>,
 }
 
 impl Default for Text {
     fn default() -> Self {
+        let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
+        Self::new(locale)
+    }
+}
+
+impl Text {
+    pub(super) fn new(locale: String) -> Self {
         let mut db = cosmic_text::fontdb::Database::new();
         db.load_system_fonts();
         db.set_monospace_family("Noto Sans Mono");
@@ -31,27 +46,47 @@ impl Default for Text {
         db.set_serif_family("DejaVu Serif");
         families(&mut db, system_family);
         monospaced_only(&mut db, &system_monospaced());
-        let locale = sys_locale::get_locale().unwrap_or_else(|| "en-US".into());
+        let session = Han::of(&locale).unwrap_or(Han::Simplified);
+        let scripts = Scripts::new(session, &db);
         Self {
-            fonts: FontSystem::new_with_locale_and_db(locale, db),
+            fonts: FontSystem::new_with_locale_and_db_and_fallback(locale, db, scripts),
             cache: SwashCache::new(),
             mono: false,
             emoji: OnceCell::new(),
-            hanja: OnceCell::new(),
+            session,
+            han: Default::default(),
+            marks: HashMap::new(),
         }
     }
-}
 
-impl Text {
-    /// The family fontconfig gives for `face`, where the database has it.
+    /// The family of `face`, where the database has it.
     fn family(&self, face: Face) -> Option<&str> {
-        let (kept, alias) = match face {
-            Face::Shell => return None,
-            Face::Emoji => (&self.emoji, "emoji:color=true"),
-            Face::Hanja => (&self.hanja, "sans-serif:lang=ko:charset=6f22"),
-        };
-        kept.get_or_init(|| system_family(alias).filter(|name| has_family(self.fonts.db(), name)))
-            .as_deref()
+        let installed = |name: &str| has_family(self.fonts.db(), name);
+        match face {
+            Face::Shell => None,
+            Face::Emoji => self
+                .emoji
+                .get_or_init(|| system_family("emoji:color=true").filter(|name| installed(name)))
+                .as_deref(),
+            Face::Han(han) => self.han[han as usize]
+                .get_or_init(|| first(han.families(installed), installed))
+                .as_deref(),
+        }
+    }
+
+    /// The family of `script`, for marks alone: cosmic-text takes theirs for no script's.
+    pub(super) fn mark_family(&mut self, script: Script) -> Option<String> {
+        let Self {
+            fonts,
+            marks,
+            session,
+            ..
+        } = self;
+        let installed = |name: &str| has_family(fonts.db(), name);
+        marks
+            .entry(script)
+            .or_insert_with(|| first(script_families(script, *session, installed), installed))
+            .clone()
     }
 
     /// The name `face`'s texts ask cosmic-text for.
@@ -63,6 +98,36 @@ impl Text {
         };
         (self.family(face).map(str::to_owned), own)
     }
+
+    /// Whether `family`'s own font has each of `characters`.
+    pub(super) fn has(
+        &mut self,
+        family: Family,
+        characters: impl IntoIterator<Item = char>,
+    ) -> bool {
+        let query = fontdb::Query {
+            families: &[family],
+            ..Default::default()
+        };
+        let db = self.fonts.db();
+        let face = db.query(&query).and_then(|id| db.face(id));
+        let Some(font) = face
+            .map(|f| (f.id, f.weight))
+            .and_then(|(id, weight)| self.fonts.get_font(id, weight))
+        else {
+            return false;
+        };
+        let map = font.as_swash().charmap();
+        characters.into_iter().all(|c| map.map(c) != 0)
+    }
+}
+
+/// The first of `names` that is installed.
+fn first(names: &[&str], installed: impl Fn(&str) -> bool) -> Option<String> {
+    names
+        .iter()
+        .find(|name| installed(name))
+        .map(|name| (*name).to_owned())
 }
 
 fn has_family(db: &cosmic_text::fontdb::Database, name: &str) -> bool {
@@ -118,7 +183,7 @@ fn monospaced_only(db: &mut cosmic_text::fontdb::Database, keep: &[String]) {
 
 /// The family fontconfig gives for `alias`: its rules (bindings, priorities, conditions) are more
 /// than the font database reads of them.
-fn system_family(alias: &str) -> Option<String> {
+pub(super) fn system_family(alias: &str) -> Option<String> {
     let out = std::process::Command::new("fc-match")
         .args(["-f", "%{family[0]}", alias])
         .stdin(std::process::Stdio::null())

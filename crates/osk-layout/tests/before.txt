@@ -1,0 +1,1450 @@
+# full Full hangul
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | 1 | types 1 | ! types ! | hints ! 
+126.93 0.00 63.47 50.00 | 2 | types 2 | @ types @ | hints @ 
+190.40 0.00 63.47 50.00 | 3 | types 3 | # types # | hints # 
+253.87 0.00 63.47 50.00 | 4 | types 4 | $ types $ | hints $ 
+317.33 0.00 63.47 50.00 | 5 | types 5 | % types % | hints % 
+380.80 0.00 63.47 50.00 | 6 | types 6 | ^ types ^ | hints ^ 
+444.27 0.00 63.47 50.00 | 7 | types 7 | & types & | hints & 
+507.73 0.00 63.47 50.00 | 8 | types 8 | * types * | hints * 
+571.20 0.00 63.47 50.00 | 9 | types 9 | ( types ( | hints ( 
+634.67 0.00 63.47 50.00 | 0 | types 0 | ) types ) | hints ) 
+698.13 0.00 63.47 50.00 | - | types - | _ types _ | hints _ 
+761.60 0.00 63.47 50.00 | = | types = | + types + | hints + 
+825.07 0.00 126.93 50.00 | ⌫ | Backspace
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | ㅂ | types q | ㅃ types Q | · types · | hints ㅃ ·
+158.67 50.00 63.47 50.00 | ㅈ | types w | ㅉ types W | … types … | hints ㅉ …
+222.13 50.00 63.47 50.00 | ㄷ | types e | ㄸ types E | ※ types ※ | hints ㄸ ※
+285.60 50.00 63.47 50.00 | ㄱ | types r | ㄲ types R | ₩ types ₩ | hints ㄲ ₩
+349.07 50.00 63.47 50.00 | ㅅ | types t | ㅆ types T | € types € | hints ㅆ €
+412.53 50.00 63.47 50.00 | ㅛ | types y | ° types ° | hints  °
+476.00 50.00 63.47 50.00 | ㅕ | types u | × types × | hints  ×
+539.47 50.00 63.47 50.00 | ㅑ | types i | ÷ types ÷ | hints  ÷
+602.93 50.00 63.47 50.00 | ㅐ | types o | ㅒ types O | → types → | hints ㅒ →
+666.40 50.00 63.47 50.00 | ㅔ | types p | ㅖ types P | ← types ← | hints ㅖ ←
+729.87 50.00 63.47 50.00 | [ | types [ | { types { | hints { 
+793.33 50.00 63.47 50.00 | ] | types ] | } types } | hints } 
+856.80 50.00 95.20 50.00 | \ | types \ | | types | | hints | 
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | ㅁ | types a | @ types @ | hints  @
+174.53 100.00 63.47 50.00 | ㄴ | types s | # types # | hints  #
+238.00 100.00 63.47 50.00 | ㅇ | types d | $ types $ | hints  $
+301.47 100.00 63.47 50.00 | ㄹ | types f | % types % | hints  %
+364.93 100.00 63.47 50.00 | ㅎ | types g | & types & | hints  &
+428.40 100.00 63.47 50.00 | ㅗ | types h | - types - | hints  -
+491.87 100.00 63.47 50.00 | ㅓ | types j | + types + | hints  +
+555.33 100.00 63.47 50.00 | ㅏ | types k | ( types ( | hints  (
+618.80 100.00 63.47 50.00 | ㅣ | types l | ) types ) | hints  )
+682.27 100.00 63.47 50.00 | ; | types ; | : types : | hints : 
+745.73 100.00 63.47 50.00 | ' | types ' | " types " | hints " 
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | ㅋ | types z | * types * | hints  *
+190.40 150.00 63.47 50.00 | ㅌ | types x | " types " | hints  "
+253.87 150.00 63.47 50.00 | ㅊ | types c | ' types ' | hints  '
+317.33 150.00 63.47 50.00 | ㅍ | types v | : types : | hints  :
+380.80 150.00 63.47 50.00 | ㅠ | types b | ; types ; | hints  ;
+444.27 150.00 63.47 50.00 | ㅜ | types n | ! types ! | hints  !
+507.73 150.00 63.47 50.00 | ㅡ | types m | ? types ? | hints  ?
+571.20 150.00 63.47 50.00 | , | types , | < types < | hints < 
+634.67 150.00 63.47 50.00 | . | types . | > types > | hints > 
+698.13 150.00 63.47 50.00 | / | types / | ? types ? | hints ? 
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | ↑ | Key(103)
+888.53 150.00 63.47 50.00 | ` | types ` | ~ types ~ | hints ~ 
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | ← | Key(105)
+825.07 200.00 63.47 50.00 | ↓ | Key(108)
+888.53 200.00 63.47 50.00 | → | Key(106)
+# full Full hangul shifted
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | ! | types ! | 1 types 1 | hints  1
+126.93 0.00 63.47 50.00 | @ | types @ | 2 types 2 | hints  2
+190.40 0.00 63.47 50.00 | # | types # | 3 types 3 | hints  3
+253.87 0.00 63.47 50.00 | $ | types $ | 4 types 4 | hints  4
+317.33 0.00 63.47 50.00 | % | types % | 5 types 5 | hints  5
+380.80 0.00 63.47 50.00 | ^ | types ^ | 6 types 6 | hints  6
+444.27 0.00 63.47 50.00 | & | types & | 7 types 7 | hints  7
+507.73 0.00 63.47 50.00 | * | types * | 8 types 8 | hints  8
+571.20 0.00 63.47 50.00 | ( | types ( | 9 types 9 | hints  9
+634.67 0.00 63.47 50.00 | ) | types ) | 0 types 0 | hints  0
+698.13 0.00 63.47 50.00 | _ | types _ | - types - | hints  -
+761.60 0.00 63.47 50.00 | + | types + | = types = | hints  =
+825.07 0.00 126.93 50.00 | ⌫ | Backspace
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | ㅃ | types Q | ㅂ types q | · types · | hints  ·
+158.67 50.00 63.47 50.00 | ㅉ | types W | ㅈ types w | … types … | hints  …
+222.13 50.00 63.47 50.00 | ㄸ | types E | ㄷ types e | ※ types ※ | hints  ※
+285.60 50.00 63.47 50.00 | ㄲ | types R | ㄱ types r | ₩ types ₩ | hints  ₩
+349.07 50.00 63.47 50.00 | ㅆ | types T | ㅅ types t | € types € | hints  €
+412.53 50.00 63.47 50.00 | ㅛ | types y | ° types ° | hints  °
+476.00 50.00 63.47 50.00 | ㅕ | types u | × types × | hints  ×
+539.47 50.00 63.47 50.00 | ㅑ | types i | ÷ types ÷ | hints  ÷
+602.93 50.00 63.47 50.00 | ㅒ | types O | ㅐ types o | → types → | hints  →
+666.40 50.00 63.47 50.00 | ㅖ | types P | ㅔ types p | ← types ← | hints  ←
+729.87 50.00 63.47 50.00 | { | types { | [ types [ | hints  [
+793.33 50.00 63.47 50.00 | } | types } | ] types ] | hints  ]
+856.80 50.00 95.20 50.00 | | | types | | \ types \ | hints  \
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | ㅁ | types a | @ types @ | hints  @
+174.53 100.00 63.47 50.00 | ㄴ | types s | # types # | hints  #
+238.00 100.00 63.47 50.00 | ㅇ | types d | $ types $ | hints  $
+301.47 100.00 63.47 50.00 | ㄹ | types f | % types % | hints  %
+364.93 100.00 63.47 50.00 | ㅎ | types g | & types & | hints  &
+428.40 100.00 63.47 50.00 | ㅗ | types h | - types - | hints  -
+491.87 100.00 63.47 50.00 | ㅓ | types j | + types + | hints  +
+555.33 100.00 63.47 50.00 | ㅏ | types k | ( types ( | hints  (
+618.80 100.00 63.47 50.00 | ㅣ | types l | ) types ) | hints  )
+682.27 100.00 63.47 50.00 | : | types : | ; types ; | hints  ;
+745.73 100.00 63.47 50.00 | " | types " | ' types ' | hints  '
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | ㅋ | types z | * types * | hints  *
+190.40 150.00 63.47 50.00 | ㅌ | types x | " types " | hints  "
+253.87 150.00 63.47 50.00 | ㅊ | types c | ' types ' | hints  '
+317.33 150.00 63.47 50.00 | ㅍ | types v | : types : | hints  :
+380.80 150.00 63.47 50.00 | ㅠ | types b | ; types ; | hints  ;
+444.27 150.00 63.47 50.00 | ㅜ | types n | ! types ! | hints  !
+507.73 150.00 63.47 50.00 | ㅡ | types m | ? types ? | hints  ?
+571.20 150.00 63.47 50.00 | < | types < | , types , | hints  ,
+634.67 150.00 63.47 50.00 | > | types > | . types . | hints  .
+698.13 150.00 63.47 50.00 | ? | types ? | / types / | hints  /
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | ↑ | Key(103)
+888.53 150.00 63.47 50.00 | ~ | types ~ | ` types ` | hints  `
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | ← | Key(105)
+825.07 200.00 63.47 50.00 | ↓ | Key(108)
+888.53 200.00 63.47 50.00 | → | Key(106)
+# full Full latin
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | 1 | types 1 | ! types ! | hints ! 
+126.93 0.00 63.47 50.00 | 2 | types 2 | @ types @ | hints @ 
+190.40 0.00 63.47 50.00 | 3 | types 3 | # types # | hints # 
+253.87 0.00 63.47 50.00 | 4 | types 4 | $ types $ | hints $ 
+317.33 0.00 63.47 50.00 | 5 | types 5 | % types % | hints % 
+380.80 0.00 63.47 50.00 | 6 | types 6 | ^ types ^ | hints ^ 
+444.27 0.00 63.47 50.00 | 7 | types 7 | & types & | hints & 
+507.73 0.00 63.47 50.00 | 8 | types 8 | * types * | hints * 
+571.20 0.00 63.47 50.00 | 9 | types 9 | ( types ( | hints ( 
+634.67 0.00 63.47 50.00 | 0 | types 0 | ) types ) | hints ) 
+698.13 0.00 63.47 50.00 | - | types - | _ types _ | hints _ 
+761.60 0.00 63.47 50.00 | = | types = | + types + | hints + 
+825.07 0.00 126.93 50.00 | ⌫ | Backspace
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | q | types q | Q types Q | · types · | hints  ·
+158.67 50.00 63.47 50.00 | w | types w | W types W | … types … | hints  …
+222.13 50.00 63.47 50.00 | e | types e | E types E | ※ types ※ | hints  ※
+285.60 50.00 63.47 50.00 | r | types r | R types R | ₩ types ₩ | hints  ₩
+349.07 50.00 63.47 50.00 | t | types t | T types T | € types € | hints  €
+412.53 50.00 63.47 50.00 | y | types y | Y types Y | ° types ° | hints  °
+476.00 50.00 63.47 50.00 | u | types u | U types U | × types × | hints  ×
+539.47 50.00 63.47 50.00 | i | types i | I types I | ÷ types ÷ | hints  ÷
+602.93 50.00 63.47 50.00 | o | types o | O types O | → types → | hints  →
+666.40 50.00 63.47 50.00 | p | types p | P types P | ← types ← | hints  ←
+729.87 50.00 63.47 50.00 | [ | types [ | { types { | hints { 
+793.33 50.00 63.47 50.00 | ] | types ] | } types } | hints } 
+856.80 50.00 95.20 50.00 | \ | types \ | | types | | hints | 
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | a | types a | A types A | @ types @ | hints  @
+174.53 100.00 63.47 50.00 | s | types s | S types S | # types # | hints  #
+238.00 100.00 63.47 50.00 | d | types d | D types D | $ types $ | hints  $
+301.47 100.00 63.47 50.00 | f | types f | F types F | % types % | hints  %
+364.93 100.00 63.47 50.00 | g | types g | G types G | & types & | hints  &
+428.40 100.00 63.47 50.00 | h | types h | H types H | - types - | hints  -
+491.87 100.00 63.47 50.00 | j | types j | J types J | + types + | hints  +
+555.33 100.00 63.47 50.00 | k | types k | K types K | ( types ( | hints  (
+618.80 100.00 63.47 50.00 | l | types l | L types L | ) types ) | hints  )
+682.27 100.00 63.47 50.00 | ; | types ; | : types : | hints : 
+745.73 100.00 63.47 50.00 | ' | types ' | " types " | hints " 
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | z | types z | Z types Z | * types * | hints  *
+190.40 150.00 63.47 50.00 | x | types x | X types X | " types " | hints  "
+253.87 150.00 63.47 50.00 | c | types c | C types C | ' types ' | hints  '
+317.33 150.00 63.47 50.00 | v | types v | V types V | : types : | hints  :
+380.80 150.00 63.47 50.00 | b | types b | B types B | ; types ; | hints  ;
+444.27 150.00 63.47 50.00 | n | types n | N types N | ! types ! | hints  !
+507.73 150.00 63.47 50.00 | m | types m | M types M | ? types ? | hints  ?
+571.20 150.00 63.47 50.00 | , | types , | < types < | hints < 
+634.67 150.00 63.47 50.00 | . | types . | > types > | hints > 
+698.13 150.00 63.47 50.00 | / | types / | ? types ? | hints ? 
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | ↑ | Key(103)
+888.53 150.00 63.47 50.00 | ` | types ` | ~ types ~ | hints ~ 
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | ← | Key(105)
+825.07 200.00 63.47 50.00 | ↓ | Key(108)
+888.53 200.00 63.47 50.00 | → | Key(106)
+# full Full latin shifted
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | ! | types ! | 1 types 1 | hints  1
+126.93 0.00 63.47 50.00 | @ | types @ | 2 types 2 | hints  2
+190.40 0.00 63.47 50.00 | # | types # | 3 types 3 | hints  3
+253.87 0.00 63.47 50.00 | $ | types $ | 4 types 4 | hints  4
+317.33 0.00 63.47 50.00 | % | types % | 5 types 5 | hints  5
+380.80 0.00 63.47 50.00 | ^ | types ^ | 6 types 6 | hints  6
+444.27 0.00 63.47 50.00 | & | types & | 7 types 7 | hints  7
+507.73 0.00 63.47 50.00 | * | types * | 8 types 8 | hints  8
+571.20 0.00 63.47 50.00 | ( | types ( | 9 types 9 | hints  9
+634.67 0.00 63.47 50.00 | ) | types ) | 0 types 0 | hints  0
+698.13 0.00 63.47 50.00 | _ | types _ | - types - | hints  -
+761.60 0.00 63.47 50.00 | + | types + | = types = | hints  =
+825.07 0.00 126.93 50.00 | ⌫ | Backspace
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | Q | types Q | q types q | · types · | hints  ·
+158.67 50.00 63.47 50.00 | W | types W | w types w | … types … | hints  …
+222.13 50.00 63.47 50.00 | E | types E | e types e | ※ types ※ | hints  ※
+285.60 50.00 63.47 50.00 | R | types R | r types r | ₩ types ₩ | hints  ₩
+349.07 50.00 63.47 50.00 | T | types T | t types t | € types € | hints  €
+412.53 50.00 63.47 50.00 | Y | types Y | y types y | ° types ° | hints  °
+476.00 50.00 63.47 50.00 | U | types U | u types u | × types × | hints  ×
+539.47 50.00 63.47 50.00 | I | types I | i types i | ÷ types ÷ | hints  ÷
+602.93 50.00 63.47 50.00 | O | types O | o types o | → types → | hints  →
+666.40 50.00 63.47 50.00 | P | types P | p types p | ← types ← | hints  ←
+729.87 50.00 63.47 50.00 | { | types { | [ types [ | hints  [
+793.33 50.00 63.47 50.00 | } | types } | ] types ] | hints  ]
+856.80 50.00 95.20 50.00 | | | types | | \ types \ | hints  \
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | A | types A | a types a | @ types @ | hints  @
+174.53 100.00 63.47 50.00 | S | types S | s types s | # types # | hints  #
+238.00 100.00 63.47 50.00 | D | types D | d types d | $ types $ | hints  $
+301.47 100.00 63.47 50.00 | F | types F | f types f | % types % | hints  %
+364.93 100.00 63.47 50.00 | G | types G | g types g | & types & | hints  &
+428.40 100.00 63.47 50.00 | H | types H | h types h | - types - | hints  -
+491.87 100.00 63.47 50.00 | J | types J | j types j | + types + | hints  +
+555.33 100.00 63.47 50.00 | K | types K | k types k | ( types ( | hints  (
+618.80 100.00 63.47 50.00 | L | types L | l types l | ) types ) | hints  )
+682.27 100.00 63.47 50.00 | : | types : | ; types ; | hints  ;
+745.73 100.00 63.47 50.00 | " | types " | ' types ' | hints  '
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | Z | types Z | z types z | * types * | hints  *
+190.40 150.00 63.47 50.00 | X | types X | x types x | " types " | hints  "
+253.87 150.00 63.47 50.00 | C | types C | c types c | ' types ' | hints  '
+317.33 150.00 63.47 50.00 | V | types V | v types v | : types : | hints  :
+380.80 150.00 63.47 50.00 | B | types B | b types b | ; types ; | hints  ;
+444.27 150.00 63.47 50.00 | N | types N | n types n | ! types ! | hints  !
+507.73 150.00 63.47 50.00 | M | types M | m types m | ? types ? | hints  ?
+571.20 150.00 63.47 50.00 | < | types < | , types , | hints  ,
+634.67 150.00 63.47 50.00 | > | types > | . types . | hints  .
+698.13 150.00 63.47 50.00 | ? | types ? | / types / | hints  /
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | ↑ | Key(103)
+888.53 150.00 63.47 50.00 | ~ | types ~ | ` types ` | hints  `
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | ← | Key(105)
+825.07 200.00 63.47 50.00 | ↓ | Key(108)
+888.53 200.00 63.47 50.00 | → | Key(106)
+# full Full symbols
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | 1 | types 1
+126.93 0.00 63.47 50.00 | 2 | types 2
+190.40 0.00 63.47 50.00 | 3 | types 3
+253.87 0.00 63.47 50.00 | 4 | types 4
+317.33 0.00 63.47 50.00 | 5 | types 5
+380.80 0.00 63.47 50.00 | 6 | types 6
+444.27 0.00 63.47 50.00 | 7 | types 7
+507.73 0.00 63.47 50.00 | 8 | types 8
+571.20 0.00 63.47 50.00 | 9 | types 9
+634.67 0.00 63.47 50.00 | 0 | types 0
+698.13 0.00 63.47 50.00 | - | types -
+761.60 0.00 63.47 50.00 | = | types =
+825.07 0.00 126.93 50.00 | ⌫ | Backspace
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | · | types ·
+158.67 50.00 63.47 50.00 | … | types …
+222.13 50.00 63.47 50.00 | ※ | types ※
+285.60 50.00 63.47 50.00 | ₩ | types ₩
+349.07 50.00 63.47 50.00 | € | types €
+412.53 50.00 63.47 50.00 | ° | types °
+476.00 50.00 63.47 50.00 | × | types ×
+539.47 50.00 63.47 50.00 | ÷ | types ÷
+602.93 50.00 63.47 50.00 | → | types →
+666.40 50.00 63.47 50.00 | ← | types ←
+729.87 50.00 63.47 50.00 | [ | types [
+793.33 50.00 63.47 50.00 | ] | types ]
+856.80 50.00 95.20 50.00 | \ | types \
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | @ | types @
+174.53 100.00 63.47 50.00 | # | types #
+238.00 100.00 63.47 50.00 | $ | types $
+301.47 100.00 63.47 50.00 | % | types %
+364.93 100.00 63.47 50.00 | & | types &
+428.40 100.00 63.47 50.00 | - | types -
+491.87 100.00 63.47 50.00 | + | types +
+555.33 100.00 63.47 50.00 | ( | types (
+618.80 100.00 63.47 50.00 | ) | types )
+682.27 100.00 63.47 50.00 | ; | types ;
+745.73 100.00 63.47 50.00 | ' | types '
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | * | types *
+190.40 150.00 63.47 50.00 | " | types "
+253.87 150.00 63.47 50.00 | ' | types '
+317.33 150.00 63.47 50.00 | : | types :
+380.80 150.00 63.47 50.00 | ; | types ;
+444.27 150.00 63.47 50.00 | ! | types !
+507.73 150.00 63.47 50.00 | ? | types ?
+571.20 150.00 63.47 50.00 | , | types ,
+634.67 150.00 63.47 50.00 | . | types .
+698.13 150.00 63.47 50.00 | / | types /
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | ↑ | Key(103)
+888.53 150.00 63.47 50.00 | ` | types `
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | ← | Key(105)
+825.07 200.00 63.47 50.00 | ↓ | Key(108)
+888.53 200.00 63.47 50.00 | → | Key(106)
+# full Full symbols2
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | 1 | types 1
+126.93 0.00 63.47 50.00 | 2 | types 2
+190.40 0.00 63.47 50.00 | 3 | types 3
+253.87 0.00 63.47 50.00 | 4 | types 4
+317.33 0.00 63.47 50.00 | 5 | types 5
+380.80 0.00 63.47 50.00 | 6 | types 6
+444.27 0.00 63.47 50.00 | 7 | types 7
+507.73 0.00 63.47 50.00 | 8 | types 8
+571.20 0.00 63.47 50.00 | 9 | types 9
+634.67 0.00 63.47 50.00 | 0 | types 0
+698.13 0.00 63.47 50.00 | - | types -
+761.60 0.00 63.47 50.00 | = | types =
+825.07 0.00 126.93 50.00 | ⌫ | Backspace
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | · | types ·
+158.67 50.00 63.47 50.00 | … | types …
+222.13 50.00 63.47 50.00 | ※ | types ※
+285.60 50.00 63.47 50.00 | ₩ | types ₩
+349.07 50.00 63.47 50.00 | € | types €
+412.53 50.00 63.47 50.00 | ° | types °
+476.00 50.00 63.47 50.00 | × | types ×
+539.47 50.00 63.47 50.00 | ÷ | types ÷
+602.93 50.00 63.47 50.00 | → | types →
+666.40 50.00 63.47 50.00 | ← | types ←
+729.87 50.00 63.47 50.00 | [ | types [
+793.33 50.00 63.47 50.00 | ] | types ]
+856.80 50.00 95.20 50.00 | \ | types \
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | @ | types @
+174.53 100.00 63.47 50.00 | # | types #
+238.00 100.00 63.47 50.00 | $ | types $
+301.47 100.00 63.47 50.00 | % | types %
+364.93 100.00 63.47 50.00 | & | types &
+428.40 100.00 63.47 50.00 | - | types -
+491.87 100.00 63.47 50.00 | + | types +
+555.33 100.00 63.47 50.00 | ( | types (
+618.80 100.00 63.47 50.00 | ) | types )
+682.27 100.00 63.47 50.00 | ; | types ;
+745.73 100.00 63.47 50.00 | ' | types '
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | * | types *
+190.40 150.00 63.47 50.00 | " | types "
+253.87 150.00 63.47 50.00 | ' | types '
+317.33 150.00 63.47 50.00 | : | types :
+380.80 150.00 63.47 50.00 | ; | types ;
+444.27 150.00 63.47 50.00 | ! | types !
+507.73 150.00 63.47 50.00 | ? | types ?
+571.20 150.00 63.47 50.00 | , | types ,
+634.67 150.00 63.47 50.00 | . | types .
+698.13 150.00 63.47 50.00 | / | types /
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | ↑ | Key(103)
+888.53 150.00 63.47 50.00 | ` | types `
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | ← | Key(105)
+825.07 200.00 63.47 50.00 | ↓ | Key(108)
+888.53 200.00 63.47 50.00 | → | Key(106)
+# full Full function
+0.00 0.00 63.47 50.00 | Esc | Key(1)
+63.47 0.00 63.47 50.00 | F1 | Key(59)
+126.93 0.00 63.47 50.00 | F2 | Key(60)
+190.40 0.00 63.47 50.00 | F3 | Key(61)
+253.87 0.00 63.47 50.00 | F4 | Key(62)
+317.33 0.00 63.47 50.00 | F5 | Key(63)
+380.80 0.00 63.47 50.00 | F6 | Key(64)
+444.27 0.00 63.47 50.00 | F7 | Key(65)
+507.73 0.00 63.47 50.00 | F8 | Key(66)
+571.20 0.00 63.47 50.00 | F9 | Key(67)
+634.67 0.00 63.47 50.00 | F10 | Key(68)
+698.13 0.00 63.47 50.00 | F11 | Key(87)
+761.60 0.00 63.47 50.00 | F12 | Key(88)
+825.07 0.00 126.93 50.00 | Del | Key(111)
+0.00 50.00 95.20 50.00 | Tab | Key(15)
+95.20 50.00 63.47 50.00 | q | types q | · types · | hints  ·
+158.67 50.00 63.47 50.00 | w | types w | … types … | hints  …
+222.13 50.00 63.47 50.00 | e | types e | ※ types ※ | hints  ※
+285.60 50.00 63.47 50.00 | r | types r | ₩ types ₩ | hints  ₩
+349.07 50.00 63.47 50.00 | t | types t | € types € | hints  €
+412.53 50.00 63.47 50.00 | y | types y | ° types ° | hints  °
+476.00 50.00 63.47 50.00 | u | types u | × types × | hints  ×
+539.47 50.00 63.47 50.00 | i | types i | ÷ types ÷ | hints  ÷
+602.93 50.00 63.47 50.00 | o | types o | → types → | hints  →
+666.40 50.00 63.47 50.00 | p | types p | ← types ← | hints  ←
+729.87 50.00 63.47 50.00 | [ | types [
+793.33 50.00 63.47 50.00 | ] | types ]
+856.80 50.00 95.20 50.00 | \ | types \
+0.00 100.00 111.07 50.00 | 123 | Symbols
+111.07 100.00 63.47 50.00 | a | types a | @ types @ | hints  @
+174.53 100.00 63.47 50.00 | s | types s | # types # | hints  #
+238.00 100.00 63.47 50.00 | d | types d | $ types $ | hints  $
+301.47 100.00 63.47 50.00 | f | types f | % types % | hints  %
+364.93 100.00 63.47 50.00 | g | types g | & types & | hints  &
+428.40 100.00 63.47 50.00 | h | types h | - types - | hints  -
+491.87 100.00 63.47 50.00 | j | types j | + types + | hints  +
+555.33 100.00 63.47 50.00 | k | types k | ( types ( | hints  (
+618.80 100.00 63.47 50.00 | l | types l | ) types ) | hints  )
+682.27 100.00 63.47 50.00 | ; | types ;
+745.73 100.00 63.47 50.00 | ' | types '
+809.20 100.00 142.80 50.00 | ⏎ | Enter
+0.00 150.00 126.93 50.00 | ⇧ | Shift
+126.93 150.00 63.47 50.00 | z | types z | * types * | hints  *
+190.40 150.00 63.47 50.00 | x | types x | " types " | hints  "
+253.87 150.00 63.47 50.00 | c | types c | ' types ' | hints  '
+317.33 150.00 63.47 50.00 | v | types v | : types : | hints  :
+380.80 150.00 63.47 50.00 | b | types b | ; types ; | hints  ;
+444.27 150.00 63.47 50.00 | n | types n | ! types ! | hints  !
+507.73 150.00 63.47 50.00 | m | types m | ? types ? | hints  ?
+571.20 150.00 63.47 50.00 | , | types ,
+634.67 150.00 63.47 50.00 | . | types .
+698.13 150.00 63.47 50.00 | / | types /
+761.60 150.00 63.47 50.00 | ⇧ | Shift
+825.07 150.00 63.47 50.00 | PgUp | Key(104)
+888.53 150.00 63.47 50.00 | ` | types `
+0.00 200.00 79.33 50.00 | Ctrl | Mod(Ctrl)
+79.33 200.00 63.47 50.00 | Super | Mod(Super)
+142.80 200.00 63.47 50.00 | Alt | Mod(Alt)
+206.27 200.00 79.33 50.00 | 한/영 | Language
+285.60 200.00 412.53 50.00 |  | Space
+698.13 200.00 63.47 50.00 | Fn | Function
+761.60 200.00 63.47 50.00 | Home | Key(102)
+825.07 200.00 63.47 50.00 | PgDn | Key(109)
+888.53 200.00 63.47 50.00 | End | Key(107)
+# full Split hangul
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | 1 | types 1 | ! types ! | hints ! 
+121.60 0.00 60.80 50.00 | 2 | types 2 | @ types @ | hints @ 
+182.40 0.00 60.80 50.00 | 3 | types 3 | # types # | hints # 
+243.20 0.00 60.80 50.00 | 4 | types 4 | $ types $ | hints $ 
+304.00 0.00 60.80 50.00 | 5 | types 5 | % types % | hints % 
+364.80 0.00 60.80 50.00 | 6 | types 6 | ^ types ^ | hints ^ 
+972.80 0.00 60.80 50.00 | 6 | types 6 | ^ types ^ | hints ^ 
+1033.60 0.00 60.80 50.00 | 7 | types 7 | & types & | hints & 
+1094.40 0.00 60.80 50.00 | 8 | types 8 | * types * | hints * 
+1155.20 0.00 60.80 50.00 | 9 | types 9 | ( types ( | hints ( 
+1216.00 0.00 60.80 50.00 | 0 | types 0 | ) types ) | hints ) 
+1276.80 0.00 60.80 50.00 | - | types - | _ types _ | hints _ 
+1337.60 0.00 60.80 50.00 | = | types = | + types + | hints + 
+1398.40 0.00 121.60 50.00 | ⌫ | Backspace
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | ㅂ | types q | ㅃ types Q | · types · | hints ㅃ ·
+152.00 50.00 60.80 50.00 | ㅈ | types w | ㅉ types W | … types … | hints ㅉ …
+212.80 50.00 60.80 50.00 | ㄷ | types e | ㄸ types E | ※ types ※ | hints ㄸ ※
+273.60 50.00 60.80 50.00 | ㄱ | types r | ㄲ types R | ₩ types ₩ | hints ㄲ ₩
+334.40 50.00 60.80 50.00 | ㅅ | types t | ㅆ types T | € types € | hints ㅆ €
+395.20 50.00 60.80 50.00 | ㅛ | types y | ° types ° | hints  °
+1003.20 50.00 60.80 50.00 | ㅛ | types y | ° types ° | hints  °
+1064.00 50.00 60.80 50.00 | ㅕ | types u | × types × | hints  ×
+1124.80 50.00 60.80 50.00 | ㅑ | types i | ÷ types ÷ | hints  ÷
+1185.60 50.00 60.80 50.00 | ㅐ | types o | ㅒ types O | → types → | hints ㅒ →
+1246.40 50.00 60.80 50.00 | ㅔ | types p | ㅖ types P | ← types ← | hints ㅖ ←
+1307.20 50.00 60.80 50.00 | [ | types [ | { types { | hints { 
+1368.00 50.00 60.80 50.00 | ] | types ] | } types } | hints } 
+1428.80 50.00 91.20 50.00 | \ | types \ | | types | | hints | 
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | ㅁ | types a | @ types @ | hints  @
+167.20 100.00 60.80 50.00 | ㄴ | types s | # types # | hints  #
+228.00 100.00 60.80 50.00 | ㅇ | types d | $ types $ | hints  $
+288.80 100.00 60.80 50.00 | ㄹ | types f | % types % | hints  %
+349.60 100.00 60.80 50.00 | ㅎ | types g | & types & | hints  &
+410.40 100.00 60.80 50.00 | ㅗ | types h | - types - | hints  -
+1018.40 100.00 60.80 50.00 | ㅗ | types h | - types - | hints  -
+1079.20 100.00 60.80 50.00 | ㅓ | types j | + types + | hints  +
+1140.00 100.00 60.80 50.00 | ㅏ | types k | ( types ( | hints  (
+1200.80 100.00 60.80 50.00 | ㅣ | types l | ) types ) | hints  )
+1261.60 100.00 60.80 50.00 | ; | types ; | : types : | hints : 
+1322.40 100.00 60.80 50.00 | ' | types ' | " types " | hints " 
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | ㅋ | types z | * types * | hints  *
+182.40 150.00 60.80 50.00 | ㅌ | types x | " types " | hints  "
+243.20 150.00 60.80 50.00 | ㅊ | types c | ' types ' | hints  '
+304.00 150.00 60.80 50.00 | ㅍ | types v | : types : | hints  :
+364.80 150.00 60.80 50.00 | ㅠ | types b | ; types ; | hints  ;
+972.80 150.00 60.80 50.00 | ㅠ | types b | ; types ; | hints  ;
+1033.60 150.00 60.80 50.00 | ㅜ | types n | ! types ! | hints  !
+1094.40 150.00 60.80 50.00 | ㅡ | types m | ? types ? | hints  ?
+1155.20 150.00 60.80 50.00 | , | types , | < types < | hints < 
+1216.00 150.00 60.80 50.00 | . | types . | > types > | hints > 
+1276.80 150.00 60.80 50.00 | / | types / | ? types ? | hints ? 
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | ↑ | Key(103)
+1459.20 150.00 60.80 50.00 | ` | types ` | ~ types ~ | hints ~ 
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | ← | Key(105)
+1398.40 200.00 60.80 50.00 | ↓ | Key(108)
+1459.20 200.00 60.80 50.00 | → | Key(106)
+# full Split hangul shifted
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | ! | types ! | 1 types 1 | hints  1
+121.60 0.00 60.80 50.00 | @ | types @ | 2 types 2 | hints  2
+182.40 0.00 60.80 50.00 | # | types # | 3 types 3 | hints  3
+243.20 0.00 60.80 50.00 | $ | types $ | 4 types 4 | hints  4
+304.00 0.00 60.80 50.00 | % | types % | 5 types 5 | hints  5
+364.80 0.00 60.80 50.00 | ^ | types ^ | 6 types 6 | hints  6
+972.80 0.00 60.80 50.00 | ^ | types ^ | 6 types 6 | hints  6
+1033.60 0.00 60.80 50.00 | & | types & | 7 types 7 | hints  7
+1094.40 0.00 60.80 50.00 | * | types * | 8 types 8 | hints  8
+1155.20 0.00 60.80 50.00 | ( | types ( | 9 types 9 | hints  9
+1216.00 0.00 60.80 50.00 | ) | types ) | 0 types 0 | hints  0
+1276.80 0.00 60.80 50.00 | _ | types _ | - types - | hints  -
+1337.60 0.00 60.80 50.00 | + | types + | = types = | hints  =
+1398.40 0.00 121.60 50.00 | ⌫ | Backspace
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | ㅃ | types Q | ㅂ types q | · types · | hints  ·
+152.00 50.00 60.80 50.00 | ㅉ | types W | ㅈ types w | … types … | hints  …
+212.80 50.00 60.80 50.00 | ㄸ | types E | ㄷ types e | ※ types ※ | hints  ※
+273.60 50.00 60.80 50.00 | ㄲ | types R | ㄱ types r | ₩ types ₩ | hints  ₩
+334.40 50.00 60.80 50.00 | ㅆ | types T | ㅅ types t | € types € | hints  €
+395.20 50.00 60.80 50.00 | ㅛ | types y | ° types ° | hints  °
+1003.20 50.00 60.80 50.00 | ㅛ | types y | ° types ° | hints  °
+1064.00 50.00 60.80 50.00 | ㅕ | types u | × types × | hints  ×
+1124.80 50.00 60.80 50.00 | ㅑ | types i | ÷ types ÷ | hints  ÷
+1185.60 50.00 60.80 50.00 | ㅒ | types O | ㅐ types o | → types → | hints  →
+1246.40 50.00 60.80 50.00 | ㅖ | types P | ㅔ types p | ← types ← | hints  ←
+1307.20 50.00 60.80 50.00 | { | types { | [ types [ | hints  [
+1368.00 50.00 60.80 50.00 | } | types } | ] types ] | hints  ]
+1428.80 50.00 91.20 50.00 | | | types | | \ types \ | hints  \
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | ㅁ | types a | @ types @ | hints  @
+167.20 100.00 60.80 50.00 | ㄴ | types s | # types # | hints  #
+228.00 100.00 60.80 50.00 | ㅇ | types d | $ types $ | hints  $
+288.80 100.00 60.80 50.00 | ㄹ | types f | % types % | hints  %
+349.60 100.00 60.80 50.00 | ㅎ | types g | & types & | hints  &
+410.40 100.00 60.80 50.00 | ㅗ | types h | - types - | hints  -
+1018.40 100.00 60.80 50.00 | ㅗ | types h | - types - | hints  -
+1079.20 100.00 60.80 50.00 | ㅓ | types j | + types + | hints  +
+1140.00 100.00 60.80 50.00 | ㅏ | types k | ( types ( | hints  (
+1200.80 100.00 60.80 50.00 | ㅣ | types l | ) types ) | hints  )
+1261.60 100.00 60.80 50.00 | : | types : | ; types ; | hints  ;
+1322.40 100.00 60.80 50.00 | " | types " | ' types ' | hints  '
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | ㅋ | types z | * types * | hints  *
+182.40 150.00 60.80 50.00 | ㅌ | types x | " types " | hints  "
+243.20 150.00 60.80 50.00 | ㅊ | types c | ' types ' | hints  '
+304.00 150.00 60.80 50.00 | ㅍ | types v | : types : | hints  :
+364.80 150.00 60.80 50.00 | ㅠ | types b | ; types ; | hints  ;
+972.80 150.00 60.80 50.00 | ㅠ | types b | ; types ; | hints  ;
+1033.60 150.00 60.80 50.00 | ㅜ | types n | ! types ! | hints  !
+1094.40 150.00 60.80 50.00 | ㅡ | types m | ? types ? | hints  ?
+1155.20 150.00 60.80 50.00 | < | types < | , types , | hints  ,
+1216.00 150.00 60.80 50.00 | > | types > | . types . | hints  .
+1276.80 150.00 60.80 50.00 | ? | types ? | / types / | hints  /
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | ↑ | Key(103)
+1459.20 150.00 60.80 50.00 | ~ | types ~ | ` types ` | hints  `
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | ← | Key(105)
+1398.40 200.00 60.80 50.00 | ↓ | Key(108)
+1459.20 200.00 60.80 50.00 | → | Key(106)
+# full Split latin
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | 1 | types 1 | ! types ! | hints ! 
+121.60 0.00 60.80 50.00 | 2 | types 2 | @ types @ | hints @ 
+182.40 0.00 60.80 50.00 | 3 | types 3 | # types # | hints # 
+243.20 0.00 60.80 50.00 | 4 | types 4 | $ types $ | hints $ 
+304.00 0.00 60.80 50.00 | 5 | types 5 | % types % | hints % 
+364.80 0.00 60.80 50.00 | 6 | types 6 | ^ types ^ | hints ^ 
+972.80 0.00 60.80 50.00 | 6 | types 6 | ^ types ^ | hints ^ 
+1033.60 0.00 60.80 50.00 | 7 | types 7 | & types & | hints & 
+1094.40 0.00 60.80 50.00 | 8 | types 8 | * types * | hints * 
+1155.20 0.00 60.80 50.00 | 9 | types 9 | ( types ( | hints ( 
+1216.00 0.00 60.80 50.00 | 0 | types 0 | ) types ) | hints ) 
+1276.80 0.00 60.80 50.00 | - | types - | _ types _ | hints _ 
+1337.60 0.00 60.80 50.00 | = | types = | + types + | hints + 
+1398.40 0.00 121.60 50.00 | ⌫ | Backspace
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | q | types q | Q types Q | · types · | hints  ·
+152.00 50.00 60.80 50.00 | w | types w | W types W | … types … | hints  …
+212.80 50.00 60.80 50.00 | e | types e | E types E | ※ types ※ | hints  ※
+273.60 50.00 60.80 50.00 | r | types r | R types R | ₩ types ₩ | hints  ₩
+334.40 50.00 60.80 50.00 | t | types t | T types T | € types € | hints  €
+395.20 50.00 60.80 50.00 | y | types y | Y types Y | ° types ° | hints  °
+1003.20 50.00 60.80 50.00 | y | types y | Y types Y | ° types ° | hints  °
+1064.00 50.00 60.80 50.00 | u | types u | U types U | × types × | hints  ×
+1124.80 50.00 60.80 50.00 | i | types i | I types I | ÷ types ÷ | hints  ÷
+1185.60 50.00 60.80 50.00 | o | types o | O types O | → types → | hints  →
+1246.40 50.00 60.80 50.00 | p | types p | P types P | ← types ← | hints  ←
+1307.20 50.00 60.80 50.00 | [ | types [ | { types { | hints { 
+1368.00 50.00 60.80 50.00 | ] | types ] | } types } | hints } 
+1428.80 50.00 91.20 50.00 | \ | types \ | | types | | hints | 
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | a | types a | A types A | @ types @ | hints  @
+167.20 100.00 60.80 50.00 | s | types s | S types S | # types # | hints  #
+228.00 100.00 60.80 50.00 | d | types d | D types D | $ types $ | hints  $
+288.80 100.00 60.80 50.00 | f | types f | F types F | % types % | hints  %
+349.60 100.00 60.80 50.00 | g | types g | G types G | & types & | hints  &
+410.40 100.00 60.80 50.00 | h | types h | H types H | - types - | hints  -
+1018.40 100.00 60.80 50.00 | h | types h | H types H | - types - | hints  -
+1079.20 100.00 60.80 50.00 | j | types j | J types J | + types + | hints  +
+1140.00 100.00 60.80 50.00 | k | types k | K types K | ( types ( | hints  (
+1200.80 100.00 60.80 50.00 | l | types l | L types L | ) types ) | hints  )
+1261.60 100.00 60.80 50.00 | ; | types ; | : types : | hints : 
+1322.40 100.00 60.80 50.00 | ' | types ' | " types " | hints " 
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | z | types z | Z types Z | * types * | hints  *
+182.40 150.00 60.80 50.00 | x | types x | X types X | " types " | hints  "
+243.20 150.00 60.80 50.00 | c | types c | C types C | ' types ' | hints  '
+304.00 150.00 60.80 50.00 | v | types v | V types V | : types : | hints  :
+364.80 150.00 60.80 50.00 | b | types b | B types B | ; types ; | hints  ;
+972.80 150.00 60.80 50.00 | b | types b | B types B | ; types ; | hints  ;
+1033.60 150.00 60.80 50.00 | n | types n | N types N | ! types ! | hints  !
+1094.40 150.00 60.80 50.00 | m | types m | M types M | ? types ? | hints  ?
+1155.20 150.00 60.80 50.00 | , | types , | < types < | hints < 
+1216.00 150.00 60.80 50.00 | . | types . | > types > | hints > 
+1276.80 150.00 60.80 50.00 | / | types / | ? types ? | hints ? 
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | ↑ | Key(103)
+1459.20 150.00 60.80 50.00 | ` | types ` | ~ types ~ | hints ~ 
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | ← | Key(105)
+1398.40 200.00 60.80 50.00 | ↓ | Key(108)
+1459.20 200.00 60.80 50.00 | → | Key(106)
+# full Split latin shifted
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | ! | types ! | 1 types 1 | hints  1
+121.60 0.00 60.80 50.00 | @ | types @ | 2 types 2 | hints  2
+182.40 0.00 60.80 50.00 | # | types # | 3 types 3 | hints  3
+243.20 0.00 60.80 50.00 | $ | types $ | 4 types 4 | hints  4
+304.00 0.00 60.80 50.00 | % | types % | 5 types 5 | hints  5
+364.80 0.00 60.80 50.00 | ^ | types ^ | 6 types 6 | hints  6
+972.80 0.00 60.80 50.00 | ^ | types ^ | 6 types 6 | hints  6
+1033.60 0.00 60.80 50.00 | & | types & | 7 types 7 | hints  7
+1094.40 0.00 60.80 50.00 | * | types * | 8 types 8 | hints  8
+1155.20 0.00 60.80 50.00 | ( | types ( | 9 types 9 | hints  9
+1216.00 0.00 60.80 50.00 | ) | types ) | 0 types 0 | hints  0
+1276.80 0.00 60.80 50.00 | _ | types _ | - types - | hints  -
+1337.60 0.00 60.80 50.00 | + | types + | = types = | hints  =
+1398.40 0.00 121.60 50.00 | ⌫ | Backspace
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | Q | types Q | q types q | · types · | hints  ·
+152.00 50.00 60.80 50.00 | W | types W | w types w | … types … | hints  …
+212.80 50.00 60.80 50.00 | E | types E | e types e | ※ types ※ | hints  ※
+273.60 50.00 60.80 50.00 | R | types R | r types r | ₩ types ₩ | hints  ₩
+334.40 50.00 60.80 50.00 | T | types T | t types t | € types € | hints  €
+395.20 50.00 60.80 50.00 | Y | types Y | y types y | ° types ° | hints  °
+1003.20 50.00 60.80 50.00 | Y | types Y | y types y | ° types ° | hints  °
+1064.00 50.00 60.80 50.00 | U | types U | u types u | × types × | hints  ×
+1124.80 50.00 60.80 50.00 | I | types I | i types i | ÷ types ÷ | hints  ÷
+1185.60 50.00 60.80 50.00 | O | types O | o types o | → types → | hints  →
+1246.40 50.00 60.80 50.00 | P | types P | p types p | ← types ← | hints  ←
+1307.20 50.00 60.80 50.00 | { | types { | [ types [ | hints  [
+1368.00 50.00 60.80 50.00 | } | types } | ] types ] | hints  ]
+1428.80 50.00 91.20 50.00 | | | types | | \ types \ | hints  \
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | A | types A | a types a | @ types @ | hints  @
+167.20 100.00 60.80 50.00 | S | types S | s types s | # types # | hints  #
+228.00 100.00 60.80 50.00 | D | types D | d types d | $ types $ | hints  $
+288.80 100.00 60.80 50.00 | F | types F | f types f | % types % | hints  %
+349.60 100.00 60.80 50.00 | G | types G | g types g | & types & | hints  &
+410.40 100.00 60.80 50.00 | H | types H | h types h | - types - | hints  -
+1018.40 100.00 60.80 50.00 | H | types H | h types h | - types - | hints  -
+1079.20 100.00 60.80 50.00 | J | types J | j types j | + types + | hints  +
+1140.00 100.00 60.80 50.00 | K | types K | k types k | ( types ( | hints  (
+1200.80 100.00 60.80 50.00 | L | types L | l types l | ) types ) | hints  )
+1261.60 100.00 60.80 50.00 | : | types : | ; types ; | hints  ;
+1322.40 100.00 60.80 50.00 | " | types " | ' types ' | hints  '
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | Z | types Z | z types z | * types * | hints  *
+182.40 150.00 60.80 50.00 | X | types X | x types x | " types " | hints  "
+243.20 150.00 60.80 50.00 | C | types C | c types c | ' types ' | hints  '
+304.00 150.00 60.80 50.00 | V | types V | v types v | : types : | hints  :
+364.80 150.00 60.80 50.00 | B | types B | b types b | ; types ; | hints  ;
+972.80 150.00 60.80 50.00 | B | types B | b types b | ; types ; | hints  ;
+1033.60 150.00 60.80 50.00 | N | types N | n types n | ! types ! | hints  !
+1094.40 150.00 60.80 50.00 | M | types M | m types m | ? types ? | hints  ?
+1155.20 150.00 60.80 50.00 | < | types < | , types , | hints  ,
+1216.00 150.00 60.80 50.00 | > | types > | . types . | hints  .
+1276.80 150.00 60.80 50.00 | ? | types ? | / types / | hints  /
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | ↑ | Key(103)
+1459.20 150.00 60.80 50.00 | ~ | types ~ | ` types ` | hints  `
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | ← | Key(105)
+1398.40 200.00 60.80 50.00 | ↓ | Key(108)
+1459.20 200.00 60.80 50.00 | → | Key(106)
+# full Split symbols
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | 1 | types 1
+121.60 0.00 60.80 50.00 | 2 | types 2
+182.40 0.00 60.80 50.00 | 3 | types 3
+243.20 0.00 60.80 50.00 | 4 | types 4
+304.00 0.00 60.80 50.00 | 5 | types 5
+364.80 0.00 60.80 50.00 | 6 | types 6
+972.80 0.00 60.80 50.00 | 6 | types 6
+1033.60 0.00 60.80 50.00 | 7 | types 7
+1094.40 0.00 60.80 50.00 | 8 | types 8
+1155.20 0.00 60.80 50.00 | 9 | types 9
+1216.00 0.00 60.80 50.00 | 0 | types 0
+1276.80 0.00 60.80 50.00 | - | types -
+1337.60 0.00 60.80 50.00 | = | types =
+1398.40 0.00 121.60 50.00 | ⌫ | Backspace
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | · | types ·
+152.00 50.00 60.80 50.00 | … | types …
+212.80 50.00 60.80 50.00 | ※ | types ※
+273.60 50.00 60.80 50.00 | ₩ | types ₩
+334.40 50.00 60.80 50.00 | € | types €
+395.20 50.00 60.80 50.00 | ° | types °
+1003.20 50.00 60.80 50.00 | ° | types °
+1064.00 50.00 60.80 50.00 | × | types ×
+1124.80 50.00 60.80 50.00 | ÷ | types ÷
+1185.60 50.00 60.80 50.00 | → | types →
+1246.40 50.00 60.80 50.00 | ← | types ←
+1307.20 50.00 60.80 50.00 | [ | types [
+1368.00 50.00 60.80 50.00 | ] | types ]
+1428.80 50.00 91.20 50.00 | \ | types \
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | @ | types @
+167.20 100.00 60.80 50.00 | # | types #
+228.00 100.00 60.80 50.00 | $ | types $
+288.80 100.00 60.80 50.00 | % | types %
+349.60 100.00 60.80 50.00 | & | types &
+410.40 100.00 60.80 50.00 | - | types -
+1018.40 100.00 60.80 50.00 | - | types -
+1079.20 100.00 60.80 50.00 | + | types +
+1140.00 100.00 60.80 50.00 | ( | types (
+1200.80 100.00 60.80 50.00 | ) | types )
+1261.60 100.00 60.80 50.00 | ; | types ;
+1322.40 100.00 60.80 50.00 | ' | types '
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | * | types *
+182.40 150.00 60.80 50.00 | " | types "
+243.20 150.00 60.80 50.00 | ' | types '
+304.00 150.00 60.80 50.00 | : | types :
+364.80 150.00 60.80 50.00 | ; | types ;
+972.80 150.00 60.80 50.00 | ; | types ;
+1033.60 150.00 60.80 50.00 | ! | types !
+1094.40 150.00 60.80 50.00 | ? | types ?
+1155.20 150.00 60.80 50.00 | , | types ,
+1216.00 150.00 60.80 50.00 | . | types .
+1276.80 150.00 60.80 50.00 | / | types /
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | ↑ | Key(103)
+1459.20 150.00 60.80 50.00 | ` | types `
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | ← | Key(105)
+1398.40 200.00 60.80 50.00 | ↓ | Key(108)
+1459.20 200.00 60.80 50.00 | → | Key(106)
+# full Split symbols2
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | 1 | types 1
+121.60 0.00 60.80 50.00 | 2 | types 2
+182.40 0.00 60.80 50.00 | 3 | types 3
+243.20 0.00 60.80 50.00 | 4 | types 4
+304.00 0.00 60.80 50.00 | 5 | types 5
+364.80 0.00 60.80 50.00 | 6 | types 6
+972.80 0.00 60.80 50.00 | 6 | types 6
+1033.60 0.00 60.80 50.00 | 7 | types 7
+1094.40 0.00 60.80 50.00 | 8 | types 8
+1155.20 0.00 60.80 50.00 | 9 | types 9
+1216.00 0.00 60.80 50.00 | 0 | types 0
+1276.80 0.00 60.80 50.00 | - | types -
+1337.60 0.00 60.80 50.00 | = | types =
+1398.40 0.00 121.60 50.00 | ⌫ | Backspace
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | · | types ·
+152.00 50.00 60.80 50.00 | … | types …
+212.80 50.00 60.80 50.00 | ※ | types ※
+273.60 50.00 60.80 50.00 | ₩ | types ₩
+334.40 50.00 60.80 50.00 | € | types €
+395.20 50.00 60.80 50.00 | ° | types °
+1003.20 50.00 60.80 50.00 | ° | types °
+1064.00 50.00 60.80 50.00 | × | types ×
+1124.80 50.00 60.80 50.00 | ÷ | types ÷
+1185.60 50.00 60.80 50.00 | → | types →
+1246.40 50.00 60.80 50.00 | ← | types ←
+1307.20 50.00 60.80 50.00 | [ | types [
+1368.00 50.00 60.80 50.00 | ] | types ]
+1428.80 50.00 91.20 50.00 | \ | types \
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | @ | types @
+167.20 100.00 60.80 50.00 | # | types #
+228.00 100.00 60.80 50.00 | $ | types $
+288.80 100.00 60.80 50.00 | % | types %
+349.60 100.00 60.80 50.00 | & | types &
+410.40 100.00 60.80 50.00 | - | types -
+1018.40 100.00 60.80 50.00 | - | types -
+1079.20 100.00 60.80 50.00 | + | types +
+1140.00 100.00 60.80 50.00 | ( | types (
+1200.80 100.00 60.80 50.00 | ) | types )
+1261.60 100.00 60.80 50.00 | ; | types ;
+1322.40 100.00 60.80 50.00 | ' | types '
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | * | types *
+182.40 150.00 60.80 50.00 | " | types "
+243.20 150.00 60.80 50.00 | ' | types '
+304.00 150.00 60.80 50.00 | : | types :
+364.80 150.00 60.80 50.00 | ; | types ;
+972.80 150.00 60.80 50.00 | ; | types ;
+1033.60 150.00 60.80 50.00 | ! | types !
+1094.40 150.00 60.80 50.00 | ? | types ?
+1155.20 150.00 60.80 50.00 | , | types ,
+1216.00 150.00 60.80 50.00 | . | types .
+1276.80 150.00 60.80 50.00 | / | types /
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | ↑ | Key(103)
+1459.20 150.00 60.80 50.00 | ` | types `
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | ← | Key(105)
+1398.40 200.00 60.80 50.00 | ↓ | Key(108)
+1459.20 200.00 60.80 50.00 | → | Key(106)
+# full Split function
+0.00 0.00 60.80 50.00 | Esc | Key(1)
+60.80 0.00 60.80 50.00 | F1 | Key(59)
+121.60 0.00 60.80 50.00 | F2 | Key(60)
+182.40 0.00 60.80 50.00 | F3 | Key(61)
+243.20 0.00 60.80 50.00 | F4 | Key(62)
+304.00 0.00 60.80 50.00 | F5 | Key(63)
+364.80 0.00 60.80 50.00 | F6 | Key(64)
+972.80 0.00 60.80 50.00 | F6 | Key(64)
+1033.60 0.00 60.80 50.00 | F7 | Key(65)
+1094.40 0.00 60.80 50.00 | F8 | Key(66)
+1155.20 0.00 60.80 50.00 | F9 | Key(67)
+1216.00 0.00 60.80 50.00 | F10 | Key(68)
+1276.80 0.00 60.80 50.00 | F11 | Key(87)
+1337.60 0.00 60.80 50.00 | F12 | Key(88)
+1398.40 0.00 121.60 50.00 | Del | Key(111)
+0.00 50.00 91.20 50.00 | Tab | Key(15)
+91.20 50.00 60.80 50.00 | q | types q | · types · | hints  ·
+152.00 50.00 60.80 50.00 | w | types w | … types … | hints  …
+212.80 50.00 60.80 50.00 | e | types e | ※ types ※ | hints  ※
+273.60 50.00 60.80 50.00 | r | types r | ₩ types ₩ | hints  ₩
+334.40 50.00 60.80 50.00 | t | types t | € types € | hints  €
+395.20 50.00 60.80 50.00 | y | types y | ° types ° | hints  °
+1003.20 50.00 60.80 50.00 | y | types y | ° types ° | hints  °
+1064.00 50.00 60.80 50.00 | u | types u | × types × | hints  ×
+1124.80 50.00 60.80 50.00 | i | types i | ÷ types ÷ | hints  ÷
+1185.60 50.00 60.80 50.00 | o | types o | → types → | hints  →
+1246.40 50.00 60.80 50.00 | p | types p | ← types ← | hints  ←
+1307.20 50.00 60.80 50.00 | [ | types [
+1368.00 50.00 60.80 50.00 | ] | types ]
+1428.80 50.00 91.20 50.00 | \ | types \
+0.00 100.00 106.40 50.00 | 123 | Symbols
+106.40 100.00 60.80 50.00 | a | types a | @ types @ | hints  @
+167.20 100.00 60.80 50.00 | s | types s | # types # | hints  #
+228.00 100.00 60.80 50.00 | d | types d | $ types $ | hints  $
+288.80 100.00 60.80 50.00 | f | types f | % types % | hints  %
+349.60 100.00 60.80 50.00 | g | types g | & types & | hints  &
+410.40 100.00 60.80 50.00 | h | types h | - types - | hints  -
+1018.40 100.00 60.80 50.00 | h | types h | - types - | hints  -
+1079.20 100.00 60.80 50.00 | j | types j | + types + | hints  +
+1140.00 100.00 60.80 50.00 | k | types k | ( types ( | hints  (
+1200.80 100.00 60.80 50.00 | l | types l | ) types ) | hints  )
+1261.60 100.00 60.80 50.00 | ; | types ;
+1322.40 100.00 60.80 50.00 | ' | types '
+1383.20 100.00 136.80 50.00 | ⏎ | Enter
+0.00 150.00 121.60 50.00 | ⇧ | Shift
+121.60 150.00 60.80 50.00 | z | types z | * types * | hints  *
+182.40 150.00 60.80 50.00 | x | types x | " types " | hints  "
+243.20 150.00 60.80 50.00 | c | types c | ' types ' | hints  '
+304.00 150.00 60.80 50.00 | v | types v | : types : | hints  :
+364.80 150.00 60.80 50.00 | b | types b | ; types ; | hints  ;
+972.80 150.00 60.80 50.00 | b | types b | ; types ; | hints  ;
+1033.60 150.00 60.80 50.00 | n | types n | ! types ! | hints  !
+1094.40 150.00 60.80 50.00 | m | types m | ? types ? | hints  ?
+1155.20 150.00 60.80 50.00 | , | types ,
+1216.00 150.00 60.80 50.00 | . | types .
+1276.80 150.00 60.80 50.00 | / | types /
+1337.60 150.00 60.80 50.00 | ⇧ | Shift
+1398.40 150.00 60.80 50.00 | PgUp | Key(104)
+1459.20 150.00 60.80 50.00 | ` | types `
+0.00 200.00 76.00 50.00 | Ctrl | Mod(Ctrl)
+76.00 200.00 60.80 50.00 | Super | Mod(Super)
+136.80 200.00 60.80 50.00 | Alt | Mod(Alt)
+197.60 200.00 76.00 50.00 | 한/영 | Language
+273.60 200.00 197.60 50.00 |  | Space
+1079.20 200.00 197.60 50.00 |  | Space
+1276.80 200.00 60.80 50.00 | Fn | Function
+1337.60 200.00 60.80 50.00 | Home | Key(102)
+1398.40 200.00 60.80 50.00 | PgDn | Key(109)
+1459.20 200.00 60.80 50.00 | End | Key(107)
+# mobile Full hangul
+0.00 0.00 95.20 62.50 | ㅂ | types q | ㅃ types Q | 1 types 1 | hints ㅃ 1
+95.20 0.00 95.20 62.50 | ㅈ | types w | ㅉ types W | 2 types 2 | hints ㅉ 2
+190.40 0.00 95.20 62.50 | ㄷ | types e | ㄸ types E | 3 types 3 | hints ㄸ 3
+285.60 0.00 95.20 62.50 | ㄱ | types r | ㄲ types R | 4 types 4 | hints ㄲ 4
+380.80 0.00 95.20 62.50 | ㅅ | types t | ㅆ types T | 5 types 5 | hints ㅆ 5
+476.00 0.00 95.20 62.50 | ㅛ | types y | 6 types 6 | hints  6
+571.20 0.00 95.20 62.50 | ㅕ | types u | 7 types 7 | hints  7
+666.40 0.00 95.20 62.50 | ㅑ | types i | 8 types 8 | hints  8
+761.60 0.00 95.20 62.50 | ㅐ | types o | ㅒ types O | 9 types 9 | hints ㅒ 9
+856.80 0.00 95.20 62.50 | ㅔ | types p | ㅖ types P | 0 types 0 | hints ㅖ 0
+47.60 62.50 95.20 62.50 | ㅁ | types a | @ types @ | hints  @
+142.80 62.50 95.20 62.50 | ㄴ | types s | # types # | hints  #
+238.00 62.50 95.20 62.50 | ㅇ | types d | $ types $ | hints  $
+333.20 62.50 95.20 62.50 | ㄹ | types f | _ types _ | hints  _
+428.40 62.50 95.20 62.50 | ㅎ | types g | & types & | hints  &
+523.60 62.50 95.20 62.50 | ㅗ | types h | - types - | hints  -
+618.80 62.50 95.20 62.50 | ㅓ | types j | + types + | hints  +
+714.00 62.50 95.20 62.50 | ㅏ | types k | ( types ( | hints  (
+809.20 62.50 95.20 62.50 | ㅣ | types l | ) types ) | hints  )
+0.00 125.00 142.80 62.50 | ⇧ | Shift
+142.80 125.00 95.20 62.50 | ㅋ | types z | * types * | hints  *
+238.00 125.00 95.20 62.50 | ㅌ | types x | " types " | hints  "
+333.20 125.00 95.20 62.50 | ㅊ | types c | ' types ' | hints  '
+428.40 125.00 95.20 62.50 | ㅍ | types v | : types : | hints  :
+523.60 125.00 95.20 62.50 | ㅠ | types b | ; types ; | hints  ;
+618.80 125.00 95.20 62.50 | ㅜ | types n | ! types ! | hints  !
+714.00 125.00 95.20 62.50 | ㅡ | types m | ? types ? | hints  ?
+809.20 125.00 142.80 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | 123 | Symbols
+142.80 187.50 95.20 62.50 | 한/영 | Language
+238.00 187.50 95.20 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.20 187.50 380.80 62.50 |  | Space
+714.00 187.50 95.20 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Full hangul shifted
+0.00 0.00 95.20 62.50 | ㅃ | types Q | ㅂ types q | 1 types 1 | hints  1
+95.20 0.00 95.20 62.50 | ㅉ | types W | ㅈ types w | 2 types 2 | hints  2
+190.40 0.00 95.20 62.50 | ㄸ | types E | ㄷ types e | 3 types 3 | hints  3
+285.60 0.00 95.20 62.50 | ㄲ | types R | ㄱ types r | 4 types 4 | hints  4
+380.80 0.00 95.20 62.50 | ㅆ | types T | ㅅ types t | 5 types 5 | hints  5
+476.00 0.00 95.20 62.50 | ㅛ | types y | 6 types 6 | hints  6
+571.20 0.00 95.20 62.50 | ㅕ | types u | 7 types 7 | hints  7
+666.40 0.00 95.20 62.50 | ㅑ | types i | 8 types 8 | hints  8
+761.60 0.00 95.20 62.50 | ㅒ | types O | ㅐ types o | 9 types 9 | hints  9
+856.80 0.00 95.20 62.50 | ㅖ | types P | ㅔ types p | 0 types 0 | hints  0
+47.60 62.50 95.20 62.50 | ㅁ | types a | @ types @ | hints  @
+142.80 62.50 95.20 62.50 | ㄴ | types s | # types # | hints  #
+238.00 62.50 95.20 62.50 | ㅇ | types d | $ types $ | hints  $
+333.20 62.50 95.20 62.50 | ㄹ | types f | _ types _ | hints  _
+428.40 62.50 95.20 62.50 | ㅎ | types g | & types & | hints  &
+523.60 62.50 95.20 62.50 | ㅗ | types h | - types - | hints  -
+618.80 62.50 95.20 62.50 | ㅓ | types j | + types + | hints  +
+714.00 62.50 95.20 62.50 | ㅏ | types k | ( types ( | hints  (
+809.20 62.50 95.20 62.50 | ㅣ | types l | ) types ) | hints  )
+0.00 125.00 142.80 62.50 | ⇧ | Shift
+142.80 125.00 95.20 62.50 | ㅋ | types z | * types * | hints  *
+238.00 125.00 95.20 62.50 | ㅌ | types x | " types " | hints  "
+333.20 125.00 95.20 62.50 | ㅊ | types c | ' types ' | hints  '
+428.40 125.00 95.20 62.50 | ㅍ | types v | : types : | hints  :
+523.60 125.00 95.20 62.50 | ㅠ | types b | ; types ; | hints  ;
+618.80 125.00 95.20 62.50 | ㅜ | types n | ! types ! | hints  !
+714.00 125.00 95.20 62.50 | ㅡ | types m | ? types ? | hints  ?
+809.20 125.00 142.80 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | 123 | Symbols
+142.80 187.50 95.20 62.50 | 한/영 | Language
+238.00 187.50 95.20 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.20 187.50 380.80 62.50 |  | Space
+714.00 187.50 95.20 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Full latin
+0.00 0.00 95.20 62.50 | q | types q | Q types Q | 1 types 1 | hints  1
+95.20 0.00 95.20 62.50 | w | types w | W types W | 2 types 2 | hints  2
+190.40 0.00 95.20 62.50 | e | types e | E types E | 3 types 3 | hints  3
+285.60 0.00 95.20 62.50 | r | types r | R types R | 4 types 4 | hints  4
+380.80 0.00 95.20 62.50 | t | types t | T types T | 5 types 5 | hints  5
+476.00 0.00 95.20 62.50 | y | types y | Y types Y | 6 types 6 | hints  6
+571.20 0.00 95.20 62.50 | u | types u | U types U | 7 types 7 | hints  7
+666.40 0.00 95.20 62.50 | i | types i | I types I | 8 types 8 | hints  8
+761.60 0.00 95.20 62.50 | o | types o | O types O | 9 types 9 | hints  9
+856.80 0.00 95.20 62.50 | p | types p | P types P | 0 types 0 | hints  0
+47.60 62.50 95.20 62.50 | a | types a | A types A | @ types @ | hints  @
+142.80 62.50 95.20 62.50 | s | types s | S types S | # types # | hints  #
+238.00 62.50 95.20 62.50 | d | types d | D types D | $ types $ | hints  $
+333.20 62.50 95.20 62.50 | f | types f | F types F | _ types _ | hints  _
+428.40 62.50 95.20 62.50 | g | types g | G types G | & types & | hints  &
+523.60 62.50 95.20 62.50 | h | types h | H types H | - types - | hints  -
+618.80 62.50 95.20 62.50 | j | types j | J types J | + types + | hints  +
+714.00 62.50 95.20 62.50 | k | types k | K types K | ( types ( | hints  (
+809.20 62.50 95.20 62.50 | l | types l | L types L | ) types ) | hints  )
+0.00 125.00 142.80 62.50 | ⇧ | Shift
+142.80 125.00 95.20 62.50 | z | types z | Z types Z | * types * | hints  *
+238.00 125.00 95.20 62.50 | x | types x | X types X | " types " | hints  "
+333.20 125.00 95.20 62.50 | c | types c | C types C | ' types ' | hints  '
+428.40 125.00 95.20 62.50 | v | types v | V types V | : types : | hints  :
+523.60 125.00 95.20 62.50 | b | types b | B types B | ; types ; | hints  ;
+618.80 125.00 95.20 62.50 | n | types n | N types N | ! types ! | hints  !
+714.00 125.00 95.20 62.50 | m | types m | M types M | ? types ? | hints  ?
+809.20 125.00 142.80 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | 123 | Symbols
+142.80 187.50 95.20 62.50 | 한/영 | Language
+238.00 187.50 95.20 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.20 187.50 380.80 62.50 |  | Space
+714.00 187.50 95.20 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Full latin shifted
+0.00 0.00 95.20 62.50 | Q | types Q | q types q | 1 types 1 | hints  1
+95.20 0.00 95.20 62.50 | W | types W | w types w | 2 types 2 | hints  2
+190.40 0.00 95.20 62.50 | E | types E | e types e | 3 types 3 | hints  3
+285.60 0.00 95.20 62.50 | R | types R | r types r | 4 types 4 | hints  4
+380.80 0.00 95.20 62.50 | T | types T | t types t | 5 types 5 | hints  5
+476.00 0.00 95.20 62.50 | Y | types Y | y types y | 6 types 6 | hints  6
+571.20 0.00 95.20 62.50 | U | types U | u types u | 7 types 7 | hints  7
+666.40 0.00 95.20 62.50 | I | types I | i types i | 8 types 8 | hints  8
+761.60 0.00 95.20 62.50 | O | types O | o types o | 9 types 9 | hints  9
+856.80 0.00 95.20 62.50 | P | types P | p types p | 0 types 0 | hints  0
+47.60 62.50 95.20 62.50 | A | types A | a types a | @ types @ | hints  @
+142.80 62.50 95.20 62.50 | S | types S | s types s | # types # | hints  #
+238.00 62.50 95.20 62.50 | D | types D | d types d | $ types $ | hints  $
+333.20 62.50 95.20 62.50 | F | types F | f types f | _ types _ | hints  _
+428.40 62.50 95.20 62.50 | G | types G | g types g | & types & | hints  &
+523.60 62.50 95.20 62.50 | H | types H | h types h | - types - | hints  -
+618.80 62.50 95.20 62.50 | J | types J | j types j | + types + | hints  +
+714.00 62.50 95.20 62.50 | K | types K | k types k | ( types ( | hints  (
+809.20 62.50 95.20 62.50 | L | types L | l types l | ) types ) | hints  )
+0.00 125.00 142.80 62.50 | ⇧ | Shift
+142.80 125.00 95.20 62.50 | Z | types Z | z types z | * types * | hints  *
+238.00 125.00 95.20 62.50 | X | types X | x types x | " types " | hints  "
+333.20 125.00 95.20 62.50 | C | types C | c types c | ' types ' | hints  '
+428.40 125.00 95.20 62.50 | V | types V | v types v | : types : | hints  :
+523.60 125.00 95.20 62.50 | B | types B | b types b | ; types ; | hints  ;
+618.80 125.00 95.20 62.50 | N | types N | n types n | ! types ! | hints  !
+714.00 125.00 95.20 62.50 | M | types M | m types m | ? types ? | hints  ?
+809.20 125.00 142.80 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | 123 | Symbols
+142.80 187.50 95.20 62.50 | 한/영 | Language
+238.00 187.50 95.20 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.20 187.50 380.80 62.50 |  | Space
+714.00 187.50 95.20 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Full symbols
+0.00 0.00 95.20 62.50 | 1 | types 1
+95.20 0.00 95.20 62.50 | 2 | types 2
+190.40 0.00 95.20 62.50 | 3 | types 3
+285.60 0.00 95.20 62.50 | 4 | types 4
+380.80 0.00 95.20 62.50 | 5 | types 5
+476.00 0.00 95.20 62.50 | 6 | types 6
+571.20 0.00 95.20 62.50 | 7 | types 7
+666.40 0.00 95.20 62.50 | 8 | types 8
+761.60 0.00 95.20 62.50 | 9 | types 9
+856.80 0.00 95.20 62.50 | 0 | types 0
+0.00 62.50 95.20 62.50 | @ | types @
+95.20 62.50 95.20 62.50 | # | types #
+190.40 62.50 95.20 62.50 | $ | types $
+285.60 62.50 95.20 62.50 | _ | types _
+380.80 62.50 95.20 62.50 | & | types &
+476.00 62.50 95.20 62.50 | - | types -
+571.20 62.50 95.20 62.50 | + | types +
+666.40 62.50 95.20 62.50 | ( | types (
+761.60 62.50 95.20 62.50 | ) | types )
+856.80 62.50 95.20 62.50 | / | types /
+0.00 125.00 142.80 62.50 | #+= | Page(Some(Symbols2))
+142.80 125.00 95.20 62.50 | * | types *
+238.00 125.00 95.20 62.50 | " | types "
+333.20 125.00 95.20 62.50 | ' | types '
+428.40 125.00 95.20 62.50 | : | types :
+523.60 125.00 95.20 62.50 | ; | types ;
+618.80 125.00 95.20 62.50 | ! | types !
+714.00 125.00 95.20 62.50 | ? | types ?
+809.20 125.00 142.80 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | ABC | Page(None)
+142.80 187.50 95.20 62.50 | Fn | Page(Some(Function))
+238.00 187.50 95.20 62.50 | , | types ,
+333.20 187.50 380.80 62.50 |  | Space
+714.00 187.50 95.20 62.50 | . | types .
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Full symbols2
+0.00 0.00 95.20 62.50 | ~ | types ~
+95.20 0.00 95.20 62.50 | ` | types `
+190.40 0.00 95.20 62.50 | | | types |
+285.60 0.00 95.20 62.50 | \ | types \
+380.80 0.00 95.20 62.50 | ^ | types ^
+476.00 0.00 95.20 62.50 | { | types {
+571.20 0.00 95.20 62.50 | } | types }
+666.40 0.00 95.20 62.50 | [ | types [
+761.60 0.00 95.20 62.50 | ] | types ]
+856.80 0.00 95.20 62.50 | % | types %
+0.00 62.50 95.20 62.50 | < | types <
+95.20 62.50 95.20 62.50 | > | types >
+190.40 62.50 95.20 62.50 | = | types =
+285.60 62.50 95.20 62.50 | ₩ | types ₩
+380.80 62.50 95.20 62.50 | € | types €
+476.00 62.50 95.20 62.50 | £ | types £
+571.20 62.50 95.20 62.50 | ¥ | types ¥
+666.40 62.50 95.20 62.50 | ° | types °
+761.60 62.50 95.20 62.50 | · | types ·
+856.80 62.50 95.20 62.50 | … | types …
+0.00 125.00 142.80 62.50 | 123 | Page(Some(Symbols))
+142.80 125.00 95.20 62.50 | × | types ×
+238.00 125.00 95.20 62.50 | ÷ | types ÷
+333.20 125.00 95.20 62.50 | ± | types ±
+428.40 125.00 95.20 62.50 | → | types →
+523.60 125.00 95.20 62.50 | ← | types ←
+618.80 125.00 95.20 62.50 | ※ | types ※
+714.00 125.00 95.20 62.50 | § | types §
+809.20 125.00 142.80 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | ABC | Page(None)
+142.80 187.50 95.20 62.50 | Fn | Page(Some(Function))
+238.00 187.50 95.20 62.50 | , | types ,
+333.20 187.50 380.80 62.50 |  | Space
+714.00 187.50 95.20 62.50 | . | types .
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Full function
+0.00 0.00 95.20 62.50 | F1 | Key(59)
+95.20 0.00 95.20 62.50 | F2 | Key(60)
+190.40 0.00 95.20 62.50 | F3 | Key(61)
+285.60 0.00 95.20 62.50 | F4 | Key(62)
+380.80 0.00 95.20 62.50 | F5 | Key(63)
+476.00 0.00 95.20 62.50 | F6 | Key(64)
+571.20 0.00 95.20 62.50 | F7 | Key(65)
+666.40 0.00 95.20 62.50 | F8 | Key(66)
+761.60 0.00 95.20 62.50 | F9 | Key(67)
+856.80 0.00 95.20 62.50 | F10 | Key(68)
+47.60 62.50 95.20 62.50 | Esc | Key(1)
+142.80 62.50 95.20 62.50 | Tab | Key(15)
+238.00 62.50 95.20 62.50 | Home | Key(102)
+333.20 62.50 95.20 62.50 | End | Key(107)
+428.40 62.50 95.20 62.50 | PgUp | Key(104)
+523.60 62.50 95.20 62.50 | PgDn | Key(109)
+618.80 62.50 95.20 62.50 | Del | Key(111)
+714.00 62.50 95.20 62.50 | F11 | Key(87)
+809.20 62.50 95.20 62.50 | F12 | Key(88)
+0.00 125.00 142.80 62.50 | Ctrl | Mod(Ctrl)
+142.80 125.00 119.00 62.50 | Alt | Mod(Alt)
+261.80 125.00 119.00 62.50 | Super | Mod(Super)
+380.80 125.00 95.20 62.50 | ← | Key(105)
+476.00 125.00 95.20 62.50 | ↑ | Key(103)
+571.20 125.00 95.20 62.50 | ↓ | Key(108)
+666.40 125.00 95.20 62.50 | → | Key(106)
+761.60 125.00 190.40 62.50 | ⌫ | Backspace
+0.00 187.50 142.80 62.50 | ABC | Page(None)
+142.80 187.50 142.80 62.50 | 123 | Page(Some(Symbols))
+285.60 187.50 523.60 62.50 |  | Space
+809.20 187.50 142.80 62.50 | ⏎ | Enter
+# mobile Split hangul
+0.00 0.00 95.17 62.50 | ㅂ | types q | ㅃ types Q | 1 types 1 | hints ㅃ 1
+95.17 0.00 95.17 62.50 | ㅈ | types w | ㅉ types W | 2 types 2 | hints ㅉ 2
+190.33 0.00 95.17 62.50 | ㄷ | types e | ㄸ types E | 3 types 3 | hints ㄸ 3
+285.50 0.00 95.17 62.50 | ㄱ | types r | ㄲ types R | 4 types 4 | hints ㄲ 4
+380.66 0.00 95.17 62.50 | ㅅ | types t | ㅆ types T | 5 types 5 | hints ㅆ 5
+1044.17 0.00 95.17 62.50 | ㅛ | types y | 6 types 6 | hints  6
+1139.34 0.00 95.17 62.50 | ㅕ | types u | 7 types 7 | hints  7
+1234.50 0.00 95.17 62.50 | ㅑ | types i | 8 types 8 | hints  8
+1329.67 0.00 95.17 62.50 | ㅐ | types o | ㅒ types O | 9 types 9 | hints ㅒ 9
+1424.83 0.00 95.17 62.50 | ㅔ | types p | ㅖ types P | 0 types 0 | hints ㅖ 0
+47.58 62.50 95.17 62.50 | ㅁ | types a | @ types @ | hints  @
+142.75 62.50 95.17 62.50 | ㄴ | types s | # types # | hints  #
+237.91 62.50 95.17 62.50 | ㅇ | types d | $ types $ | hints  $
+333.08 62.50 95.17 62.50 | ㄹ | types f | _ types _ | hints  _
+428.24 62.50 95.17 62.50 | ㅎ | types g | & types & | hints  &
+1044.17 62.50 95.17 62.50 | ㅎ | types g | & types & | hints  &
+1139.34 62.50 95.17 62.50 | ㅗ | types h | - types - | hints  -
+1234.50 62.50 95.17 62.50 | ㅓ | types j | + types + | hints  +
+1329.67 62.50 95.17 62.50 | ㅏ | types k | ( types ( | hints  (
+1424.83 62.50 95.17 62.50 | ㅣ | types l | ) types ) | hints  )
+0.00 125.00 142.75 62.50 | ⇧ | Shift
+142.75 125.00 95.17 62.50 | ㅋ | types z | * types * | hints  *
+237.91 125.00 95.17 62.50 | ㅌ | types x | " types " | hints  "
+333.08 125.00 95.17 62.50 | ㅊ | types c | ' types ' | hints  '
+428.24 125.00 95.17 62.50 | ㅍ | types v | : types : | hints  :
+996.59 125.00 95.17 62.50 | ㅍ | types v | : types : | hints  :
+1091.76 125.00 95.17 62.50 | ㅠ | types b | ; types ; | hints  ;
+1186.92 125.00 95.17 62.50 | ㅜ | types n | ! types ! | hints  !
+1282.09 125.00 95.17 62.50 | ㅡ | types m | ? types ? | hints  ?
+1377.25 125.00 142.75 62.50 | ⌫ | Backspace
+0.00 187.50 142.75 62.50 | 123 | Symbols
+142.75 187.50 95.17 62.50 | 한/영 | Language
+237.91 187.50 95.17 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.08 187.50 190.33 62.50 |  | Space
+1091.76 187.50 190.33 62.50 |  | Space
+1282.09 187.50 95.17 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+1377.25 187.50 142.75 62.50 | ⏎ | Enter
+# mobile Split hangul shifted
+0.00 0.00 95.17 62.50 | ㅃ | types Q | ㅂ types q | 1 types 1 | hints  1
+95.17 0.00 95.17 62.50 | ㅉ | types W | ㅈ types w | 2 types 2 | hints  2
+190.33 0.00 95.17 62.50 | ㄸ | types E | ㄷ types e | 3 types 3 | hints  3
+285.50 0.00 95.17 62.50 | ㄲ | types R | ㄱ types r | 4 types 4 | hints  4
+380.66 0.00 95.17 62.50 | ㅆ | types T | ㅅ types t | 5 types 5 | hints  5
+1044.17 0.00 95.17 62.50 | ㅛ | types y | 6 types 6 | hints  6
+1139.34 0.00 95.17 62.50 | ㅕ | types u | 7 types 7 | hints  7
+1234.50 0.00 95.17 62.50 | ㅑ | types i | 8 types 8 | hints  8
+1329.67 0.00 95.17 62.50 | ㅒ | types O | ㅐ types o | 9 types 9 | hints  9
+1424.83 0.00 95.17 62.50 | ㅖ | types P | ㅔ types p | 0 types 0 | hints  0
+47.58 62.50 95.17 62.50 | ㅁ | types a | @ types @ | hints  @
+142.75 62.50 95.17 62.50 | ㄴ | types s | # types # | hints  #
+237.91 62.50 95.17 62.50 | ㅇ | types d | $ types $ | hints  $
+333.08 62.50 95.17 62.50 | ㄹ | types f | _ types _ | hints  _
+428.24 62.50 95.17 62.50 | ㅎ | types g | & types & | hints  &
+1044.17 62.50 95.17 62.50 | ㅎ | types g | & types & | hints  &
+1139.34 62.50 95.17 62.50 | ㅗ | types h | - types - | hints  -
+1234.50 62.50 95.17 62.50 | ㅓ | types j | + types + | hints  +
+1329.67 62.50 95.17 62.50 | ㅏ | types k | ( types ( | hints  (
+1424.83 62.50 95.17 62.50 | ㅣ | types l | ) types ) | hints  )
+0.00 125.00 142.75 62.50 | ⇧ | Shift
+142.75 125.00 95.17 62.50 | ㅋ | types z | * types * | hints  *
+237.91 125.00 95.17 62.50 | ㅌ | types x | " types " | hints  "
+333.08 125.00 95.17 62.50 | ㅊ | types c | ' types ' | hints  '
+428.24 125.00 95.17 62.50 | ㅍ | types v | : types : | hints  :
+996.59 125.00 95.17 62.50 | ㅍ | types v | : types : | hints  :
+1091.76 125.00 95.17 62.50 | ㅠ | types b | ; types ; | hints  ;
+1186.92 125.00 95.17 62.50 | ㅜ | types n | ! types ! | hints  !
+1282.09 125.00 95.17 62.50 | ㅡ | types m | ? types ? | hints  ?
+1377.25 125.00 142.75 62.50 | ⌫ | Backspace
+0.00 187.50 142.75 62.50 | 123 | Symbols
+142.75 187.50 95.17 62.50 | 한/영 | Language
+237.91 187.50 95.17 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.08 187.50 190.33 62.50 |  | Space
+1091.76 187.50 190.33 62.50 |  | Space
+1282.09 187.50 95.17 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+1377.25 187.50 142.75 62.50 | ⏎ | Enter
+# mobile Split latin
+0.00 0.00 95.17 62.50 | q | types q | Q types Q | 1 types 1 | hints  1
+95.17 0.00 95.17 62.50 | w | types w | W types W | 2 types 2 | hints  2
+190.33 0.00 95.17 62.50 | e | types e | E types E | 3 types 3 | hints  3
+285.50 0.00 95.17 62.50 | r | types r | R types R | 4 types 4 | hints  4
+380.66 0.00 95.17 62.50 | t | types t | T types T | 5 types 5 | hints  5
+1044.17 0.00 95.17 62.50 | y | types y | Y types Y | 6 types 6 | hints  6
+1139.34 0.00 95.17 62.50 | u | types u | U types U | 7 types 7 | hints  7
+1234.50 0.00 95.17 62.50 | i | types i | I types I | 8 types 8 | hints  8
+1329.67 0.00 95.17 62.50 | o | types o | O types O | 9 types 9 | hints  9
+1424.83 0.00 95.17 62.50 | p | types p | P types P | 0 types 0 | hints  0
+47.58 62.50 95.17 62.50 | a | types a | A types A | @ types @ | hints  @
+142.75 62.50 95.17 62.50 | s | types s | S types S | # types # | hints  #
+237.91 62.50 95.17 62.50 | d | types d | D types D | $ types $ | hints  $
+333.08 62.50 95.17 62.50 | f | types f | F types F | _ types _ | hints  _
+428.24 62.50 95.17 62.50 | g | types g | G types G | & types & | hints  &
+1044.17 62.50 95.17 62.50 | g | types g | G types G | & types & | hints  &
+1139.34 62.50 95.17 62.50 | h | types h | H types H | - types - | hints  -
+1234.50 62.50 95.17 62.50 | j | types j | J types J | + types + | hints  +
+1329.67 62.50 95.17 62.50 | k | types k | K types K | ( types ( | hints  (
+1424.83 62.50 95.17 62.50 | l | types l | L types L | ) types ) | hints  )
+0.00 125.00 142.75 62.50 | ⇧ | Shift
+142.75 125.00 95.17 62.50 | z | types z | Z types Z | * types * | hints  *
+237.91 125.00 95.17 62.50 | x | types x | X types X | " types " | hints  "
+333.08 125.00 95.17 62.50 | c | types c | C types C | ' types ' | hints  '
+428.24 125.00 95.17 62.50 | v | types v | V types V | : types : | hints  :
+996.59 125.00 95.17 62.50 | v | types v | V types V | : types : | hints  :
+1091.76 125.00 95.17 62.50 | b | types b | B types B | ; types ; | hints  ;
+1186.92 125.00 95.17 62.50 | n | types n | N types N | ! types ! | hints  !
+1282.09 125.00 95.17 62.50 | m | types m | M types M | ? types ? | hints  ?
+1377.25 125.00 142.75 62.50 | ⌫ | Backspace
+0.00 187.50 142.75 62.50 | 123 | Symbols
+142.75 187.50 95.17 62.50 | 한/영 | Language
+237.91 187.50 95.17 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.08 187.50 190.33 62.50 |  | Space
+1091.76 187.50 190.33 62.50 |  | Space
+1282.09 187.50 95.17 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+1377.25 187.50 142.75 62.50 | ⏎ | Enter
+# mobile Split latin shifted
+0.00 0.00 95.17 62.50 | Q | types Q | q types q | 1 types 1 | hints  1
+95.17 0.00 95.17 62.50 | W | types W | w types w | 2 types 2 | hints  2
+190.33 0.00 95.17 62.50 | E | types E | e types e | 3 types 3 | hints  3
+285.50 0.00 95.17 62.50 | R | types R | r types r | 4 types 4 | hints  4
+380.66 0.00 95.17 62.50 | T | types T | t types t | 5 types 5 | hints  5
+1044.17 0.00 95.17 62.50 | Y | types Y | y types y | 6 types 6 | hints  6
+1139.34 0.00 95.17 62.50 | U | types U | u types u | 7 types 7 | hints  7
+1234.50 0.00 95.17 62.50 | I | types I | i types i | 8 types 8 | hints  8
+1329.67 0.00 95.17 62.50 | O | types O | o types o | 9 types 9 | hints  9
+1424.83 0.00 95.17 62.50 | P | types P | p types p | 0 types 0 | hints  0
+47.58 62.50 95.17 62.50 | A | types A | a types a | @ types @ | hints  @
+142.75 62.50 95.17 62.50 | S | types S | s types s | # types # | hints  #
+237.91 62.50 95.17 62.50 | D | types D | d types d | $ types $ | hints  $
+333.08 62.50 95.17 62.50 | F | types F | f types f | _ types _ | hints  _
+428.24 62.50 95.17 62.50 | G | types G | g types g | & types & | hints  &
+1044.17 62.50 95.17 62.50 | G | types G | g types g | & types & | hints  &
+1139.34 62.50 95.17 62.50 | H | types H | h types h | - types - | hints  -
+1234.50 62.50 95.17 62.50 | J | types J | j types j | + types + | hints  +
+1329.67 62.50 95.17 62.50 | K | types K | k types k | ( types ( | hints  (
+1424.83 62.50 95.17 62.50 | L | types L | l types l | ) types ) | hints  )
+0.00 125.00 142.75 62.50 | ⇧ | Shift
+142.75 125.00 95.17 62.50 | Z | types Z | z types z | * types * | hints  *
+237.91 125.00 95.17 62.50 | X | types X | x types x | " types " | hints  "
+333.08 125.00 95.17 62.50 | C | types C | c types c | ' types ' | hints  '
+428.24 125.00 95.17 62.50 | V | types V | v types v | : types : | hints  :
+996.59 125.00 95.17 62.50 | V | types V | v types v | : types : | hints  :
+1091.76 125.00 95.17 62.50 | B | types B | b types b | ; types ; | hints  ;
+1186.92 125.00 95.17 62.50 | N | types N | n types n | ! types ! | hints  !
+1282.09 125.00 95.17 62.50 | M | types M | m types m | ? types ? | hints  ?
+1377.25 125.00 142.75 62.50 | ⌫ | Backspace
+0.00 187.50 142.75 62.50 | 123 | Symbols
+142.75 187.50 95.17 62.50 | 한/영 | Language
+237.91 187.50 95.17 62.50 | , | types , | ; types ; | : types : | hints  ;
+333.08 187.50 190.33 62.50 |  | Space
+1091.76 187.50 190.33 62.50 |  | Space
+1282.09 187.50 95.17 62.50 | . | types . | … types … | ! types ! | ? types ? | hints  …
+1377.25 187.50 142.75 62.50 | ⏎ | Enter
+# mobile Split symbols
+0.00 0.00 95.17 62.50 | 1 | types 1
+95.17 0.00 95.17 62.50 | 2 | types 2
+190.33 0.00 95.17 62.50 | 3 | types 3
+285.50 0.00 95.17 62.50 | 4 | types 4
+380.66 0.00 95.17 62.50 | 5 | types 5
+1044.17 0.00 95.17 62.50 | 6 | types 6
+1139.34 0.00 95.17 62.50 | 7 | types 7
+1234.50 0.00 95.17 62.50 | 8 | types 8
+1329.67 0.00 95.17 62.50 | 9 | types 9
+1424.83 0.00 95.17 62.50 | 0 | types 0
+0.00 62.50 95.17 62.50 | @ | types @
+95.17 62.50 95.17 62.50 | # | types #
+190.33 62.50 95.17 62.50 | $ | types $
+285.50 62.50 95.17 62.50 | _ | types _
+380.66 62.50 95.17 62.50 | & | types &
+1044.17 62.50 95.17 62.50 | - | types -
+1139.34 62.50 95.17 62.50 | + | types +
+1234.50 62.50 95.17 62.50 | ( | types (
+1329.67 62.50 95.17 62.50 | ) | types )
+1424.83 62.50 95.17 62.50 | / | types /
+0.00 125.00 142.75 62.50 | #+= | Page(Some(Symbols2))
+142.75 125.00 95.17 62.50 | * | types *
+237.91 125.00 95.17 62.50 | " | types "
+333.08 125.00 95.17 62.50 | ' | types '
+428.24 125.00 95.17 62.50 | : | types :
+996.59 125.00 95.17 62.50 | : | types :
+1091.76 125.00 95.17 62.50 | ; | types ;
+1186.92 125.00 95.17 62.50 | ! | types !
+1282.09 125.00 95.17 62.50 | ? | types ?
+1377.25 125.00 142.75 62.50 | ⌫ | Backspace
+0.00 187.50 142.75 62.50 | ABC | Page(None)
+142.75 187.50 95.17 62.50 | Fn | Page(Some(Function))
+237.91 187.50 95.17 62.50 | , | types ,
+333.08 187.50 190.33 62.50 |  | Space
+1091.76 187.50 190.33 62.50 |  | Space
+1282.09 187.50 95.17 62.50 | . | types .
+1377.25 187.50 142.75 62.50 | ⏎ | Enter
+# mobile Split symbols2
+0.00 0.00 95.17 62.50 | ~ | types ~
+95.17 0.00 95.17 62.50 | ` | types `
+190.33 0.00 95.17 62.50 | | | types |
+285.50 0.00 95.17 62.50 | \ | types \
+380.66 0.00 95.17 62.50 | ^ | types ^
+1044.17 0.00 95.17 62.50 | { | types {
+1139.34 0.00 95.17 62.50 | } | types }
+1234.50 0.00 95.17 62.50 | [ | types [
+1329.67 0.00 95.17 62.50 | ] | types ]
+1424.83 0.00 95.17 62.50 | % | types %
+0.00 62.50 95.17 62.50 | < | types <
+95.17 62.50 95.17 62.50 | > | types >
+190.33 62.50 95.17 62.50 | = | types =
+285.50 62.50 95.17 62.50 | ₩ | types ₩
+380.66 62.50 95.17 62.50 | € | types €
+1044.17 62.50 95.17 62.50 | £ | types £
+1139.34 62.50 95.17 62.50 | ¥ | types ¥
+1234.50 62.50 95.17 62.50 | ° | types °
+1329.67 62.50 95.17 62.50 | · | types ·
+1424.83 62.50 95.17 62.50 | … | types …
+0.00 125.00 142.75 62.50 | 123 | Page(Some(Symbols))
+142.75 125.00 95.17 62.50 | × | types ×
+237.91 125.00 95.17 62.50 | ÷ | types ÷
+333.08 125.00 95.17 62.50 | ± | types ±
+428.24 125.00 95.17 62.50 | → | types →
+996.59 125.00 95.17 62.50 | → | types →
+1091.76 125.00 95.17 62.50 | ← | types ←
+1186.92 125.00 95.17 62.50 | ※ | types ※
+1282.09 125.00 95.17 62.50 | § | types §
+1377.25 125.00 142.75 62.50 | ⌫ | Backspace
+0.00 187.50 142.75 62.50 | ABC | Page(None)
+142.75 187.50 95.17 62.50 | Fn | Page(Some(Function))
+237.91 187.50 95.17 62.50 | , | types ,
+333.08 187.50 190.33 62.50 |  | Space
+1091.76 187.50 190.33 62.50 |  | Space
+1282.09 187.50 95.17 62.50 | . | types .
+1377.25 187.50 142.75 62.50 | ⏎ | Enter
+# mobile Split function
+0.00 0.00 91.20 62.50 | F1 | Key(59)
+91.20 0.00 91.20 62.50 | F2 | Key(60)
+182.40 0.00 91.20 62.50 | F3 | Key(61)
+273.60 0.00 91.20 62.50 | F4 | Key(62)
+364.80 0.00 91.20 62.50 | F5 | Key(63)
+1064.00 0.00 91.20 62.50 | F6 | Key(64)
+1155.20 0.00 91.20 62.50 | F7 | Key(65)
+1246.40 0.00 91.20 62.50 | F8 | Key(66)
+1337.60 0.00 91.20 62.50 | F9 | Key(67)
+1428.80 0.00 91.20 62.50 | F10 | Key(68)
+45.60 62.50 91.20 62.50 | Esc | Key(1)
+136.80 62.50 91.20 62.50 | Tab | Key(15)
+228.00 62.50 91.20 62.50 | Home | Key(102)
+319.20 62.50 91.20 62.50 | End | Key(107)
+410.40 62.50 91.20 62.50 | PgUp | Key(104)
+1155.20 62.50 91.20 62.50 | PgDn | Key(109)
+1246.40 62.50 91.20 62.50 | Del | Key(111)
+1337.60 62.50 91.20 62.50 | F11 | Key(87)
+1428.80 62.50 91.20 62.50 | F12 | Key(88)
+0.00 125.00 136.80 62.50 | Ctrl | Mod(Ctrl)
+136.80 125.00 114.00 62.50 | Alt | Mod(Alt)
+250.80 125.00 114.00 62.50 | Super | Mod(Super)
+972.80 125.00 91.20 62.50 | ← | Key(105)
+1064.00 125.00 91.20 62.50 | ↑ | Key(103)
+1155.20 125.00 91.20 62.50 | ↓ | Key(108)
+1246.40 125.00 91.20 62.50 | → | Key(106)
+1337.60 125.00 182.40 62.50 | ⌫ | Backspace
+0.00 187.50 136.80 62.50 | ABC | Page(None)
+136.80 187.50 136.80 62.50 | 123 | Page(Some(Symbols))
+273.60 187.50 250.80 62.50 |  | Space
+1132.40 187.50 250.80 62.50 |  | Space
+1383.20 187.50 136.80 62.50 | ⏎ | Enter

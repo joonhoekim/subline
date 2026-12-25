@@ -2,7 +2,7 @@
 
 [← Design](design.en.md)
 
-subline hard-codes no panel, no touch device and no path, so it runs on other Linux devices too. There are two ways to install depending on the distribution, and in either one the only things built are the compositor (`subline`) and the settings app (`subline-settings`).
+subline hard-codes no panel, no touch device and no path, so it runs on other Linux devices too. There are two ways to install depending on the distribution, and in either one the only things built are the compositor (`subline`), the settings app (`subline-settings`) and the program that does the conversion of Japanese and Chinese (`subline-ime`). The conversion engines (mozc, librime) are the distribution's packages.
 
 Installing and updating is `tools/session/install.sh` everywhere. The script identifies the distribution from `/etc/os-release` and follows that distribution's file (`install-debian.sh`, `install-nixos.sh`). On any other distribution it does nothing and stops.
 
@@ -24,10 +24,10 @@ tools/session/install.sh enable     # from the next boot, greetd instead of the 
 
 **Install and update**
 
-- The first install and an update are the same command. Run as your own user, it does `cargo build --release -p subline -p subline-settings` and installs only what is needed with sudo. Run as root, it refuses.
+- The first install and an update are the same command. Run as your own user, it does `cargo build --release -p subline -p subline-settings -p subline-ime` and installs only what is needed with sudo. Run as root, it refuses.
 - `--no-build` uses the last release build as it is, and `--no-restart` uses the new build from the next login.
 - It replaces only the files that changed, and restarts the session only when the binary it runs has changed. A locked session comes up locked.
-- It puts the binaries and `subline-session` in `/usr/local/bin`, and besides those the session entry, the portal configuration, PAM, and the udev rule ([Permission to read the touchpad](#permission-to-read-the-touchpad)).
+- It puts the binaries and `subline-session` in `/usr/local/bin`, and besides those the session entry, the portal configuration, PAM, and the udev rule ([Permission to read the touchpad](#permission-to-read-the-touchpad)). In `/usr/local/share/subline/ime` it puts symbolic links to the [conversion engines](#japanese-and-chinese).
 - `/etc/greetd/config.toml` is written only on the first install (subline is the login screen, greetd's original is `config.toml.dist`). After that an update does not touch it even if it was edited by hand. If the repository's `greetd.toml` has changed, take it with `install.sh greeter subline`.
 
 | What to do | Command |
@@ -84,6 +84,20 @@ The NixOS module declares the things below, but Debian has no such place, so the
 
 Without cargo the install does not start, and anything else that is missing is reported in one line.
 
+### Japanese and Chinese
+
+`subline-ime` opens the engines of the packages below when it runs. Each language can be installed by itself, and a language whose engine is missing cannot be chosen. Installing a package later does not need `install.sh` to be run again.
+
+```sh
+sudo apt install mozc-server                                         # Japanese
+sudo apt install librime1t64 libopencc-data rime-data-luna-pinyin    # pinyin (simplified, traditional)
+sudo apt install rime-data-bopomofo rime-data-cangjie5               # bopomofo, Cangjie (on top of the above)
+```
+
+- Cantonese (jyutping) cannot be used: Debian 13 and Ubuntu 24.04 have no package of its schema.
+- Input methods such as `ibus-mozc` or `ibus-rime` are not needed.
+- `subline-ime --probe` converts something with each engine, and where that fails shows the reason, as JSON.
+
 ## NixOS
 
 The repository's `flake.nix` provides the package (`packages.<system>.subline`), an overlay, a NixOS module and a development shell. It covers x86_64-linux and aarch64-linux and follows nixos-unstable (rust 1.95, edition 2024).
@@ -100,6 +114,8 @@ programs.subline = {
   uwsm = false;      # a second session entry started through uwsm (subline-uwsm)
 };
 ```
+
+The package contains the conversion engines and dictionaries of Japanese and Chinese. To leave them out, use `programs.subline.package = inputs.subline.packages.<system>.subline.override { withEngines = false; };`. Those languages can then not be chosen.
 
 **First time and update**
 
@@ -129,8 +145,8 @@ programs.subline = {
 **Build and tests**
 
 - Smithay is a git dependency (the fork's `subline` branch, [The Smithay fork](smithay-fork.en.md)), so `outputHashes` in `nix/package.nix` holds the hash of that revision. When the Smithay revision in `Cargo.lock` is raised, the hash must change too: change it to `lib.fakeHash`, try a build, and put in the value nix reports.
-- `nix flake check` builds the package and runs the tests of every crate except the compositor, the settings app and the check tool. The compositor's headless tests need a D-Bus daemon and sockets, and the settings app needs GTK, so they are not run in the nix build.
-- `nix develop` is a shell with the same libraries and `LD_LIBRARY_PATH` (EGL, wayland, xkbcommon). Inside it, `cargo build -p subline -p subline-settings`.
+- `nix flake check` builds the package and runs the tests of every crate except the compositor, the settings app and the check tool. The compositor's headless tests need a D-Bus daemon and sockets, and the settings app needs GTK, so they are not run in the nix build. The tests of `subline-ime` run with the real engines that go into the package.
+- `nix develop` is a shell with the same libraries and `LD_LIBRARY_PATH` (EGL, wayland, xkbcommon). Inside it, `cargo build -p subline -p subline-settings -p subline-ime`. A `subline-ime` built this way is told the directory with the engines in `SUBLINE_IME_DATA`: `tools/dev/ime-data.sh` builds and prints it.
 
 ## The same everywhere
 

@@ -68,6 +68,13 @@ fn with_base(config: &str) -> String {
     set_unless_set(config, BASE.iter().copied().chain(settings(&asked)))
 }
 
+/// `config` as `with_base` has it, with `keyboard.languages` where it does not set it.
+fn with_languages(config: &str, languages: Option<&str>) -> String {
+    let list = languages.map(|l| format!("{l:?}"));
+    let set = list.iter().map(|l| ("keyboard", "languages", l.as_str()));
+    with_base(&set_unless_set(config, set))
+}
+
 /// `config` with the settings `sets` names (`section.key=value,…`) that it does not set itself:
 /// one side of a comparison of a setting.
 #[allow(dead_code)]
@@ -117,6 +124,7 @@ fn set_unless_set<'a>(
 pub struct Compositor {
     child: Child,
     dir: PathBuf,
+    languages: Option<&'static str>,
     pub wayland: PathBuf,
     pub ipc: PathBuf,
 }
@@ -135,6 +143,10 @@ pub fn isolated(dir: &Path) -> Vec<(&'static str, std::ffi::OsString)> {
         ("SUBLINE_CLOCK", CLOCK.into()),
         ("TZ", "UTC".into()),
         ("LANGUAGE", "ko".into()),
+        // With the zone, what the input languages come from: US English alone.
+        ("LC_ALL", "C.UTF-8".into()),
+        ("XKB_DEFAULT_LAYOUT", "us".into()),
+        ("XKB_DEFAULT_VARIANT", "".into()),
         ("SUBLINE_SYSINFO_ROOT", under("machine")),
         ("SUBLINE_RECORDER", "".into()),
         ("SUBLINE_WPCTL", "false".into()),
@@ -149,6 +161,17 @@ pub fn binary() -> PathBuf {
         || PathBuf::from(env!("CARGO_BIN_EXE_subline")),
         PathBuf::from,
     )
+}
+
+/// `subline-ime` beside `binary()`, where the compositor looks for it. Tests of this crate alone do
+/// not build it.
+pub fn with_ime() {
+    let ime = binary().with_file_name("subline-ime");
+    assert!(
+        ime.exists(),
+        "no {}: cargo build -p subline-ime",
+        ime.display()
+    );
 }
 
 /// The Wayland and IPC sockets a subline made in `dir`, once both are there.
@@ -260,6 +283,7 @@ pub struct Start<'a> {
     args: Vec<&'a str>,
     envs: Vec<(&'a str, &'a Path)>,
     config: Option<&'a str>,
+    languages: Option<&'static str>,
     bin: Option<&'a Path>,
 }
 
@@ -286,6 +310,12 @@ impl<'a> Start<'a> {
         self
     }
 
+    /// `keyboard.languages`, there in every settings file that does not set it itself.
+    pub fn languages(mut self, languages: &'static str) -> Self {
+        self.languages = Some(languages);
+        self
+    }
+
     /// The compositor binary to run instead of `binary()`.
     pub fn bin(mut self, bin: &'a Path) -> Self {
         self.bin = Some(bin);
@@ -301,6 +331,7 @@ impl<'a> Start<'a> {
             &self.args,
             &self.envs,
             self.config,
+            self.languages,
         )
     }
 
@@ -325,12 +356,18 @@ impl Compositor {
             args: Vec::new(),
             envs: Vec::new(),
             config: None,
+            languages: None,
             bin: None,
         }
     }
 
     pub fn start(size: &str) -> Self {
         Self::new(size).start()
+    }
+
+    /// One typing Korean, with English as the other language.
+    pub fn korean(size: &str) -> Start<'_> {
+        Self::new(size).languages("ko, en")
     }
 
     /// Whether this suite runs on the GPU (SUBLINE_TEST_GPU, and a render node is there).
@@ -352,7 +389,7 @@ impl Compositor {
     pub fn settings_write(&self, config: &str) -> bool {
         let path = self.dir.join("subline/config.toml");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let config = with_base(config);
+        let config = with_languages(config, self.languages);
         let changed = fs::read_to_string(&path).ok().as_deref() != Some(config.as_str());
         fs::write(&path, config).unwrap();
         changed
@@ -398,6 +435,7 @@ impl Compositor {
         args: &[&str],
         envs: &[(&str, &Path)],
         config: Option<&str>,
+        languages: Option<&'static str>,
     ) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
@@ -410,7 +448,7 @@ impl Compositor {
         fs::create_dir_all(dir.join("subline")).unwrap();
         fs::write(
             dir.join("subline/config.toml"),
-            with_base(config.unwrap_or("version = 1\n")),
+            with_languages(config.unwrap_or("version = 1\n"), languages),
         )
         .unwrap();
         // Screenshots and recordings stay in the test directory or its own HOME.
@@ -502,6 +540,7 @@ impl Compositor {
         let mut compositor = Self {
             child,
             dir,
+            languages,
             wayland: PathBuf::new(),
             ipc: PathBuf::new(),
         };

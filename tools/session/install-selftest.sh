@@ -47,7 +47,7 @@ count() { grep -c "$1" "$work/calls.log"; }
 
 # A fresh machine: greetd's own config, GDM boots, nothing of subline.
 [ ! -f "$greetd.dist" ] || sudo mv "$greetd.dist" "$greetd"
-sudo rm -rf /var/lib/subline /usr/local/bin/subline /usr/local/bin/subline-settings /usr/local/bin/subline*.prev
+sudo rm -rf /var/lib/subline /usr/local/bin/subline /usr/local/bin/subline-settings /usr/local/bin/subline-ime /usr/local/bin/subline*.prev /usr/local/share/subline
 sudo ln -sf /usr/lib/systemd/system/gdm.service "$dm"
 distro=$(sha256sum <"$greetd")
 command -v tuigreet >/dev/null || { printf '#!/bin/sh\n' | sudo tee /usr/bin/tuigreet >/dev/null; sudo chmod 755 /usr/bin/tuigreet; }
@@ -56,6 +56,8 @@ check "install on a fresh machine" quiet "$install" --no-build
 check "  greetd shows subline" grep -q 'subline --greeter' "$greetd"
 check "  greetd's own is kept" test "$(sha256sum <"$greetd.dist")" = "$distro"
 check "  the binary is in place" cmp -s /usr/local/bin/subline "$here/../../target/release/subline"
+check "  so is subline-ime, beside it" cmp -s /usr/local/bin/subline-ime "$here/../../target/release/subline-ime"
+check "  its engines are Debian's" test "$(readlink /usr/local/share/subline/ime/mozc_server)" = /usr/lib/mozc/mozc_server
 check "  the greeter's audio is masked" sudo test -L /var/lib/greetd/.config/systemd/user/pipewire.service
 check "  the touchpad rule is in place" cmp -s /etc/udev/rules.d/71-subline-touchpad.rules "$here/71-subline-touchpad.rules"
 check "  udev goes over the touchpads" logged 'udevadm trigger .*ID_INPUT_TOUCHPAD=1'
@@ -94,6 +96,7 @@ check "  the new one is back" cmp -s /usr/local/bin/subline "$here/../../target/
 
 check "uninstall" quiet "$install" uninstall
 check "  the files are gone" test ! -e /usr/local/bin/subline -a ! -e /usr/local/bin/subline.prev -a ! -e /etc/pam.d/subline
+check "  subline-ime and its engines' links are gone" test ! -e /usr/local/bin/subline-ime -a ! -e /usr/local/share/subline/ime
 check "  the touchpad rule is gone and udev told" test ! -e /etc/udev/rules.d/71-subline-touchpad.rules -a "$(count 'udevadm trigger')" = 2
 check "  greetd has its own config" test "$(sha256sum <"$greetd")" = "$distro"
 check "  the greeter's audio is unmasked" sudo test ! -e /var/lib/greetd/.config/systemd/user/pipewire.service

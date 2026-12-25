@@ -1,0 +1,11 @@
+# QWERTY with ç, as Brazilian and Portuguese keyboards have it.
+version = 1
+name = "Português"
+letters = ["q w e r t y u i o p", "a s d f g h j k l ç", "z x c v b n m"]
+period = ". ? ! ; : … « » ª º"
+[long]
+a = "ã á à â ª"
+e = "é ê"
+i = "í"
+o = "õ ó ô º"
+u = "ú ü"

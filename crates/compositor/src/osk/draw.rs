@@ -23,10 +23,11 @@ impl Subline {
             return Vec::new();
         };
         let now = self.frame;
-        let keys = self.osk_keys(form, rect);
+        let area = self.osk_key_area(rect);
+        let keys = self.osk_keys(form, area);
         let show_preview = self.settings.flag("keyboard.preview");
-        let origin = rect.loc.to_f64();
-        let geometry = Geometry::of(rect.size, rows(&keys), self.osk_skin());
+        let origin = area.loc.to_f64();
+        let geometry = Geometry::of(area.size, rows(&keys), self.osk_skin());
         let shades = [
             Role::OskPreview,
             Role::OskShadow,
@@ -48,6 +49,7 @@ impl Subline {
         let mut pressed: Vec<((f64, f64, f64, f64), f32)> = Vec::new();
         let mut previews: Vec<Preview> = Vec::new();
         let mut popups: Vec<&Popup> = Vec::new();
+        let mut flicks: Vec<&Flick> = Vec::new();
         for t in &self.osk.touches {
             if t.swiped || t.menu.is_some() {
                 continue;
@@ -59,7 +61,9 @@ impl Subline {
             pressed.push((key.rect, 1.0));
             if let Some(popup) = &t.popup {
                 popups.push(popup);
-            } else if show_preview && !t.done && matches!(key.action, Action::Char(_)) {
+            } else if let Some(flick) = &t.flick {
+                flicks.push(flick);
+            } else if show_preview && !t.done && matches!(key.action, Action::Type(_)) {
                 previews.push(Preview {
                     label: key.label.clone(),
                     rect: preview_rect(key.rect, width),
@@ -84,6 +88,7 @@ impl Subline {
             }
         }
 
+        let panel = self.osk_panel(rect);
         let mut front = Vec::new();
         let callout =
             |marks: &mut Vec<Mark>, r: Rectangle<i32, Logical>, color: [u8; 4], alpha: f32| {
@@ -102,33 +107,36 @@ impl Subline {
                     alpha: 0.4 * alpha,
                 });
             };
+        let picked_or_not = |picked: bool| {
+            if picked {
+                (role(Role::OskPreviewPicked), role(Role::OskPreviewText))
+            } else {
+                (role(Role::OskPreview), pal().white)
+            }
+        };
         for popup in popups {
-            let (r, picked) = (popup.rect, popup.picked);
-            let n = popup.cells.len();
+            let (r, n) = (popup.rect, popup.cells.len());
             let mut texts = Vec::new();
             let mut shapes = Vec::new();
             for (i, alt) in popup.cells.iter().enumerate() {
+                let picked = popup.picked == Some(i);
                 let cell = on_screen(popup_cell_rect(r, n, i));
                 let inner = Rectangle::new(
                     cell.loc + Point::from((3, 3)),
                     cell.size - Size::from((6, 6)),
                 );
-                if picked == Some(i) {
+                let (fill, color) = picked_or_not(picked);
+                if picked {
                     shapes.push(Mark::Shape {
                         rect: inner,
                         radius,
-                        color: role(Role::OskPreviewPicked),
+                        color: fill,
                         alpha: 1.0,
                     });
                 }
-                let color = if picked == Some(i) {
-                    role(Role::OskPreviewText)
-                } else {
-                    pal().white
-                };
                 texts.push(Mark::Text {
                     text: alt.label.clone(),
-                    font: PREVIEW_FONT * 0.85,
+                    font: big_font(&mut self.paint, &alt.label, 0.85 * PREVIEW_FONT, inner),
                     color,
                     center: center(cell),
                     alpha: 1.0,
@@ -137,6 +145,25 @@ impl Subline {
             front.extend(texts);
             front.extend(shapes);
             callout(&mut front, on_screen(r), role(Role::OskPreview), 1.0);
+        }
+        let below = (panel.loc.y + panel.size.h) as f64 - origin.y;
+        for flick in flicks {
+            let cells = flick_cells(flick.key.rect, (width, below));
+            let mut cells: Vec<_> = flick.key.flick.iter().zip(cells).enumerate().collect();
+            // At the keyboard's sides the cells may meet: the one picked is over the others.
+            cells.sort_by_key(|(i, _)| *i != flick.picked);
+            for (i, (kana, cell)) in cells {
+                let cell = on_screen(cell);
+                let (fill, color) = picked_or_not(i == flick.picked);
+                front.push(Mark::Text {
+                    text: kana.label.clone(),
+                    font: big_font(&mut self.paint, &kana.label, 0.7 * PREVIEW_FONT, cell),
+                    color,
+                    center: center(cell),
+                    alpha: 1.0,
+                });
+                callout(&mut front, cell, fill, 1.0);
+            }
         }
         for Preview {
             label,
@@ -147,8 +174,8 @@ impl Subline {
         {
             let r = on_screen(r);
             front.push(Mark::Text {
+                font: big_font(&mut self.paint, &label, PREVIEW_FONT, r),
                 text: label,
-                font: PREVIEW_FONT,
                 color: role(Role::OskPreviewText),
                 center: center(r),
                 alpha,
@@ -166,7 +193,7 @@ impl Subline {
                 .fold(0.0, f32::max);
             if press > 0.0 {
                 // A latched key keeps showing its state while pressed.
-                let press = if latch(board, key.action) == Latch::Off {
+                let press = if latch(board, &key.action) == Latch::Off {
                     press
                 } else {
                     0.5 * press
@@ -180,7 +207,6 @@ impl Subline {
             }
         }
 
-        let panel = self.osk_panel(rect);
         let mut elements = self.osk_menu_elements(renderer, scale);
         let mut solids = 0;
         draw_marks(
@@ -192,6 +218,7 @@ impl Subline {
             &mut elements,
             &mut solids,
         );
+        elements.extend(self.candidates_strip_elements(renderer, scale));
         let shading = self.osk_shading(renderer, &keys, origin, panel);
         let fill = shading.as_ref().and_then(|s| s.background);
         self.osk_bake(renderer, form, rect.size, panel.size, scale, fill.is_none());
@@ -388,6 +415,7 @@ impl Subline {
                 hints,
                 skinned,
                 panel_fill,
+                self.candidates_strip_height(),
             )
                 .hash(&mut h);
             (
@@ -408,17 +436,18 @@ impl Subline {
         }
         self.osk.baked.quick = Some(quick);
         let skin = self.osk.skin.as_ref().filter(|_| skinned);
-        let picture = Self::osk_picture(
-            &mut self.paint,
-            &self.osk.arrangement,
-            &self.osk.board,
-            form,
-            size,
+        let area = self.osk_key_area(Rectangle::from_size(size));
+        let looks = Looks {
             panel,
+            area,
             hints,
             skin,
-            panel_fill,
-        );
+            fill: panel_fill,
+            layouts: self.languages.has_layouts(),
+        };
+        let board = &self.osk.board;
+        let view = View::new(&self.osk.arrangement, board, form, looks.size());
+        let picture = Self::osk_picture(&mut self.paint, &view, board, &looks);
         let Osk {
             baked,
             solids_baked,
@@ -482,45 +511,37 @@ impl Subline {
 
     /// What the keyboard's textures show, in the panel's own coordinates: the panel and the
     /// keys, and over them the labels.
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn osk_picture(
         paint: &mut crate::text::Paint,
-        arrangement: &Arrangement,
+        view: &View,
         board: &Board,
-        form: Form,
-        size: Size<i32, Logical>,
-        panel: Size<i32, Logical>,
-        hints_on: bool,
-        skin: Option<&Skin>,
-        panel_fill: bool,
+        looks: &Looks,
     ) -> Picture {
+        let &Looks {
+            panel, area, skin, ..
+        } = looks;
         let role = |r: Role| skinned(skin, r);
         let keys_drawn = skin.map(|s| s.keys).unwrap_or_default();
-        let area = (size.w as f64, size.h as f64);
-        let keys = layout(arrangement, form, board.shown_layer(), area);
-        let hints = if hints_on {
-            hints(arrangement, form, board.shown_layer(), area)
-        } else {
-            Vec::new()
-        };
-        let geometry = Geometry::of(size, rows(&keys), skin);
+        let keys = view.keys(board.shown_layer());
+        let hints = view.hints(board.shown_layer(), looks.hints);
+        let geometry = Geometry::of(area.size, rows(&keys), skin);
         let (row_h, radius) = (geometry.row_h, geometry.radius);
         let panel_color = role(Role::OskPanel);
-        let origin = Point::default();
+        let origin = area.loc.to_f64();
         let mut labels = Vec::new();
         let mut bodies = Vec::new();
         for key in &keys {
             let r = geometry.key_rect(origin, key.rect);
-            let latch = latch(board, key.action);
-            let color = match (key.action, latch) {
+            let latch = latch(board, &key.action);
+            let color = match (&key.action, latch) {
                 (_, Latch::Latched) => role(Role::OskLatched),
                 (_, Latch::Locked) => role(Role::OskLocked),
-                (Action::Char(_) | Action::Space, _) => role(Role::OskKey),
+                (Action::Type(_) | Action::CycleKana | Action::Space, _) => role(Role::OskKey),
                 (Action::Enter, _) => role(Role::OskEnter),
                 _ => role(Role::OskSpecial),
             };
-            let ink = match key.action {
-                Action::Char(_) | Action::Space => role(Role::OskKeyText),
+            let ink = match &key.action {
+                Action::Type(_) | Action::CycleKana | Action::Space => role(Role::OskKeyText),
                 Action::Enter => role(Role::OskEnterText),
                 _ => role(Role::OskSpecialText),
             };
@@ -584,12 +605,16 @@ impl Subline {
                 });
             }
             let c = center(r);
-            match key.action {
+            match &key.action {
                 Action::Language => {
                     let side = (row_h * 0.36 * keys_drawn.text_scale.unwrap_or(1.0))
                         .round()
                         .clamp(12.0, 40.0) as u8;
-                    let alpha = if board.latin_only { 0.35 } else { 1.0 };
+                    let alpha = if board.keys_only && !looks.layouts {
+                        0.35
+                    } else {
+                        1.0
+                    };
                     labels.push(Mark::Glyph {
                         glyph: Glyph::Globe {
                             color: ink,
@@ -601,10 +626,13 @@ impl Subline {
                 }
                 Action::Space if keys_drawn.space_label == Some(false) => {}
                 Action::Space => {
-                    let name = match (board.hangul, board.latin_only) {
-                        (true, true) => tr!("osk-latin-only"),
-                        (true, false) => "한국어".into(),
-                        (false, _) => "English".into(),
+                    let name = if board.keys_only && board.letters.composed() {
+                        tr!(
+                            "osk-keys-only",
+                            language = board.letters.language().name.as_str()
+                        )
+                    } else {
+                        board.letters.language().name.clone()
                     };
                     let dim = role(Role::OskLanguageDim);
                     labels.push(Mark::Text {
@@ -616,17 +644,21 @@ impl Subline {
                     });
                 }
                 _ if !key.label.is_empty() => {
-                    let text = match (key.action, latch) {
+                    let text = match (&key.action, latch) {
                         (Action::Shift, Latch::Latched) => "⬆",
                         (Action::Shift, Latch::Locked) => "⇪",
                         _ => key.label.as_str(),
                     };
                     let hint = hints.iter().find(|(h, _, _)| *h == key.rect);
+                    let hint_em = hint.map(|(_, shift, symbol)| {
+                        let wide = [shift, symbol].into_iter().flatten();
+                        wide.map(|h| em(paint, h)).fold(1.0, f32::max)
+                    });
                     let fonts = label_fonts(
                         text,
-                        r.size.w as f32,
-                        row_h as f32,
-                        hint.is_some(),
+                        em(paint, text),
+                        (r.size.w as f32, row_h as f32),
+                        hint_em,
                         paint.text_scale() * keys_drawn.text_scale.unwrap_or(1.0) as f32,
                     );
                     // Clear of the lock mark beneath.
@@ -677,7 +709,7 @@ impl Subline {
             color: [1.0; 4],
             alpha: 0.07,
         });
-        if panel_fill {
+        if looks.fill {
             bodies.push(Mark::Solid {
                 rect: Rectangle::from_size(panel),
                 color: role(Role::OskPanel).map(|c| c as f32 / 255.0),
@@ -710,12 +742,17 @@ impl Subline {
         }
         let hints = self.settings.flag("keyboard.long_press");
         let mut boards = Vec::new();
-        for hangul in [self.osk.board.hangul, !self.osk.board.hangul] {
+        let now = &self.osk.board.letters;
+        let others = self.osk.boards.iter().map(|b| b.letters());
+        let others = others.filter(|l| !Arc::ptr_eq(l, now));
+        for letters in std::iter::once(now).chain(others) {
             let mut board = Board {
                 hold: None,
                 ..self.osk.board.clone()
             };
-            board.set_hangul(hangul);
+            if !Arc::ptr_eq(letters, now) {
+                board.show(letters.clone());
+            }
             boards.push(board.clone());
             board.set_shift(true);
             boards.push(board.clone());
@@ -731,18 +768,17 @@ impl Subline {
             boards.push(board);
         }
         let mut waiting = Vec::new();
+        let looks = Looks {
+            panel,
+            area: self.osk_key_area(Rectangle::from_size(rect.size)),
+            hints,
+            skin: self.osk.skin.as_ref(),
+            fill: true,
+            layouts: self.languages.has_layouts(),
+        };
         for board in &boards {
-            let picture = Self::osk_picture(
-                &mut self.paint,
-                &self.osk.arrangement,
-                board,
-                form,
-                rect.size,
-                panel,
-                hints,
-                self.osk.skin.as_ref(),
-                true,
-            );
+            let view = View::new(&self.osk.arrangement, board, form, looks.size());
+            let picture = Self::osk_picture(&mut self.paint, &view, board, &looks);
             for mark in picture.labels.into_iter().chain(picture.keys) {
                 let raster = match mark {
                     Mark::Text {
@@ -867,14 +903,34 @@ impl OskBaked {
     }
 }
 
+/// How `Subline::osk_picture` draws the keys it is given.
+pub(super) struct Looks<'a> {
+    panel: Size<i32, Logical>,
+    /// The keys' place on the panel.
+    area: Rectangle<i32, Logical>,
+    /// The short ways on long presses are shown in the keys' corners.
+    hints: bool,
+    skin: Option<&'a Skin>,
+    /// The panel is filled, no shader doing it.
+    fill: bool,
+    /// The language key does something where only keys go.
+    layouts: bool,
+}
+
+impl Looks<'_> {
+    fn size(&self) -> (f64, f64) {
+        (self.area.size.w as f64, self.area.size.h as f64)
+    }
+}
+
 pub(super) struct Picture {
     labels: Vec<Mark>,
     keys: Vec<Mark>,
 }
 
-pub(super) fn latch(board: &Board, action: Action) -> Latch {
+pub(super) fn latch(board: &Board, action: &Action) -> Latch {
     match action {
-        Action::Mod(m) => board.mods.get(m),
+        Action::Mod(m) => board.mods.get(*m),
         Action::Symbols if board.locked == Some(Layer::Symbols) => Latch::Locked,
         Action::Symbols | Action::Function if board.hold.map(|h| h.0) == Some(layer_of(action)) => {
             Latch::Latched
@@ -891,28 +947,47 @@ pub(super) struct LabelFonts {
     hint: f32,
 }
 
-/// How wide a character is, in em: a Hangul syllable or jamo is square, most else about 0.6.
-pub(super) fn em(c: char) -> f32 {
-    if c.is_ascii() { 0.6 } else { 1.0 }
+/// How wide `text` is drawn, in em.
+fn em(paint: &mut crate::text::Paint, text: &str) -> f32 {
+    const AT: f32 = 100.0;
+    paint.width(text, AT) as f32 / (AT * paint.text_scale())
+}
+
+/// The size a label over the keys is set at: `font`, or as much as fits in `room`.
+fn big_font(
+    paint: &mut crate::text::Paint,
+    text: &str,
+    font: f32,
+    room: Rectangle<i32, Logical>,
+) -> f32 {
+    let wide = em(paint, text) * paint.text_scale();
+    font.min((room.size.w as f32 / wide.max(0.1)).floor())
+        .max(MIN_FONT)
 }
 
 /// The sizes `text` is set at on a key `w` wide in a row `row_h` tall, at text scale `scale`:
 /// the text grows with the scale only as far as it stays inside the key, clear of the corner
-/// hints (one character each, a row's 0.16 in from the sides).
-pub(super) fn label_fonts(text: &str, w: f32, row_h: f32, hinted: bool, scale: f32) -> LabelFonts {
-    let n = text.chars().count();
+/// hints, a row's 0.16 in from the sides. `wide` and `hint_em` are how wide the text and the wider
+/// hint are, in em.
+pub(super) fn label_fonts(
+    text: &str,
+    wide: f32,
+    (w, row_h): (f32, f32),
+    hint_em: Option<f32>,
+    scale: f32,
+) -> LabelFonts {
+    // A mark on its dotted circle is one character.
+    let n = text.chars().filter(|&c| !is_mark(c)).count();
     let base = match text.chars().next() {
         _ if n > 1 => WORD_FONT,
         Some(c) if GLYPHS.contains(c) => GLYPH_FONT,
         _ => FONT,
     };
     let hint = (HINT_FONT * scale).min(row_h * 0.26);
-    let room = if hinted {
-        w - 2.0 * (row_h * 0.16 + hint / 2.0 + 2.0)
-    } else {
-        0.85 * w
+    let room = match hint_em {
+        Some(em) => w - 2.0 * (row_h * 0.16 + hint * em / 2.0 + 2.0),
+        None => 0.85 * w,
     };
-    let wide: f32 = text.chars().map(em).sum();
     let label = (base * scale)
         .min(room / wide.max(0.6))
         .min(row_h * 0.6)
@@ -1028,30 +1103,31 @@ mod tests {
         // A letter key of the 952 px portrait keyboard, 50 px rows.
         let (w, row_h) = (57.0, 50.0);
         assert_eq!(
-            label_fonts("ㅂ", w, row_h, true, 1.0),
+            label_fonts("ㅂ", 1.0, (w, row_h), Some(1.0), 1.0),
             LabelFonts {
                 label: FONT,
                 hint: HINT_FONT
             },
             "size 1 as it was"
         );
-        assert_eq!(label_fonts("Super", w, row_h, false, 1.0).label, WORD_FONT);
+        assert_eq!(
+            label_fonts("Super", 2.8, (w, row_h), None, 1.0).label,
+            WORD_FONT
+        );
         for scale in [0.8, 1.0, 1.25, 1.5, 1.6] {
-            for (text, hinted) in [
-                ("ㅂ", true),
-                ("q", true),
-                ("Super", false),
-                ("PgUp", false),
-                ("⌫", false),
+            for (text, wide, hint_em) in [
+                ("ㅂ", 1.0, Some(1.0)),
+                ("q", 0.6, Some(1.0)),
+                ("щ", 1.1, Some(1.6)),
+                ("Super", 2.8, None),
+                ("PgUp", 2.5, None),
+                ("⌫", 1.0, None),
             ] {
-                let f = label_fonts(text, w, row_h, hinted, scale);
+                let f = label_fonts(text, wide, (w, row_h), hint_em, scale);
                 let (label, hint) = (f.label * scale, f.hint * scale);
-                let half = text.chars().map(em).sum::<f32>() * label / 2.0;
-                let inside = if hinted {
-                    w / 2.0 - (row_h * 0.16 + hint / 2.0)
-                } else {
-                    w / 2.0
-                };
+                let half = wide * label / 2.0;
+                let inside =
+                    hint_em.map_or(w / 2.0, |em| w / 2.0 - (row_h * 0.16 + hint * em / 2.0));
                 assert!(half <= inside, "{text} at {scale}: {half} past {inside}");
                 assert!(
                     label <= row_h * 0.6 + 0.01,
@@ -1060,7 +1136,7 @@ mod tests {
             }
         }
         assert!(
-            label_fonts("ㅂ", 12.0, 20.0, true, 1.6).label >= 1.0,
+            label_fonts("ㅂ", 1.0, (12.0, 20.0), Some(1.0), 1.6).label >= 1.0,
             "a key too narrow for its hints still has a size"
         );
     }

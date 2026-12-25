@@ -154,6 +154,8 @@ actions! {
     /// Special characters and emoji to type, by name or group; again, it closes.
     Symbols = "symbols", Shell, keys;
     Hanja = "hanja", Shell, keys;
+    /// The next of the input languages; where an input method has the keys, the next layout.
+    NextLanguage = "next-language", Shell, keys;
     /// The user's shaders set aside, or back: the screen draws as if none were set. Also the
     /// fixed Ctrl+Alt+Shift+Esc, which nothing takes.
     ToggleShaders = "toggle-shaders", Tools, keys;

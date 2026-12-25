@@ -122,6 +122,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Attention(_)
         | Request::RenumberGrid { .. }
         | Request::DrawerButton { .. }
+        | Request::Language(_)
         | Request::Countdown(_) => Kind::Shell,
         Request::Perf(_)
         | Request::Screenshot { .. }
@@ -136,6 +137,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::PointerButton { .. }
         | Request::PointerAxis { .. }
         | Request::PenTablet { .. }
+        | Request::Candidates(_)
         | Request::DeviceKey { .. }
         | Request::Key { .. }
         | Request::KeyTap { .. }
@@ -157,6 +159,7 @@ pub(super) fn kind(request: &Request) -> Kind {
         | Request::Tutorial { .. }
         | Request::AppShortcutRemove { .. }
         | Request::ClipboardClear
+        | Request::ForgetTyping
         | Request::ClipboardPick { .. }
         | Request::SettingsWritten => Kind::Other,
     }
@@ -271,7 +274,9 @@ impl Subline {
             | Request::OutputSet(_)
             | Request::Screenshot { .. }
             | Request::Shot { .. } => unreachable!("the backend's"),
-            Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
+            Request::ChooseShare { .. } | Request::PickColor | Request::ForgetTyping => {
+                unreachable!("answered later")
+            }
             Request::Tutorial(command) => {
                 match command {
                     subline_ipc::TutorialCommand::Start(None) => self.tour_start(),
@@ -426,6 +431,13 @@ impl Subline {
                 self.power_hook(hook);
                 Ok(Response::Handled)
             }
+            Request::Candidates(_) if !self.caps.simulated => {
+                Err("made-up candidates are headless only".into())
+            }
+            Request::Candidates(hook) => {
+                self.candidates_hook(hook)?;
+                Ok(Response::Handled)
+            }
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
             Request::HomeMenu => Ok(Response::HomeMenu(self.home_menu_targets())),
@@ -433,6 +445,10 @@ impl Subline {
             Request::SettingsWritten => {
                 self.settings_load(false);
                 self.look_poll();
+                Ok(Response::Handled)
+            }
+            Request::Language(name) => {
+                self.languages_named(&name)?;
                 Ok(Response::Handled)
             }
             Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),

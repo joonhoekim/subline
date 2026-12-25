@@ -224,11 +224,10 @@ media-paused = 일시 정지
 ## 독
 
 osk-menu = 화상 키보드
-osk-menu-hangul = 한국어 (두벌식)
-osk-menu-latin = English
 osk-menu-hanja = 한자로 바꾸기
 osk-menu-symbols = 특수문자와 이모지
-osk-latin-only = English · 여기서는 한글을 받지 않아요
+osk-menu-flick = 12키
+osk-keys-only = 여기서는 { $language } 입력을 받지 않아요
 osk-menu-settings = 키보드 설정…
 dock-pin = 독에 고정
 dock-unpin = 고정 해제
@@ -423,3 +422,10 @@ edge-mode-browser = 브라우저
 edge-mode-cell = 칸 { $at }
 edge-mode-grid = 격자 { $n }
 edge-mode-send-to-grid = 창을 격자 { $n }로
+
+engine-title = 입력 언어
+engine-missing = { $language }: 변환할 수 없음
+engine-missing-packages = { $why }. Debian과 Ubuntu: sudo apt install { $packages }
+engine-missing-about = { $why }
+engine-given-up = 변환 엔진이 거듭 멈췄다
+engine-given-up-about = 일본어와 중국어는 자판의 글자 그대로 들어간다. 언어를 다시 고르면 다시 해 본다

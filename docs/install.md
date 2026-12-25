@@ -2,7 +2,7 @@
 
 [← 설계](design.md)
 
-subline은 패널, 터치, 경로를 박지 않으므로 다른 리눅스 기기에서도 돈다. 배포판에 따라 설치하는 방법이 둘이고, 어느 쪽이든 빌드하는 것은 컴포지터(`subline`)와 설정 앱(`subline-settings`)뿐이다.
+subline은 패널, 터치, 경로를 박지 않으므로 다른 리눅스 기기에서도 돈다. 배포판에 따라 설치하는 방법이 둘이고, 어느 쪽이든 빌드하는 것은 컴포지터(`subline`), 설정 앱(`subline-settings`), 일본어와 중국어의 변환을 맡는 프로그램(`subline-ime`)이다. 변환 엔진(mozc, librime)은 배포판의 패키지를 쓴다.
 
 설치와 업데이트는 어디서나 `tools/session/install.sh`다. 스크립트가 `/etc/os-release`로 배포판을 알아보고 그 배포판의 파일(`install-debian.sh`, `install-nixos.sh`)을 따른다. 다른 배포판이면 아무것도 하지 않고 멈춘다.
 
@@ -24,10 +24,10 @@ tools/session/install.sh enable     # 다음 부팅부터 지금의 로그인 �
 
 **설치와 업데이트**
 
-- 처음 설치와 업데이트가 같은 명령이다. 자기 사용자로 돌리면 `cargo build --release -p subline -p subline-settings`를 하고 필요한 것만 sudo로 깐다. root로 돌리면 거절한다.
+- 처음 설치와 업데이트가 같은 명령이다. 자기 사용자로 돌리면 `cargo build --release -p subline -p subline-settings -p subline-ime`를 하고 필요한 것만 sudo로 깐다. root로 돌리면 거절한다.
 - `--no-build`는 마지막 release 빌드를 그대로, `--no-restart`는 다음 로그인부터 쓴다.
 - 바뀐 파일만 바꾸고, 세션은 그것이 도는 바이너리가 바뀌었을 때만 다시 시작한다. 잠긴 세션은 잠긴 채 뜬다.
-- `/usr/local/bin`에 바이너리와 `subline-session`, 그 밖에 세션 엔트리, 포털 설정, PAM, udev 규칙([터치패드를 읽을 권한](#터치패드를-읽을-권한))을 둔다.
+- `/usr/local/bin`에 바이너리와 `subline-session`, 그 밖에 세션 엔트리, 포털 설정, PAM, udev 규칙([터치패드를 읽을 권한](#터치패드를-읽을-권한))을 둔다. `/usr/local/share/subline/ime`에는 [변환 엔진](#일본어와-중국어)을 가리키는 심볼릭 링크를 둔다.
 - `/etc/greetd/config.toml`은 처음 설치할 때만 쓴다(subline이 로그인 화면, greetd의 원래 것은 `config.toml.dist`). 그 뒤로는 손으로 고쳐도 업데이트가 건드리지 않는다. 레포의 `greetd.toml`이 바뀌었으면 `install.sh greeter subline`으로 받는다.
 
 | 할 일 | 명령 |
@@ -84,6 +84,20 @@ NixOS 모듈은 아래 것을 선언하지만 Debian에는 그런 자리가 없�
 
 cargo가 없으면 설치를 시작하지 않고, 나머지 빠진 것은 한 줄로 알린다.
 
+### 일본어와 중국어
+
+`subline-ime`가 아래 패키지의 엔진을 실행할 때 연다. 언어마다 따로 깔 수 있고, 엔진이 없는 언어는 고를 수 없다. 패키지를 나중에 깔아도 `install.sh`를 다시 돌릴 필요는 없다.
+
+```sh
+sudo apt install mozc-server                                         # 일본어
+sudo apt install librime1t64 libopencc-data rime-data-luna-pinyin    # 병음(간체, 번체)
+sudo apt install rime-data-bopomofo rime-data-cangjie5               # 주음, 창힐(위의 것에 더해)
+```
+
+- 광둥어(jyutping)는 Debian 13과 Ubuntu 24.04에 스키마 패키지가 없어 쓸 수 없다.
+- `ibus-mozc`나 `ibus-rime` 같은 입력기는 필요 없다.
+- `subline-ime --probe`가 엔진마다 실제로 변환해 보고, 되지 않으면 이유를 JSON으로 보인다.
+
 ## NixOS
 
 레포의 `flake.nix`가 패키지(`packages.<system>.subline`), 오버레이, NixOS 모듈, 개발 셸을 낸다. x86_64-linux와 aarch64-linux이고 nixos-unstable을 따른다(rust 1.95, edition 2024).
@@ -100,6 +114,8 @@ programs.subline = {
   uwsm = false;      # uwsm으로 띄우는 둘째 세션 엔트리(subline-uwsm)
 };
 ```
+
+패키지에는 일본어와 중국어의 변환 엔진과 사전이 든다. 쓰지 않으면 `programs.subline.package = inputs.subline.packages.<system>.subline.override { withEngines = false; };`로 뺀다. 그러면 그 언어들은 고를 수 없다.
 
 **처음과 업데이트**
 
@@ -129,8 +145,8 @@ programs.subline = {
 **빌드와 시험**
 
 - Smithay가 git 의존(포크의 `subline` 브랜치, [Smithay 포크](smithay-fork.md))이라 `nix/package.nix`의 `outputHashes`에 그 리비전의 해시가 있다. `Cargo.lock`의 Smithay 리비전을 올리면 해시도 바꿔야 한다: `lib.fakeHash`로 바꿔 빌드해 보고 nix가 알려 주는 값을 넣는다.
-- `nix flake check`는 패키지를 빌드하고, 컴포지터·설정 앱·검사 도구를 뺀 모든 크레이트의 시험을 돌린다. 컴포지터의 headless 시험은 D-Bus 데몬과 소켓이 필요하고, 설정 앱은 GTK가 필요해 nix 빌드에서는 돌리지 않는다.
-- `nix develop`은 같은 라이브러리와 `LD_LIBRARY_PATH`(EGL, wayland, xkbcommon)를 갖춘 셸이다. 그 안에서 `cargo build -p subline -p subline-settings`.
+- `nix flake check`는 패키지를 빌드하고, 컴포지터·설정 앱·검사 도구를 뺀 모든 크레이트의 시험을 돌린다. 컴포지터의 headless 시험은 D-Bus 데몬과 소켓이 필요하고, 설정 앱은 GTK가 필요해 nix 빌드에서는 돌리지 않는다. `subline-ime`의 시험은 함께 드는 진짜 엔진으로 돈다.
+- `nix develop`은 같은 라이브러리와 `LD_LIBRARY_PATH`(EGL, wayland, xkbcommon)를 갖춘 셸이다. 그 안에서 `cargo build -p subline -p subline-settings -p subline-ime`. 이렇게 빌드한 `subline-ime`에는 `SUBLINE_IME_DATA`로 엔진이 있는 디렉터리를 알린다: `tools/dev/ime-data.sh`가 만들어 출력한다.
 
 ## 어디서든 같은 것
 

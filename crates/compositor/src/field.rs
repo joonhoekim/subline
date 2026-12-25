@@ -2,7 +2,11 @@
 //! instead of an app's text input. The greeter's password is typed into a `Secret`, as the
 //! lock's: it is never a `String`, copied or pasted into.
 
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    ops::Range,
+    sync::{Arc, Weak},
+};
 
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
@@ -30,6 +34,24 @@ pub enum Purpose {
     Symbols,
 }
 
+/// What is typed into, told from any other before and after it.
+#[derive(Debug, Clone)]
+pub enum Place {
+    Field(Weak<()>),
+    /// `TextInputs::epoch`.
+    App(u64),
+}
+
+impl PartialEq for Place {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Field(a), Self::Field(b)) => a.ptr_eq(b),
+            (Self::App(a), Self::App(b)) => a == b,
+            (Self::Field(_), Self::App(_)) | (Self::App(_), Self::Field(_)) => false,
+        }
+    }
+}
+
 impl Purpose {
     /// A panel's, typed into with a keyboard there already: it calls none up, and the one up for
     /// the app stays as it is.
@@ -47,6 +69,8 @@ pub struct Field {
     submitted: bool,
     /// All of `text` is selected (Ctrl+A): what is typed next replaces it.
     pub selected: bool,
+    /// Tells this field from another after it.
+    place: Arc<()>,
 }
 
 #[derive(Debug)]
@@ -76,6 +100,7 @@ impl Field {
             preedit: String::new(),
             submitted: false,
             selected: false,
+            place: Arc::new(()),
         }
     }
 
@@ -140,7 +165,19 @@ impl Field {
 }
 
 impl Subline {
+    pub fn place(&self) -> Place {
+        match &self.field {
+            Some(field) => Place::Field(Arc::downgrade(&field.place)),
+            None => Place::App(self.text_inputs.epoch()),
+        }
+    }
+
     pub fn type_text(&mut self, commit: &str, preedit: &str) {
+        self.type_composed(commit, preedit, preedit.len()..preedit.len());
+    }
+
+    /// `cursor`: the part of the preedit it is at, in bytes.
+    pub fn type_composed(&mut self, commit: &str, preedit: &str, cursor: Range<usize>) {
         // Locked, typing is the lock's or nobody's: never an app's behind it.
         if self.lock.locked() {
             if self.lock_typing() {
@@ -159,7 +196,8 @@ impl Subline {
             }
             None => {
                 self.hanja_typed(commit);
-                self.text_inputs.send(commit, preedit);
+                let cursor = (cursor.start as i32, cursor.end as i32);
+                self.text_inputs.deliver(None, commit, preedit, cursor);
             }
         }
     }
@@ -172,14 +210,13 @@ impl Subline {
     }
 
     pub fn composing(&self) -> bool {
-        self.osk_hangul() && !self.lock.locked() && !self.field.as_ref().is_some_and(|f| f.secret())
+        self.languages.composes() && !self.languages_secret()
     }
 
-    /// The field takes every key: there is no app behind it.
+    /// The field takes every key the composition leaves: there is no app behind it.
     pub fn field_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
-        let ctrl = |c: char| {
-            mods.ctrl && !mods.alt && sym.key_char().is_some_and(|k| k.eq_ignore_ascii_case(&c))
-        };
+        let latin = self.languages.latin_char(evdev);
+        let ctrl = |c: char| mods.ctrl && !mods.alt && latin == Some(c);
         if ctrl('a') {
             if let Some(field) = &mut self.field {
                 field.selected = !field.secret() && field.chars() > 0;
@@ -193,9 +230,6 @@ impl Subline {
         }
         if ctrl('v') {
             self.field_paste();
-            return;
-        }
-        if self.compose_key(evdev, mods, sym) {
             return;
         }
         let Some(field) = &mut self.field else { return };
@@ -268,9 +302,10 @@ impl Subline {
 
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
-        if self.field.as_ref().is_none_or(|f| f.password().is_some()) {
+        let Some(field) = self.field.as_ref().filter(|f| f.password().is_none()) else {
             return;
-        }
+        };
+        let place = Arc::downgrade(&field.place);
         match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             Some(ShellSelection::Text(text)) => return self.field_insert(&text),
             Some(ShellSelection::Png(_)) => return,
@@ -291,8 +326,11 @@ impl Subline {
         if !requested {
             return;
         }
-        let tx = crate::state::to_loop(&self.loop_handle, |state, text: String| {
-            state.field_insert(&text);
+        let tx = crate::state::to_loop(&self.loop_handle, move |state, text: String| {
+            // Dropped with its field.
+            if place.strong_count() > 0 {
+                state.field_insert(&text);
+            }
         });
         std::thread::spawn(move || {
             let mut text = String::new();

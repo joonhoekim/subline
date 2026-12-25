@@ -25,7 +25,7 @@ use crate::{
 };
 
 pub(super) const W: i32 = 380;
-const HEAD_H: i32 = 48;
+pub(super) const HEAD_H: i32 = 48;
 const ROW_H: i32 = 60;
 const ICON: i32 = 24;
 const MOST_ROWS: i32 = 8;

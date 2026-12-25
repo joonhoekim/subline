@@ -45,7 +45,7 @@ The rules while an outside lock client has locked (input, screen copy, when the 
 
 ## Password
 
-- A password is Latin letters, digits and symbols only. While locked the OSK is English, and the 한/영 (Hangul/English) key and the Hangul key of a physical keyboard do nothing. This keeps Hangul composition from changing the password.
+- A password is what the layout at hand types. Nothing composes while locked, so Hangul composition cannot change the password. With two layouts or more the name of the one at hand is beside the field, and pressing it or the language key goes to the next ([Languages and typing](languages.en.md#passwords)).
 - The typed characters are only in a 256-byte buffer allocated in advance, and it is overwritten on clearing or release. They are not left in the log, and there is no paste or copy.
 - Pressing Enter or Unlock hands the buffer to the checking thread and PAM checks the account password. The service is `subline` if `/etc/pam.d/subline` exists, otherwise `login`.
 - A wrong password shows an error. The dots shake and clear, with one vibration. After `lock.retry` wrong tries in a row, it makes the user wait `lock.retry_wait` seconds.

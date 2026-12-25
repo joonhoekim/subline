@@ -17,6 +17,8 @@ subline-look = { path = "../look" }
 subline-gesture = { path = "../gesture" }
 subline-hangul = { path = "../hangul" }
 subline-hanja = { path = "../hanja" }
+subline-ime = { path = "../ime" }
+subline-languages = { path = "../languages" }
 subline-symbols = { path = "../symbols" }
 subline-i18n = { path = "../i18n" }
 subline-layout = { path = "../layout" }
@@ -36,6 +38,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 cosmic-text = "0.19.0"
 sys-locale = "0.3"
+unicode-script = "0.5"
+unicode-segmentation = "1"
 resvg = { version = "0.48.1", default-features = false }
 zbus = "5"
 futures-channel = "0.3"

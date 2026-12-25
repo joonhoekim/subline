@@ -13,8 +13,8 @@ pub use perf::{
     PartStat, PerfCommand, PerfStatus, ProcessMem, RasterStat, Spread,
 };
 pub use request::{
-    CountdownCommand, OutputChange, PadGesture, PenInput, PenKind, Place, PowerHook, PresetCommand,
-    Rendition, Request, ShotTarget, SwitchKind, TutorialCommand,
+    CandidatesHook, CountdownCommand, OutputChange, PadGesture, PenInput, PenKind, Place,
+    PowerHook, PresetCommand, Rendition, Request, ShotTarget, SwitchKind, TutorialCommand,
 };
 pub use response::{
     AppShortcut, HomeApp, HomeRow, InputDevice, KeyBinding, ModeInfo, OutputInfo, Outputs, Reply,
@@ -24,13 +24,14 @@ pub use socket::{
     SCHEMA_VERSION, SOCKET_ENV, Socket, SocketName, newest_socket, socket_dir, socket_path,
 };
 pub use state::{
-    Appearing, AutoBrightness, ButtonRect, CaptureKind, CaptureState, CellState, ChooserCard,
-    ChooserState, ClipboardEntry, ClipboardRow, ClipboardState, ColorDisplay, ColorState,
-    ControlHit, ControlRow, ControlState, ControlTile, DisplayGrid, DrawerState, EdgeModeState,
-    EdgeModeZone, GridState, HanjaRow, HanjaState, InputPad, JoinState, MoveMap, Notification,
-    Ongoing, OngoingKind, PickerRow, PickerState, PipState, PowerState, Settling, ShellState,
-    Switcher, SymbolCell, SymbolsState, TextInputState, TileState, TopBarGrid, TrayItem, TrayRow,
-    TrayState, TutorialState, View, Window,
+    Appearing, AutoBrightness, ButtonRect, CandidateRow, CandidatesAsked, CandidatesState,
+    CandidatesView, CaptureKind, CaptureState, CellState, ChooserCard, ChooserState,
+    ClipboardEntry, ClipboardRow, ClipboardState, ColorDisplay, ColorState, ControlHit, ControlRow,
+    ControlState, ControlTile, DisplayGrid, DrawerState, EdgeModeState, EdgeModeZone, EngineStage,
+    GridState, HanjaRow, HanjaState, InputPad, JoinState, MoveMap, Notification, Ongoing,
+    OngoingKind, PickerRow, PickerState, PipState, PowerState, Settling, ShellState, Switcher,
+    SymbolCell, SymbolsState, TextInputState, TileState, TopBarGrid, TrayItem, TrayRow, TrayState,
+    TutorialState, View, Window,
 };
 pub use subline_layout::{
     CellAt,

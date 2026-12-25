@@ -162,6 +162,7 @@ impl Subline {
             self.whole_pan_reset();
             self.desk_mut().shell.whole = true;
         }
+        self.compose_view();
         self.overview_together();
         self.follow_release();
         self.empty_settle();
@@ -383,8 +384,12 @@ impl Subline {
         // The touch that began on the top bar closed the SSH menu: that is all it does.
         let closed_menu = std::mem::take(&mut self.gestures.top_closed_menu);
         let ssh = !closed_menu && matches!(zone, TopZone::Right { x } if self.top_bar_ssh_at(x));
+        // Two marks as near as this share the finger: the login's is the more pressing.
+        let language = !closed_menu
+            && !ssh
+            && matches!(zone, TopZone::Right { x } if self.top_bar_language_at(x));
         let kind = match zone {
-            _ if closed_menu || ssh => None,
+            _ if closed_menu || ssh || language => None,
             TopZone::Left { .. } => None,
             TopZone::Center { .. } => Some(PanelKind::Notifications),
             TopZone::Right { .. } => Some(PanelKind::ControlCenter),
@@ -440,6 +445,7 @@ impl Subline {
                     self.ssh_menu_toggle(display);
                 }
             }
+            TopZone::Right { .. } if language => self.languages_next(),
             TopZone::Right { .. } => {
                 self.desk_mut()
                     .shell

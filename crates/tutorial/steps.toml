@@ -9,7 +9,7 @@
 #         drag on the shell's own surfaces); the card tells it first on a touch display
 #   done: "view:home|overview|cell" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows", "fewer:windows",
-#         "changed:focused|cell|grid|width|maximized|mode|hangul|place|arrangement|sent"
+#         "changed:focused|cell|grid|width|maximized|mode|language|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
 #           cells with the tiles at hand; "overview", "whole" that framed as seen;
 #           "grids" each display's grids; "displays" that with another display where there is one
@@ -311,10 +311,11 @@ ko = "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력
 en = "Bring out the on-screen keyboard. Without a physical keyboard it also comes up by itself on a text field. Without a touchscreen you can skip bringing it out and putting it away."
 
 [[chapter.step]]
-id = "hangul"
-done = ["changed:hangul"]
-ko = "한글과 영문을 바꿔 보세요: 한/영 키(기본으로 오른쪽 Alt), 또는 화상 키보드의 언어 키."
-en = "Switch between Hangul and Latin: the Hangul key (right Alt by default), or the on-screen keyboard's language key."
+id = "language"
+action = "next-language"
+done = ["changed:language"]
+ko = "입력 언어를 바꿔 보세요: 이 단축키나 상단 바의 언어 이름, 화상 키보드의 언어 키가 다음 언어로 넘어가요. 한/영 키(한국어를 쓰면 오른쪽 Alt도)는 방금 쓰던 두 언어를 오가요. 언어가 하나뿐이면 건너뛰어도 돼요."
+en = "Switch the input language: this shortcut, the language's name on the top bar and the on-screen keyboard's language key go to the next one. The Hangul key (with Korean, right Alt too) goes between the last two. With a single language you can skip this."
 
 [[chapter.step]]
 id = "osk-away"

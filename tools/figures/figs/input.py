@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Joonhoe Kim
-"""Input: who owns a touch, how the on-screen keyboard sits and moves windows, the input pad."""
+"""Input: who owns a touch, how the on-screen keyboard sits and moves windows, the input pad, the
+conversion helper."""
 
 
 def keys(f, x, y, w, h, cols, rows, cls="f-paper"):
@@ -110,9 +111,27 @@ def input_pad(f):
     f.text(116, 66, f.t("외부 디스플레이", "external display"))
 
 
+def ime_processes(f):
+    """The compositor and subline-ime joined by pipes; librime inside the helper, mozc_server its child."""
+    f.rect(2, 16, 42, 34, "f-line", 4)
+    f.text(23, 35.5, f.t("컴포지터", "compositor"))
+    f.rect(64, 6, 54, 38, "f-accent-line", 4)
+    f.text(91, 16.5, "subline-ime")
+    f.rect(70, 23, 42, 15, "f-accent-fill", 2)
+    f.text(91, 32.5, "librime")
+    f.rect(64, 62, 54, 16, "f-fill", 4)
+    f.text(91, 72, "mozc_server")
+    f.arrow("M46 30 H61")
+    f.arrow("M62 36 H47")
+    f.text(54.5, 25, f.t("파이프", "pipes"), "f-note")
+    f.arrow("M91 45.5 V60")
+    f.text(87, 55, f.t("자식 프로세스", "child process"), "f-note", "end")
+
+
 FIGURES = {
     "touch-owner": touch_owner,
     "osk-shape": osk_shape,
     "osk-adjust": osk_adjust,
     "input-pad": input_pad,
+    "ime-processes": ime_processes,
 }

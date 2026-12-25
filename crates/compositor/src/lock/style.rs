@@ -102,6 +102,7 @@ impl Styles {
                 typed: m.panel.typed,
                 shake: m.panel.shake,
                 feedback: m.panel.feedback.clone(),
+                layout: m.panel.layout.clone(),
             };
             items = layout.items(form);
             if m.panel.reveal >= 1.0 {

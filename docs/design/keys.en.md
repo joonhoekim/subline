@@ -55,6 +55,7 @@ Every shell action goes through one action layer. Gestures, shortcuts, edge zone
 | Screenshot, window screenshot, pick a color ([Screen capture](capture.en.md)) | — | Print or Mod+Shift+S, Alt+Print or Mod+Shift+W, Mod+Shift+C |
 | Clipboard history ([Clipboard history](clipboard.en.md)) | — | Mod+V |
 | Symbols and emoji ([Symbols and emoji](symbols.en.md)) | — | Mod+. |
+| Next input language ([Languages and typing](languages.en.md#switching)) | Tap the language's name in the top bar | Mod+Shift+Space |
 | Convert to Hanja ([Hanja conversion](hanja.en.md)) | — | The Hanja key, Mod+Shift+. |
 | Power menu ([Power](power.en.md)) | The power button of the control center | Mod+Esc |
 | Turn the screen shader on and off ([Screen shaders](shaders.en.md)) | — | Ctrl+Alt+Shift+Esc (fixed) |

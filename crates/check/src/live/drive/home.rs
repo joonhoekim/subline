@@ -59,8 +59,8 @@ impl Live {
         }
         let all = self.home_apps()?.len();
         let state = self.state()?;
-        if state.osk_hangul {
-            return Err("the keys would compose Hangul".into());
+        if state.language.split([':', '@']).next() != Some("en") {
+            return Err(format!("the keys would type {}", state.language));
         }
         if state.control_center || state.notifications {
             return Err(format!(

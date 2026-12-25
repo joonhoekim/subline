@@ -218,11 +218,14 @@ pub struct ShellState {
     pub control_center: bool,
     pub notifications: bool,
     pub osk: bool,
-    /// The on-screen keyboard, and the physical one's built-in composition, type Hangul.
+    /// The input language typed in, one of `languages`.
     #[serde(default)]
-    pub osk_hangul: bool,
-    /// Where it types takes only keys (no text-input), so the keyboard shows Latin whatever
-    /// `osk_hangul` says.
+    pub language: String,
+    /// The input languages, in order, by id: `ko`, `vi:vni`.
+    #[serde(default)]
+    pub languages: Vec<String>,
+    /// Where it types takes only keys (no text-input), so the on-screen keyboard shows what the
+    /// language's layout types.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub osk_latin_only: bool,
     /// How much of the on-screen keyboard is in, in thousandths: following a finger that pulls it
@@ -432,6 +435,12 @@ pub struct ShellState {
     /// The Hanja list, while it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hanja: Option<HanjaState>,
+    /// How the conversion engine of the input language is, where it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineStage>,
+    /// A conversion engine's candidates, while there are any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidates: Option<CandidatesState>,
     /// Windows that asked for attention, by id, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attention: Vec<u64>,
@@ -786,6 +795,66 @@ pub struct HanjaRow {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub about: String,
     pub chosen: bool,
+    /// x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
+}
+
+/// A conversion engine; but for `Ready`, the language types its layout's letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EngineStage {
+    Off,
+    Starting,
+    Ready,
+    /// It is not installed, or was lost too often: until its language is chosen again.
+    Missing,
+    /// What was learned is being deleted.
+    Forgetting,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidatesState {
+    pub view: CandidatesView,
+    /// The list's page, from 1, and how many are known; the strip is one.
+    pub page: usize,
+    pub pages: usize,
+    /// The engine has more than it gave.
+    pub more: bool,
+    /// Those in sight.
+    pub rows: Vec<CandidateRow>,
+    /// What the user last asked of the engine for these, still unanswered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<CandidatesAsked>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CandidatesView {
+    /// By the text cursor.
+    List,
+    /// Over the on-screen keyboard's keys.
+    Strip,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CandidatesAsked {
+    /// The one with this id.
+    Pick(i32),
+    /// At least so many, from the first.
+    More(usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateRow {
+    pub id: i32,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// The key that picks it, if one does.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    pub focused: bool,
     /// x, y, width, height in logical pixels from the display's corner.
     pub rect: [i32; 4],
 }

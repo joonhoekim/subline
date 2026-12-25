@@ -3,8 +3,6 @@
 //! keys, a finger or the mouse. The app keeps the keyboard focus all along, and what it was
 //! typed is replaced through its text input, or with ⌫ where the app does not say what is there.
 
-mod list;
-
 use std::time::Duration;
 
 use smithay::{
@@ -13,34 +11,48 @@ use smithay::{
     reexports::calloop::timer::{TimeoutAction, Timer},
 };
 use subline_hanja::Candidate;
+use subline_ime::Item;
+use subline_ipc::{HanjaRow, HanjaState};
 use subline_osk_layout::code;
 
-use crate::{input::TextOwner, state::Subline};
-use list::Held;
+use crate::{
+    candidates::{Look, Provider},
+    input::TextOwner,
+    state::Subline,
+    text::{Face, Han},
+};
 
 /// The syllables of a word kept or read: the longest there are Hanja for.
 const LONGEST: usize = 12;
 
-/// Hanja conversion: the Hangul typed last, and the list while it is open.
+/// The numbered: rows of Hanja, or the characters across.
+const NUMBERED: usize = 9;
+const SYMBOL_ROWS: usize = 6;
+
+/// Hanja conversion: the Hangul typed last. The open list is in `Candidates`.
 #[derive(Default)]
 pub struct Hanja {
     /// The syllables typed one after another into the app up to its cursor, for one that does not
     /// tell its text. Forgotten at any other key, click or move of the focus.
     word: String,
-    list: Option<List>,
     /// Chosen, and typed once the app has done the ⌫ sent before it.
-    waiting: Option<String>,
+    waiting: Option<Waiting>,
+}
+
+struct Waiting {
+    text: String,
+    /// The text input it is for (`TextInputs::epoch`).
+    epoch: u64,
 }
 
 /// GTK handles text input as it comes and keys after it: text sent right behind ⌫ would be what
 /// they delete.
 const AFTER_BACKSPACE: Duration = Duration::from_millis(50);
 
-struct List {
+/// What an open list is of, and what choosing from it replaces.
+pub struct Found {
     items: Items,
-    chosen: usize,
     before: Before,
-    held: Option<Held>,
 }
 
 enum Items {
@@ -49,12 +61,68 @@ enum Items {
 }
 
 impl Items {
-    fn len(&self) -> usize {
+    fn look(&self) -> Look {
         match self {
-            Self::Words(words) => words.len(),
-            Self::Symbols(symbols) => symbols.len(),
+            Self::Words(_) => Look {
+                cols: 1,
+                numbered: true,
+                face: Face::Han(Han::Korean),
+                notes: Face::Shell,
+            },
+            Self::Symbols(_) => Look {
+                cols: NUMBERED,
+                numbered: true,
+                face: Face::Shell,
+                notes: Face::Shell,
+            },
         }
     }
+
+    fn rows(&self) -> usize {
+        match self {
+            Self::Words(_) => NUMBERED,
+            Self::Symbols(_) => SYMBOL_ROWS,
+        }
+    }
+
+    fn candidates(&self) -> Vec<Item> {
+        let item = |(index, (text, note))| Item {
+            id: index as i32,
+            text,
+            note,
+            label: String::new(),
+        };
+        match self {
+            Self::Words(words) => {
+                let words = words.iter().map(|w| (w.hanja.to_owned(), about(w)));
+                words.enumerate().map(item).collect()
+            }
+            Self::Symbols(symbols) => {
+                let symbols = symbols.iter().map(|c| (c.to_string(), String::new()));
+                symbols.enumerate().map(item).collect()
+            }
+        }
+    }
+}
+
+/// What a row says of a word: the meaning and reading of its character, or of each of them.
+fn about(word: &Candidate) -> String {
+    let one = word.hanja.chars().count() == 1;
+    let each = word.hanja.chars().zip(word.hangul.chars());
+    let told = each.map(
+        |(hanja, reading)| match subline_hanja::meaning(hanja, reading) {
+            None => reading.to_string(),
+            Some(meaning) if one => meaning.to_owned(),
+            // The first of several is enough to tell it by.
+            Some(meaning) => meaning
+                .split(',')
+                .next()
+                .unwrap_or(meaning)
+                .trim()
+                .to_owned(),
+        },
+    );
+    told.collect::<Vec<_>>().join(" · ")
 }
 
 /// The syllables in the app before the one being composed, and how they are taken back.
@@ -133,15 +201,16 @@ impl Subline {
         self.hanja_close();
     }
 
-    /// The Hanja waiting for ⌫ to be done goes to the app now.
+    /// The Hanja waiting for ⌫ to be done goes to the app now, unless its place is gone.
     fn hanja_finish(&mut self) {
-        if let Some(text) = self.hanja.waiting.take() {
-            self.text_inputs.send(&text, "");
+        let waiting = self.hanja.waiting.take();
+        if let Some(waiting) = waiting.filter(|w| w.epoch == self.text_inputs.epoch()) {
+            self.text_inputs.send(&waiting.text, "");
         }
     }
 
     fn hanja_close(&mut self) {
-        if self.hanja.list.take().is_some() {
+        if self.candidates.hanja_close().is_some() {
             self.request_redraw();
         }
     }
@@ -149,7 +218,7 @@ impl Subline {
     /// The Hanja key: opens the list for what is before the cursor, or closes it. Whether the key
     /// is the shell's: where nothing is typed into it is the app's.
     pub fn hanja_toggle(&mut self) -> bool {
-        if self.hanja.list.is_some() {
+        if self.candidates.hanja().is_some() {
             self.hanja_close();
             return true;
         }
@@ -160,13 +229,11 @@ impl Subline {
             return false;
         }
         self.hanja_finish();
-        if let Some((items, before)) = self.hanja_found() {
-            self.hanja.list = Some(List {
-                items,
-                chosen: 0,
-                before,
-                held: None,
-            });
+        if let Some(found) = self.hanja_found() {
+            let Found { items, .. } = &found;
+            let (look, rows, list) = (items.look(), items.rows(), items.candidates());
+            self.candidates
+                .open(Provider::Hanja(found), look, list, rows);
             self.request_redraw();
         }
         true
@@ -177,38 +244,44 @@ impl Subline {
         self.text_owner() == TextOwner::Builtin && self.typing() && self.hanja_found().is_some()
     }
 
-    fn hanja_found(&self) -> Option<(Items, Before)> {
+    fn hanja_found(&self) -> Option<Found> {
         if self.text_input_secret() {
             return None;
         }
-        let composing = self.osk.composed();
+        let composing = self.languages.composed();
         if let Some(jamo) = composing.chars().next().filter(|c| !is_syllable(*c)) {
             let symbols = subline_hanja::symbols(jamo);
             let before = Before::Typed(String::new());
-            return (!symbols.is_empty()).then_some((Items::Symbols(symbols), before));
+            return (!symbols.is_empty()).then_some(Found {
+                items: Items::Symbols(symbols),
+                before,
+            });
         }
         let before = Before::of(&self.hanja.word, self.text_inputs.text_before());
         let words = subline_hanja::before(&format!("{}{composing}", before.text()));
-        (!words.is_empty()).then_some((Items::Words(words), before))
+        (!words.is_empty()).then_some(Found {
+            items: Items::Words(words),
+            before,
+        })
     }
 
     /// A pressed key while the list is open.
     pub fn hanja_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> HanjaKey {
-        if self.hanja.list.is_none() || crate::osk::is_modifier(evdev) {
+        let Some((at, count)) = self.candidates.hanja() else {
+            return HanjaKey::Pass;
+        };
+        if crate::osk::is_modifier(evdev, sym) {
             return HanjaKey::Pass;
         }
         if mods.ctrl || mods.alt || mods.logo || mods.shift {
             self.hanja_close();
             return HanjaKey::Pass;
         }
-        let Some(shape) = self.hanja_shape() else {
+        let Some(shape) = self.candidates_shape() else {
             self.hanja_close();
             return HanjaKey::Pass;
         };
-        let Some(list) = &mut self.hanja.list else {
-            return HanjaKey::Pass;
-        };
-        let (at, last) = (list.chosen, list.items.len() - 1);
+        let last = count - 1;
         // By where the key is, as the letters are: a layout may have other characters there.
         let digit = match evdev {
             2..=10 => Some(evdev as usize - 2),
@@ -223,7 +296,7 @@ impl Subline {
                 None => HanjaKey::Taken,
             };
         }
-        list.chosen = match sym {
+        let chosen = match sym {
             Keysym::Return | Keysym::KP_Enter => return HanjaKey::Pick(at),
             Keysym::Escape => {
                 self.hanja_close();
@@ -245,17 +318,18 @@ impl Subline {
                 return HanjaKey::Pass;
             }
         };
+        self.candidates.choose(chosen);
         self.request_redraw();
         HanjaKey::Taken
     }
 
     /// Types candidate `index` in the place of its Hangul.
     pub fn hanja_pick(&mut self, index: usize) {
-        let Some(List { items, before, .. }) = self.hanja.list.take() else {
+        let Some(Found { items, before }) = self.candidates.hanja_close() else {
             return;
         };
         self.request_redraw();
-        let composing = !self.osk.composed().is_empty();
+        let composing = !self.languages.composed().is_empty();
         let (text, taken) = match items {
             Items::Words(words) => match words.get(index) {
                 Some(c) => (c.hanja.to_owned(), c.hangul.chars().count()),
@@ -267,7 +341,7 @@ impl Subline {
             },
         };
         // The syllable composed is in no text yet: it goes with its preedit.
-        self.osk.compose_drop();
+        self.languages.drop_composed();
         let taken = taken - usize::from(composing);
         self.hanja.word.clear();
         match before {
@@ -285,7 +359,8 @@ impl Subline {
                     self.osk_send(code::BACKSPACE, KeyState::Pressed);
                     self.osk_send(code::BACKSPACE, KeyState::Released);
                 }
-                self.hanja.waiting = Some(text);
+                let epoch = self.text_inputs.epoch();
+                self.hanja.waiting = Some(Waiting { text, epoch });
                 let timer = Timer::from_duration(AFTER_BACKSPACE);
                 let _ = self.loop_handle.insert_source(timer, |_, _, state| {
                     state.hanja_finish();
@@ -294,6 +369,23 @@ impl Subline {
                 });
             }
         }
+    }
+
+    /// The open list, for IPC.
+    pub fn hanja_state(&self) -> Option<HanjaState> {
+        self.candidates.hanja()?;
+        let shown = self.candidates_shown()?;
+        let rows = shown.rows.into_iter().map(|row| HanjaRow {
+            text: row.text,
+            about: row.note,
+            chosen: row.focused,
+            rect: row.rect,
+        });
+        Some(HanjaState {
+            page: shown.page,
+            pages: shown.pages,
+            rows: rows.collect(),
+        })
     }
 }
 
