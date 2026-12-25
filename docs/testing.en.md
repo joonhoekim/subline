@@ -145,7 +145,8 @@ tools/vm.sh drm-check             # the DRM check in a VM without a window
 - The first time downloads about 650 MB to make the VM. After that it is up some 20 seconds after the cargo build. The build is always done in the nix dev shell.
 - While the pointer is over the window, keys go to the VM, Super included; off it they come back. Touch is passed on too, but a gesture that starts at the edge of the screen is taken by the session outside first. The VM's resolution follows the window's size.
 - The user is `dev` and so is the password (for the lock screen). Where the host is NixOS, its apps are in home too. Settings and logins are the VM's own.
-- ssh is reachable only on this computer's 127.0.0.1, with a key made in `target/vm`.
+- ssh is reachable only on this computer's 127.0.0.1, with a key made for it.
+- Its disk, key and logs are in `$XDG_STATE_HOME/subline/vm`, so they stay when `target` is deleted. Several checkouts share the one VM.
 - Not there: sound, sensors, battery, backlight, pen. Frame pacing and latency also differ from the device, so the last look at how it feels is [on the device](#putting-a-build-into-my-session-without-installing).
 - With its window on a screen without a GPU (a software renderer), QEMU may crash.
 

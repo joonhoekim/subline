@@ -12,12 +12,12 @@
 #   tools/vm.sh drm-check [args of tools/drm-check.sh]
 #                              the DRM check in a machine of its own, without a window
 # While the pointer is over the window the machine has the keyboard, Super included. What it keeps
-# (disk, key, logs) is in target/vm.
+# (disk, key, logs) is in $XDG_STATE_HOME/subline/vm; the DRM check starts from nothing, in target.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-STATE=$ROOT/target/vm
-KEY=$ROOT/target/vm/key
+STATE=${XDG_STATE_HOME:-$HOME/.local/state}/subline/vm
+KEY=$STATE/key
 
 alive() { [[ -f $STATE/pid ]] && kill -0 "$(cat "$STATE/pid")" 2>/dev/null; }
 
