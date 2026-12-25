@@ -150,6 +150,7 @@ programs.subline = {
 
 ## 어디서든 같은 것
 
+- `sl`은 `subline`의 짧은 이름이다. `sl msg help`로 IPC 명령을 본다. Debian 설치 스크립트는 이미 있는 `/usr/local/bin/sl`을 덮어쓰지 않는다.
 - 데이터는 XDG 규칙으로 찾는다: 앱·아이콘·소리·세션 목록은 `$XDG_DATA_DIRS`, 사용자 목록은 NSS, 시간대는 `$TZDIR`.
 - 터미널은 `$TERMINAL` → `xdg-terminal-exec` → 설치된 알려진 터미널([키보드와 단축키](design/keys.md)).
 - 바깥 도구는 PATH에서 찾고 없으면 그 기능만 빠진다: xwayland-satellite(X11 앱), wf-recorder(화면 녹화), iio-sensor-proxy(자동 회전), pw-play(소리), wpctl(음량), gsettings(앱 강조색).

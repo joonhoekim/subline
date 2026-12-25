@@ -99,6 +99,8 @@ rustPlatform.buildRustPackage {
   dontWrapGApps = true;
 
   postInstall = ''
+    install -Dm755 tools/session/sl $out/bin/sl
+    substituteInPlace $out/bin/sl --replace-fail "exec subline " "exec $out/bin/subline "
     install -Dm755 tools/session/subline-session $out/bin/subline-session
     substituteInPlace $out/bin/subline-session --replace-fail "exec subline " "exec $out/bin/subline "
     install -Dm644 tools/session/subline.desktop $out/share/wayland-sessions/subline.desktop

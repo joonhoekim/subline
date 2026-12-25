@@ -108,6 +108,11 @@ install_all() {
     done <<FILES
 $files
 FILES
+    if [ ! -e /usr/local/bin/sl ] && [ ! -L /usr/local/bin/sl ]; then
+        sudo install -m 755 "$here/sl" /usr/local/bin/sl
+    elif ! cmp -s "$here/sl" /usr/local/bin/sl; then
+        echo "keeping the existing /usr/local/bin/sl; use subline instead"
+    fi
     while read -r link target; do
         [ -z "$link" ] || [ "$(readlink "$engines/$link")" = "$target" ] || {
             sudo install -d -m 755 "$(dirname "$engines/$link")"
@@ -202,6 +207,9 @@ uninstall() {
     done <<FILES
 $files
 FILES
+    if [ ! -L /usr/local/bin/sl ] && cmp -s "$here/sl" /usr/local/bin/sl; then
+        sudo rm -f /usr/local/bin/sl
+    fi
     sudo rm -rf "$engines"
     sudo rmdir --ignore-fail-on-non-empty /usr/local/share/subline 2>/dev/null || true
     touchpads_again

@@ -150,6 +150,7 @@ The package contains the conversion engines and dictionaries of Japanese and Chi
 
 ## The same everywhere
 
+- `sl` is short for `subline`. Run `sl msg help` to list the IPC commands. The Debian installer leaves an existing `/usr/local/bin/sl` alone.
 - Data is found by the XDG rules: apps, icons, sounds and the session list from `$XDG_DATA_DIRS`, the user list from NSS, time zones from `$TZDIR`.
 - The terminal is `$TERMINAL` → `xdg-terminal-exec` → an installed known terminal ([Keyboard and shortcuts](design/keys.en.md)).
 - Outside tools are found in PATH, and when one is missing only its feature is missing: xwayland-satellite (X11 apps), wf-recorder (screen recording), iio-sensor-proxy (automatic rotation), pw-play (sound), wpctl (volume), gsettings (accent color for apps).
