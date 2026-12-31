@@ -84,21 +84,28 @@ impl Remote {
         self.flush();
     }
 
+    pub fn by(&mut self, dx: f64, dy: f64) {
+        let t = self.tick();
+        self.pointer.motion(t, dx, dy);
+        self.pointer.frame();
+        self.flush();
+    }
+
+    pub fn button(&mut self, button: u32, state: wl_pointer::ButtonState) {
+        let t = self.tick();
+        self.pointer.button(t, button, state);
+        self.pointer.frame();
+        self.flush();
+    }
+
     pub fn click(&mut self) {
         self.press(0x110);
     }
 
     /// An evdev button down and up.
     pub fn press(&mut self, button: u32) {
-        for state in [
-            wl_pointer::ButtonState::Pressed,
-            wl_pointer::ButtonState::Released,
-        ] {
-            let t = self.tick();
-            self.pointer.button(t, button, state);
-            self.pointer.frame();
-        }
-        self.flush();
+        self.button(button, wl_pointer::ButtonState::Pressed);
+        self.button(button, wl_pointer::ButtonState::Released);
     }
 
     /// Evdev codes held down in order, then let go the other way.

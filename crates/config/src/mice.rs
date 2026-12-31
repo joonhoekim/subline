@@ -97,11 +97,12 @@ impl std::fmt::Display for Press {
 }
 
 /// The knobs a mouse can have its own value of, in the order they are shown.
-pub const OWN: [&str; 5] = [
+pub const OWN: [&str; 6] = [
     "mouse.speed",
     "mouse.accel_profile",
     "mouse.natural_scroll",
     "mouse.scroll_factor",
+    "mouse.middle_pan",
     "mouse.left_handed",
 ];
 
@@ -397,6 +398,24 @@ buttons = { side = "overview", extra = "click:middle", task = "none" }
                 Press::Bound(Bound::Unbind),
             ]
         );
+    }
+
+    #[test]
+    fn middle_pan_is_off_by_default_and_can_be_overridden_per_mouse() {
+        assert!(!Settings::default().flag("mouse.middle_pan"));
+        let text = "version = 1\n[mouse]\nmiddle_pan = true\n";
+        let mut mouse = Mouse::new("Trackball");
+        mouse.values.insert("mouse.middle_pan", Value::Bool(false));
+        let edited = edit(text, &[mouse]).unwrap();
+        let (s, warnings) = Settings::parse(&edited);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!s.mouse_knobs("Trackball").flag("mouse.middle_pan"));
+        assert!(s.mouse_knobs("Another").flag("mouse.middle_pan"));
+
+        let restored = edit(&edited, &[]).unwrap();
+        let (s, warnings) = Settings::parse(&restored);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(s.mouse_knobs("Trackball").flag("mouse.middle_pan"));
     }
 
     #[test]

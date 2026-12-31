@@ -101,6 +101,7 @@ Windows와 macOS 파일은 형식의 규격에 맞춰 만들고, 실제 기기�
 name = "Logitech MX Master 3"
 speed = 0.3
 natural_scroll = true
+middle_pan = true
 cursor = "cat"
 buttons = { side = "overview", extra = "click:middle" }
 ```

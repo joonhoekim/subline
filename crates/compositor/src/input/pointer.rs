@@ -37,9 +37,14 @@ impl Subline {
     ) where
         I::Device: 'static,
     {
+        let device = event.device();
+        self.cursor_of_mouse(&super::devices::mouse_name(&device));
         let Some(pos) = self.output_position(&event) else {
             return;
         };
+        if self.pan_motion(&device, super::pan::Motion::To(pos), event.time()) {
+            return;
+        }
         self.pointer_moved(pos, event.time());
     }
 
@@ -162,6 +167,7 @@ impl Subline {
     }
 
     pub(super) fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
+        self.end_pan(None, time);
         self.cursor.moved(self.monotonic());
         self.input.pen.shows_cursor = false;
         let pointer = self.seat.get_pointer().unwrap();
@@ -334,11 +340,24 @@ impl Subline {
     /// A press goes to the display under the pointer first; on its top bar it does what a tap at
     /// the top edge there does.
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        self.pointer_button_from(button, state, time, None);
+    }
+
+    pub(super) fn pointer_button_from(
+        &mut self,
+        button: u32,
+        state: ButtonState,
+        time: InputTime,
+        pan_device: Option<&str>,
+    ) {
         self.cursor.used(self.monotonic());
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
         tracing::debug!(?state, ?at, "pointer button");
         let pressed = state == ButtonState::Pressed;
+        if pressed {
+            self.end_pan(None, time);
+        }
         if self.floating_button(button, pressed) {
             return;
         }
@@ -433,7 +452,17 @@ impl Subline {
             // The button goes where the click lands, whatever the pointer last entered.
             self.pointer_retarget();
             self.field_untold();
+            if let Some(device) = pan_device
+                && self.start_pan(device, time)
+            {
+                return;
+            }
         }
+        self.send_pointer_button(button, state, time);
+    }
+
+    pub(super) fn send_pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let pointer = self.seat.get_pointer().unwrap();
         pointer.button(
             self,
             &ButtonEvent {

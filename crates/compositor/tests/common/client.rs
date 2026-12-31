@@ -126,10 +126,13 @@ pub struct TouchLog {
 pub struct PointerLog {
     /// Buttons pressed.
     pub buttons: AtomicU32,
+    pub button_events: std::sync::Mutex<Vec<(u32, wl_pointer::ButtonState)>>,
     /// Wheel events.
     pub scrolls: AtomicU32,
     /// How far they scrolled down, all told, in thousandths of a pixel.
     pub scrolled: std::sync::atomic::AtomicI64,
+    /// Horizontal deltas in pixels, with None for an axis stop.
+    pub horizontal_scrolls: std::sync::Mutex<Vec<Option<f64>>>,
     /// Scroll frames said to be a finger's, and scrolls a finger's lift ended.
     pub finger_scrolls: AtomicU32,
     pub scroll_stops: AtomicU32,
@@ -1175,13 +1178,22 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
     ) {
         match event {
             wl_pointer::Event::Button {
-                state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed),
+                state: wayland_client::WEnum::Value(action),
+                button,
                 serial,
                 ..
             } => {
-                state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
-                state.pressed();
-                state.move_from(serial);
+                state
+                    .pointer
+                    .button_events
+                    .lock()
+                    .unwrap()
+                    .push((button, action));
+                if action == wl_pointer::ButtonState::Pressed {
+                    state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
+                    state.pressed();
+                    state.move_from(serial);
+                }
             }
             wl_pointer::Event::Enter {
                 surface_x,
@@ -1208,6 +1220,13 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
                         frame.map_or(0.0, |f| f.1) + value,
                         frame.is_some_and(|f| f.2),
                     ));
+                } else if axis == wayland_client::WEnum::Value(wl_pointer::Axis::HorizontalScroll) {
+                    state
+                        .pointer
+                        .horizontal_scrolls
+                        .lock()
+                        .unwrap()
+                        .push(Some(value));
                 }
             }
             wl_pointer::Event::Frame => {
@@ -1219,6 +1238,12 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
                 axis_source: wayland_client::WEnum::Value(wl_pointer::AxisSource::Finger),
             } => {
                 state.pointer.finger_scrolls.fetch_add(1, Ordering::Relaxed);
+            }
+            wl_pointer::Event::AxisStop {
+                axis: wayland_client::WEnum::Value(wl_pointer::Axis::HorizontalScroll),
+                ..
+            } => {
+                state.pointer.horizontal_scrolls.lock().unwrap().push(None);
             }
             wl_pointer::Event::AxisStop {
                 time,

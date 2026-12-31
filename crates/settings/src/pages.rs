@@ -412,13 +412,7 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group {
                 title: || tr!("keyboard-mouse"),
-                keys: &[
-                    "mouse.speed",
-                    "mouse.accel_profile",
-                    "mouse.natural_scroll",
-                    "mouse.scroll_factor",
-                    "mouse.left_handed",
-                ],
+                keys: &subline_config::mice::OWN,
             },
             Group {
                 title: || tr!("keyboard-touchpad"),

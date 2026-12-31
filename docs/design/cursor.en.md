@@ -101,6 +101,7 @@ One `[[mouse.devices]]` table is one mouse. The name is the one the device repor
 name = "Logitech MX Master 3"
 speed = 0.3
 natural_scroll = true
+middle_pan = true
 cursor = "cat"
 buttons = { side = "overview", extra = "click:middle" }
 ```

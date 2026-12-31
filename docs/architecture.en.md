@@ -354,6 +354,8 @@ If a grab disappears while holding a key, the release of that key goes to the ap
 
 **Pointer**: whose it is under the pointer is asked in the same claim order as touch (`shell_surface_at`, and `covers`, which does not change state). If it is the shell's, the left button is imitated as a finger, and the wheel and the right button are taken by that surface or by no one (they do not go to the window below).
 
+**Middle-button scrolling** applies `mouse.middle_pan` only when the mouse has no explicit mapping for its middle button. Releasing without dragging sends a middle click. Dragging converts mouse motion into scroll events while keeping the pointer coordinates fixed.
+
 **Touchpad**: `Touchpad` of `subline-gesture` turns libinput's swipes and pinches into the recognizer's output and sends them down the same path as three and four fingers on the screen. The rest goes to apps through pointer-gestures.
 
 **Continuing a scroll at the edge** is done inside the pointer's scroll path. The finger's position is read, only while the setting is on, from the touchpad's event node, read-only and beside libinput. logind does not hand out the same device twice in one session, so the node is opened directly, and the permission is a udev rule that gives `uaccess` to touchpads only (`tools/session/71-subline-touchpad.rules`).

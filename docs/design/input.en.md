@@ -132,6 +132,12 @@ Pointer devices are configured separately per kind: `mouse.*` and `touchpad.*`. 
 - Scroll speed (`scroll_factor`) does not exist in libinput, so subline multiplies the amount of axis events. Finger source belongs to the touchpad, and the rest to the mouse.
 - The three- and four-finger gestures of the touchpad are in [Gestures](gestures.en.md).
 
+### Scrolling with the middle mouse button
+
+With `mouse.middle_pan` enabled (default `false`), a middle click still works as usual. Hold the middle button and drag to move the content in the same direction as the mouse. The pointer stays in place, and scrolling stops when the mouse stops.
+
+This can conflict with an app's own middle-button drag, so you can turn it on or off [per mouse](cursor.en.md#settings-per-mouse). An explicit `buttons.middle` mapping takes precedence.
+
 ### Continuing a scroll at the edge
 
 With `touchpad.edge_continue` (off by default) on, when a two-finger scroll stops at the touchpad edge it was heading for, the scroll continues at a constant speed until a finger lifts or clearly moves. It is for viewing a long terminal history or a long page with a small touchpad. So the standard is that it is slow enough to read along and ends where it stops without jumping.

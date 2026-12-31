@@ -1513,6 +1513,12 @@
         "ko": "설정과 꾸미기",
         "step": [
           {
+            "en": "You can turn on “Pan with the Middle Button” for each mouse. Middle clicks still work. Hold the middle button and drag to move the content with the mouse while the pointer stays in place. Leave this off if you use middle-button drags in an app.",
+            "id": "middle-pan",
+            "ko": "마우스마다 ‘휠 버튼으로 드래그해 스크롤’을 켤 수 있어요. 가운데 클릭은 그대로예요. 휠 버튼을 누른 채 끌면 포인터는 제자리에 있고 내용이 마우스를 따라 움직여요. 앱에서 가운데 버튼으로 드래그할 때는 이 기능을 꺼 두세요.",
+            "read": true
+          },
+          {
             "en": "Looks, feel and the rest are changed in the settings app. You can take this tour again any time from its Tour page there.",
             "id": "where",
             "ko": "모양 묶음과 손맛 같은 것은 설정 앱에서 바꿔요. 이 둘러보기도 설정 앱의 둘러보기 페이지에서 언제든 다시 할 수 있어요.",

@@ -348,6 +348,7 @@ pub static KNOBS: &[Knob] = &[
     flag("mouse.natural_scroll", || tr!("setting-mouse-natural-scroll"), false, || tr!("setting-mouse-natural-scroll-about")),
     flag("mouse.left_handed", || tr!("setting-mouse-left-handed"), false, || tr!("setting-mouse-left-handed-about")),
     number("mouse.scroll_factor", || tr!("setting-mouse-scroll-factor"), 1.0, 0.1, 5.0, Unit::Times, || tr!("setting-mouse-scroll-factor-about")),
+    flag("mouse.middle_pan", || tr!("setting-mouse-middle-pan"), false, || tr!("setting-mouse-middle-pan-about")),
     choice("touchpad.accel_profile", || tr!("setting-touchpad-accel-profile"), &["adaptive", "flat"], "adaptive", || tr!("setting-touchpad-accel-profile-about")),
     number("touchpad.speed", || tr!("setting-touchpad-speed"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-touchpad-speed-about")),
     flag("touchpad.natural_scroll", || tr!("setting-touchpad-natural-scroll"), true, || tr!("setting-touchpad-natural-scroll-about")),

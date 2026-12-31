@@ -7,6 +7,7 @@ mod edge_continue;
 mod keyboard;
 mod lag;
 mod mouse;
+mod pan;
 mod pointer;
 mod switch;
 mod synthetic;
@@ -15,7 +16,9 @@ mod touch;
 mod touchpad;
 
 use smithay::{
-    backend::input::{Event, InputBackend, InputEvent, PointerButtonEvent, PointerMotionEvent},
+    backend::input::{
+        Event, InputBackend, InputEvent, InputTime, PointerButtonEvent, PointerMotionEvent,
+    },
     utils::{Logical, Point},
 };
 
@@ -64,6 +67,7 @@ pub struct Input {
     pub lag: Lag,
     /// Mouse buttons down that do what the settings give them.
     pub mouse_held: Vec<mouse::Held>,
+    pan: Option<pan::Pan>,
 }
 
 /// Whether the event says the person is there: a press, a touch, the pointer moving. Lifts and
@@ -193,6 +197,7 @@ impl Subline {
         let off = self.power.display_off;
         if off {
             self.end_floating_grab();
+            self.end_pan(None, InputTime::from_micros(self.input_now()));
         }
         if wakes(&event) && !(off && !self.touch_wakes(&event)) {
             self.power_input();
@@ -213,16 +218,22 @@ impl Subline {
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(event, off),
             InputEvent::PointerMotionAbsolute { event } => {
-                self.mouse_moves(&devices::mouse_name(&event.device()));
                 self.pointer_motion_absolute::<I>(event);
             }
             InputEvent::PointerMotion { event } => {
-                self.mouse_moves(&devices::mouse_name(&event.device()));
-                self.pointer_by(event.delta(), event.delta_unaccel(), event.time())
+                let device = event.device();
+                self.cursor_of_mouse(&devices::mouse_name(&device));
+                if !self.pan_motion(&device, pan::Motion::By(event.delta()), event.time()) {
+                    self.pointer_by(event.delta(), event.delta_unaccel(), event.time())
+                }
             }
             InputEvent::PointerButton { event } => {
-                let mouse = devices::mouse_name(&event.device());
-                self.mouse_button(&mouse, event.button_code(), event.state(), event.time());
+                self.mouse_button(
+                    &event.device(),
+                    event.button_code(),
+                    event.state(),
+                    event.time(),
+                );
             }
             InputEvent::PointerAxis { event } => self.pointer_axis_event::<I>(event),
             InputEvent::TouchDown { event } => self.touch_down::<I>(event),
