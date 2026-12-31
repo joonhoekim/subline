@@ -388,6 +388,9 @@ impl Subline {
             self.dnd_cancel();
             return Some(Press::Taken);
         }
+        if sym == Keysym::Escape && self.end_floating_grab() {
+            return Some(Press::Taken);
+        }
         None
     }
 

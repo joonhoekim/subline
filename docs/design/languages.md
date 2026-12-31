@@ -50,7 +50,7 @@
 
 | 하는 것 | 결과 |
 | --- | --- |
-| `Mod+Shift+Space`(`next-language` 동작) | 목록의 다음 언어 |
+| `Mod+Ctrl+Space`(`next-language` 동작) | 목록의 다음 언어 |
 | 언어 키: 한/영, 일본어 키보드의 半角/全角 | 방금 전에 쓰던 언어와 오간다 |
 | 화상 키보드의 언어 키 | 목록의 다음 언어. 길게 누르면 목록이 뜬다 |
 | `subline msg language ko` | 그 언어 |

@@ -32,6 +32,10 @@
       "en": "Edge zones by keys",
       "ko": "키보드로 엣지 구역 고르기"
     },
+    "floating-terminal": {
+      "en": "Open floating terminal",
+      "ko": "터미널을 타일 위에 띄우기"
+    },
     "focus-default-cell": {
       "en": "Switch to the default cell",
       "ko": "기본 칸으로"
@@ -191,6 +195,10 @@
     "toggle-drawer": {
       "en": "Drawer out or away",
       "ko": "서랍 열고 닫기"
+    },
+    "toggle-floating": {
+      "en": "Toggle floating",
+      "ko": "창을 띄우거나 타일로 되돌리기"
     },
     "toggle-fullscreen": {
       "en": "Toggle fullscreen",
@@ -435,6 +443,10 @@
       "terminal"
     ],
     [
+      "Mod+Shift+Return",
+      "floating-terminal"
+    ],
+    [
       "Mod+E",
       "spawn:xdg-open ~"
     ],
@@ -448,6 +460,10 @@
     ],
     [
       "Mod+Shift+Space",
+      "toggle-floating"
+    ],
+    [
+      "Mod+Ctrl+Space",
       "next-language"
     ],
     [
@@ -1037,10 +1053,10 @@
         "ko": "공간",
         "step": [
           {
-            "en": "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. The picture is this display's grid. How many cells it has is set on the settings app's Grid page.",
+            "en": "Each display has a grid divided into cells. By default, new windows open in tiles that divide the current cell. The picture shows this display's grid. You can change the number of cells on the Grid page in settings.",
             "figure": "space",
             "id": "why",
-            "ko": "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 격자 페이지에서 바꿀 수 있어요.",
+            "ko": "디스플레이마다 격자가 있고, 격자는 칸으로 나뉘어요. 기본으로 새 창은 지금 칸을 나눈 타일에 열려요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 격자 페이지에서 바꿀 수 있어요.",
             "read": true
           },
           {
@@ -1171,6 +1187,16 @@
             "en": "Once more, and the cell is split the way it was, its tiles laid out afresh. Each cell has its own way.",
             "id": "mode-back",
             "ko": "한 번 더 하면 아까의 방식으로 돌아와요. 타일은 그 방식대로 다시 놓여요. 방식은 칸마다 따로예요."
+          },
+          {
+            "action": "toggle-floating",
+            "en": "Float the current window and the remaining tiles fill its space. Press again to put it back. Open a floating terminal to keep the tiles at their current sizes. Floating windows stay visible when you click another tile and disappear when you switch cells.",
+            "id": "floating",
+            "ko": "지금 창을 타일 위에 띄우면 남은 타일이 빈자리를 채워요. 한 번 더 누르면 원래 자리로 돌아와요. 터미널을 처음부터 띄우면 타일 크기는 그대로예요. 다른 타일을 눌러도 띄운 창은 계속 보이고, 다른 칸으로 가면 사라져요.",
+            "read": true,
+            "with": [
+              "floating-terminal"
+            ]
           },
           {
             "action": "focus-down",

@@ -386,11 +386,24 @@ impl Subline {
             return None;
         }
         let cell = self.layout().current_cell();
+        if self
+            .window_at(pos)
+            .as_ref()
+            .is_some_and(crate::floating::is_floating)
+            || self
+                .desk()
+                .scene
+                .comings
+                .iter()
+                .any(|c| c.floating && c.rect.to_f64().contains(pos))
+        {
+            return None;
+        }
         let origin = self.desk().scene.grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM).max(self.layout().gaps().tile as f64) / 2.0;
         let layout = self.layout();
         layout
-            .seams(cell)
+            .seams_with(cell, |t| self.floating.rect(t).is_some())
             .into_iter()
             .filter_map(|seam| {
                 let (from, to) = layout.seam_span(&seam);
@@ -452,7 +465,12 @@ impl Subline {
                 let tile = self.desk().scene.grid_cells.get(cell).and_then(|c| {
                     let layout = self.layout();
                     let at = pos - c.loc.to_f64();
-                    let part = layout.part_at(cell, at.x.floor() as i32, at.y.floor() as i32)?;
+                    let part = layout.part_at_with(
+                        cell,
+                        at.x.floor() as i32,
+                        at.y.floor() as i32,
+                        |t| self.floating.rect(t).is_some(),
+                    )?;
                     layout.cells().get(cell)?.windows().get(part).cloned()
                 });
                 let Some(stamp) = CellStamp::of(self.layout(), cell) else {
@@ -1353,7 +1371,10 @@ impl Tiles {
         let seam = match kind {
             SeamKind::Split(_) => scene
                 .layout
-                .seams(cell)
+                .seams_with(cell, |t| match t {
+                    Tile::Window(w) => crate::floating::is_floating(w),
+                    Tile::Coming(id) => scene.comings.iter().any(|c| c.id == *id && c.floating),
+                })
                 .into_iter()
                 .find(|s| s.kind == kind)?,
             SeamKind::Fixed => held?,

@@ -362,6 +362,7 @@ impl Overview {
                     };
                     subline_ipc::Window {
                         id: *id,
+                        floating: carded.floating,
                         app_id: Some(carded.app.clone()),
                         title: Some(carded.name.clone()),
                     }

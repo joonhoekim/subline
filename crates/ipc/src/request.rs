@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Action, PadLogCommand, PerfCommand};
 
-/// Where a window goes: a cell of a grid, or an edge zone's drawer. Numbers count from 1.
+/// Where a window goes. Grid numbers count from 1.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Place {
+    /// Floating in the cell at hand, for `open` only.
+    Floating,
     /// Grid `grid`'s cell at `cell`, else the cell the grid is on; a grid there is not yet is
     /// made.
     Cell {
@@ -219,7 +221,8 @@ pub enum Request {
     ForgetTyping,
     /// Opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`,
     /// `spawn:<command>`) at `place`, else where its binding would; answered at once with the id
-    /// its window will have. A place moves no display's view and not the keyboard.
+    /// its window will have. Only a grid or drawer target leaves the view and keyboard alone
+    /// regardless of `launch.raise`.
     Open {
         opens: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

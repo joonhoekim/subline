@@ -247,6 +247,7 @@ enum Arrival {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Carded {
     pub id: u64,
+    pub floating: bool,
     /// The app, as its window will be told of: its id and name.
     pub app: String,
     pub name: String,
@@ -326,6 +327,8 @@ enum Raise {
 pub enum Target {
     /// The cell at hand, as a binding opens it.
     AtHand,
+    /// Above the tiles of the cell at hand.
+    Floating,
     /// A grid's cell, else the cell the grid is on.
     Cell {
         grid: usize,
@@ -368,19 +371,18 @@ impl Subline {
         self.launch_command(child, card, Raise::AsSet)
     }
 
-    /// `command` started for `open`, its window awaited at `target`: the id the window will
-    /// have. At a place, it gets no activation token: with one, its window would ask to come
-    /// forward and be gone to.
+    /// Start `command` for `open` and return the id its window will have. A grid or drawer
+    /// target gets no activation token so the window cannot use it to take focus.
     pub fn launch_into(&mut self, command: &str, target: Target) -> Option<u64> {
         tracing::info!(command, "launch: open");
         let child = self.launched.output.shell(command);
         let id = crate::state::tile_id();
         let raise = match target {
-            Target::AtHand => Raise::AsSet,
+            Target::AtHand | Target::Floating => Raise::AsSet,
             Target::Cell { .. } | Target::Drawer(_) => Raise::Never,
         };
         let coming = match target {
-            Target::AtHand | Target::Cell { .. } => Some(id),
+            Target::AtHand | Target::Floating | Target::Cell { .. } => Some(id),
             Target::Drawer(_) => None,
         };
         let Spawned {
@@ -393,7 +395,7 @@ impl Subline {
                 self.drawer_await(i, id, pid, LAUNCH_WAIT);
                 return Some(id);
             }
-            Target::AtHand => (self.grid_at_hand(), None),
+            Target::AtHand | Target::Floating => (self.grid_at_hand(), None),
             Target::Cell { grid, cell } => (grid, cell),
         };
         let card = self.app_card(subline_layout::session::program(command));
@@ -410,6 +412,9 @@ impl Subline {
             grow: None,
         });
         self.coming_timer(LAUNCH_WAIT);
+        if matches!(target, Target::Floating) {
+            self.floating.start(id);
+        }
         self.tile_place(Tile::Coming(id), grid, cell);
         let layout = self.layout();
         let shown = grid == self.grid_at_hand()

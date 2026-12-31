@@ -11,7 +11,7 @@ subline's answer is a grid. This document covers where that answer came from. Th
 ![A 3×3 grid. The middle cell is the current screen, and that cell is split into two tiles. The other cells have tiles of their own.](../figures/grid.svg)
 
 - One screen is one cell. The cells are laid out in a grid such as 3×3. It is the workspaces of other desktops spread out in rows and columns.
-- A new window becomes a tile that divides the current cell. Windows do not overlap and do not float.
+- By default a new window becomes a tile that divides the current cell. Tiles do not overlap.
 - A three-finger swipe pulls the next cell out, following the fingers. Swipe all the way and the view moves over, let go halfway and it springs back. Peeking at what is next door is the main use of this gesture.
 - Putting four fingers down pulls the camera back and the grid comes into view ([Overview](overview.en.md)).
 
@@ -38,7 +38,7 @@ There is a bigger question than floating or tiling. Does what the user has not t
 - Automatic tiling is disorienting at first not because it is tiling but because the whole screen is laid out again every time a window opens.
 - In niri the system does the placing, and yet a new window does not change the size or place of other windows. So it is as stable as floating and nothing overlaps.
 
-subline makes this [principle](../design.en.md) 7 (spatial stability). A new window shrinks only the tiles of the current cell and does not touch other cells. This is because the cell the user is looking at is the least surprising place ([Grid and cells](grid.en.md#spatial-stability-and-its-exception)).
+subline makes this [principle](../design.en.md) 7 (spatial stability). A new tile shrinks only the tiles of the current cell and does not touch other cells. This is because the cell the user is looking at is the least surprising place ([Grid and cells](grid.en.md#spatial-stability-and-its-exception)).
 
 ## A finger cannot grab a corner
 
@@ -53,7 +53,7 @@ Linux apps are built on the premise of floating and assume that a window can be 
 ## What is deliberately not done
 
 - **A ribbon that goes on sideways without end.** Laying columns side by side inside a cell, as niri does, has the same use as a grid one cell wide. With two models every behavior would have to be decided twice, so there is only the grid.
-- **Floating windows.** Only two kinds of window overlap. [Picture-in-picture](pip.en.md) is small and always sits in a corner, and the [drawer](drawer.en.md) comes out of an edge and has one place. In neither does the user set place and size by hand, so the endless exceptions of floating are not brought in.
+- **Overlapping new windows by default.** Tiling saves the user from having to place each new window. To keep the tiles at their current sizes, [open a floating window in the cell](grid.en.md#floating-windows-in-a-cell).
 - **Grids that wander between displays.** A grid belongs to one display and moves only when the user moves it.
   - If all displays shared a view of one grid, a large monitor would show a single cell and that monitor would have no overview of the grid.
   - If a grid moved to the display that called it, the user could not remember what is on which screen. Spatial stability applies between displays too.
@@ -64,10 +64,10 @@ Linux apps are built on the premise of floating and assume that a window can be 
 
 | Axis | One side | The other side | subline |
 | --- | --- | --- | --- |
-| Who decides the placement | The user (floating) | The system (dynamic tiling) | The system, only inside the current cell |
-| Overlap | Overlaps (stacking) | Does not overlap (tiling) | Does not overlap |
+| Who decides the placement | The user (floating) | The system (dynamic tiling) | The system by default, the user for floating windows |
+| Overlap | Overlaps (stacking) | Does not overlap (tiling) | Floating windows overlap tiles |
 | Space | The size of the screen | An endless canvas (scrollable) | A grid of screen-sized cells |
-| Windows seen at once | One (mobile fullscreen) | Several | The tiles of the current cell |
+| Windows seen at once | One (mobile fullscreen) | Several | The current cell's tiles and floating windows |
 
 Floating is the default of GNOME and KDE, and tiling divides into manual tiling such as i3 and dynamic tiling such as dwm and xmonad. niri and PaperWM are scrollable tiling.
 

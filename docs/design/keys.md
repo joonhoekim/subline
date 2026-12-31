@@ -46,6 +46,8 @@
 | 타일 키우기/줄이기(1/6씩) | 타일 사이 경계 끌기 | Mod+=/- |
 | 칸의 나눔 방식 바꾸기(이분할, 주 타일) | — | Mod+Shift+R |
 | 타일을 칸 가득 키우기, 다시 하면 되돌리기 | 네 손가락 벌리기 | Mod+Shift+F |
+| [창을 띄우거나 타일로 되돌리기](grid.md#칸에-창-띄우기) | — | Mod+Shift+Space |
+| 터미널을 타일 위에 띄우기 | — | Mod+Shift+Enter |
 | 전체 화면 켜고 끄기([전체 화면](fullscreen.md)) | — | Mod+F, F11 |
 | 화상 키보드 토글 | 우측 아래 구역에서 안쪽으로 쓸기 | — |
 | 엣지 모드([키보드로 고르기](gestures.md#키보드로-고르기)) | 엣지 구역에서 쓸기 | Mod+A |
@@ -55,7 +57,7 @@
 | 스크린샷, 창 스크린샷, 색 고르기([화면 캡처](capture.md)) | — | Print·Mod+Shift+S, Alt+Print·Mod+Shift+W, Mod+Shift+C |
 | 클립보드 기록([클립보드 기록](clipboard.md)) | — | Mod+V |
 | 특수문자와 이모지([특수문자와 이모지](symbols.md)) | — | Mod+. |
-| 다음 입력 언어([언어와 입력](languages.md#바꾸기)) | 상단 바의 언어 이름 탭 | Mod+Shift+Space |
+| 다음 입력 언어([언어와 입력](languages.md#바꾸기)) | 상단 바의 언어 이름 탭 | Mod+Ctrl+Space |
 | 한자로 바꾸기([한자 변환](hanja.md)) | — | 한자 키, Mod+Shift+. |
 | 전원 메뉴([전원](power.md)) | control center의 전원 단추 | Mod+Esc |
 | 화면 셰이더 켜고 끄기([화면 셰이더](shaders.md)) | — | Ctrl+Alt+Shift+Esc(고정) |
@@ -65,7 +67,9 @@
 
 ### 터미널
 
-`terminal` 동작(Mod+Return)은 `launch.terminal`이 정한 터미널을 연다. 비어 있으면 `$TERMINAL`, `xdg-terminal-exec`, PATH의 알려진 터미널 순으로 찾는다. 배포판 전용 명령에 기대지 않기 위해서다. 홈에서 여는 터미널 앱, 홈의 "터미널에서 실행"도 같은 터미널로 연다. 명령을 넘기는 방식은 알려진 터미널마다 다르고, 모르는 것은 `-e`다.
+`terminal`(Mod+Return)은 `launch.terminal`이 정한 터미널을 타일로 열고, `floating-terminal`(Mod+Shift+Enter)은 같은 터미널을 지금 칸의 타일 위에 띄운다.
+
+`launch.terminal`이 비어 있으면 `$TERMINAL`, `xdg-terminal-exec`, PATH의 알려진 터미널 순으로 찾는다. 배포판 전용 명령에 기대지 않기 위해서다. 홈에서 여는 터미널 앱, 홈의 "터미널에서 실행"도 같은 터미널로 연다. 명령을 넘기는 방식은 알려진 터미널마다 다르고, 모르는 것은 `-e`다.
 
 ## 기능 키
 

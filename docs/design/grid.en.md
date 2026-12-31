@@ -6,7 +6,7 @@ This document covers the grid that windows are placed on, the tiles inside a cel
 
 ## The grid and the cell view
 
-- The grid is screen-sized cells (the workspaces of other desktops) laid out in rows and columns. The windows in a cell are tiles that divide the cell.
+- The grid is screen-sized cells (the workspaces of other desktops) laid out in rows and columns. By default, windows occupy tiles that divide the cell.
 - The usual view is the **cell view**, which is the one current cell. The whole grid is seen only in the [overview](overview.en.md) or with the three-finger peek.
 - An empty cell shows home or the chosen empty cell content ([Home](home.en.md)).
 
@@ -18,7 +18,7 @@ What the user has not touched does not change ([principle](../design.en.md) 7).
 - A window does not move to another cell by itself. The user moves it.
 - The only exception is what happens inside the cell where a window opens or closes. A new window has to be placed somewhere, and the cell the user is looking at is the least surprising place.
 
-| Tile mode | When a window opens | When a window closes |
+| Tile mode | When a tile is added | When a tile is removed |
 | --- | --- | --- |
 | Binary split | The focused tile shrinks to half | The sibling tile takes the place back |
 | Main tile | The rest tiles shrink and the main tile stays as it is. With `tiles.main_new = "main"` the new window takes the main tile's place and the former main tile goes to the rest | When a rest tile closes, the remaining rest tiles grow. When the main tile closes, the first tile of the rest takes its place |
@@ -48,7 +48,7 @@ What the user has not touched does not change ([principle](../design.en.md) 7).
 
 ## Splitting inside a cell
 
-How the tiles inside a cell are divided is set **per cell**. In every mode the first window fills the cell, and tiles do not overlap.
+How the tiles inside a cell are divided is set **per cell**. In every mode the first tile fills the cell, and tiles do not overlap.
 
 | Mode | Name | How it divides |
 | --- | --- | --- |
@@ -85,6 +85,15 @@ How the tiles inside a cell are divided is set **per cell**. In every mode the f
 - **New window**: with `tiles.main_new` set to `rest` (default) it goes to the end of the rest, and with `main` it becomes the main tile and the former main tile goes to the front of the rest. Either way the new window receives the focus.
 - **On close**: when the main tile closes, the first tile of the rest becomes the main tile. The focus moves only when the closed tile was the focused tile: to the new main tile if the main tile closed, and to the tile before it (the main tile if there is none) if a rest tile closed.
 - Having several main tiles, or different shares among the rest tiles, is not done. Binary split does such layouts.
+
+## Floating windows in a cell
+
+Several windows can float in one cell. They stay above the tiles even when you click another tile. When you switch cells, they disappear along with the tiles of the cell you left.
+
+- Opening a **new floating window** leaves existing tiles at their current sizes. Mod+Shift+Enter (`floating-terminal`) opens a [terminal](keys.en.md#terminal) this way.
+- To float an **existing window**, focus it and press Mod+Shift+Space (`toggle-floating`). The remaining tiles fill the space. Press the shortcut again on the same window to return it to its place in the split.
+- Hold Mod and drag the window with the left mouse button to move it or the right button to resize it. Below the app's minimum size, the whole window scales down proportionally to fit.
+- If you return a window to its tile and float it again, it remembers its last floating position and size. Restarting subline clears the floating state, position and size.
 
 ## Tiles smaller than the minimum size
 

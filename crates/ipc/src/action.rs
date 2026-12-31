@@ -107,6 +107,8 @@ actions! {
     MaximizeTile = "maximize-tile", Windows, gesture;
     /// The focused window covers its whole display, or goes back to its tile.
     ToggleFullscreen = "toggle-fullscreen", Windows, gesture;
+    /// The focused window floats above its cell's tiles, or goes back into the split.
+    ToggleFloating = "toggle-floating", Windows, keys;
     CloseWindow = "close-window", Windows, keys;
     /// The drawer opened last comes out on the display at hand, or goes away.
     ToggleDrawer = "toggle-drawer", Windows, gesture;
@@ -135,6 +137,8 @@ actions! {
     Tutorial = "tutorial", Shell, keys;
     /// `$TERMINAL`, xdg-terminal-exec or the first known terminal installed.
     Terminal = "terminal", Tools, keys;
+    /// The same terminal, floating in the cell at hand.
+    FloatingTerminal = "floating-terminal", Tools, keys;
     /// As the `restart` request.
     Restart = "restart", System, keys;
     /// The window that last had the keyboard before this one (Alt+Tab), then the one before

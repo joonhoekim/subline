@@ -98,7 +98,7 @@ fn each_language_brings_its_layout_and_leaves_the_locks_and_held_keys() {
             .contains(&(X, true))
             .then_some(())
     });
-    c.keys(&[SUPER, LEFT_SHIFT, 57]);
+    c.keys(&[SUPER, CTRL, 57]);
     now(&c, "ru");
     group(&w, 1);
     assert_eq!(w.text.locked.load(Ordering::Relaxed), locked);

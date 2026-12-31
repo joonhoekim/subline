@@ -7,7 +7,7 @@ use std::ops::{Deref, DerefMut};
 
 use smithay::desktop::Window;
 
-use crate::layout::{self, Landing, Placement};
+use crate::layout::{self, Landing};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tile {
@@ -133,15 +133,5 @@ impl TileLayout {
         drop: &Landing<Tile>,
     ) -> Option<(usize, layout::bsp::Rect)> {
         self.0.drop_rect(tile, drop)
-    }
-
-    /// Where each tile is, in the model's order.
-    pub fn arrange(
-        &mut self,
-        view_width: i32,
-        view_height: i32,
-        area: layout::bsp::Rect,
-    ) -> Vec<(&Tile, Placement)> {
-        self.0.arrange(view_width, view_height, area)
     }
 }

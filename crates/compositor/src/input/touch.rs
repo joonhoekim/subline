@@ -2,7 +2,9 @@ use smithay::{
     backend::input::{
         AbsolutePositionEvent, Event, InputBackend, InputTime, TouchEvent as _, TouchSlot,
     },
+    desktop::{Space, Window},
     input::touch::{DownEvent, MotionEvent as TouchMotionEvent, UpEvent},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, SERIAL_COUNTER},
 };
 
@@ -18,6 +20,38 @@ pub struct Touches {
     /// Smithay has events of the app's since its last frame: it sends a frame or a cancel only
     /// then, and warns otherwise.
     pending: bool,
+    scaled: Option<ScaledTouch>,
+}
+
+/// Smithay keeps the first down's surface and origin for all fingers in the grab.
+struct ScaledTouch {
+    start: Point<f64, Logical>,
+    scale: f64,
+}
+
+impl ScaledTouch {
+    fn new(space: &Space<Window>, surface: &WlSurface, start: Point<f64, Logical>) -> Option<Self> {
+        let window = space
+            .elements()
+            .rev()
+            .filter(|w| crate::floating::is_floating(w))
+            .find(|w| {
+                let mut owns = false;
+                w.with_surfaces(|s, _| owns |= s == surface);
+                owns
+            })?;
+        let scale = crate::render::tile_view(space, window)?.scale;
+        (scale < 1.0).then_some(Self { start, scale })
+    }
+}
+
+impl Touches {
+    fn location(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        match &self.scaled {
+            Some(grab) => grab.start + (pos - grab.start).downscale(grab.scale),
+            None => pos,
+        }
+    }
 }
 
 impl Subline {
@@ -84,6 +118,12 @@ impl Subline {
                     self.focus_at(pos);
                 }
                 let under = self.surface_under(pos);
+                if !touch.is_grabbed() {
+                    self.input.touches.scaled = under
+                        .as_ref()
+                        .and_then(|(surface, _)| ScaledTouch::new(&self.space, surface, pos));
+                }
+                let location = self.input.touches.location(pos);
                 tracing::debug!(slot, x, y, app = under.is_some(), "touch to app");
                 self.field_untold();
                 touch.down(
@@ -91,7 +131,7 @@ impl Subline {
                     under,
                     &DownEvent {
                         slot: Some(slot).into(),
-                        location: pos,
+                        location,
                         serial: SERIAL_COUNTER.next_serial(),
                         time,
                     },
@@ -104,17 +144,19 @@ impl Subline {
                 };
                 // The default grab keeps each finger on the surface it landed on and never reads
                 // what is under it; only another grab may.
-                let under = match self.dnd_moved(crate::dnd::By::Touch(slot), pos) {
-                    Some(target) => target,
-                    None if touch.is_grabbed() => self.surface_under(pos),
-                    None => None,
+                let (under, location) = match self.dnd_moved(crate::dnd::By::Touch(slot), pos) {
+                    Some(target) => (target, pos),
+                    None if touch.is_grabbed() => {
+                        (self.surface_under(pos), self.input.touches.location(pos))
+                    }
+                    None => (None, pos),
                 };
                 touch.motion(
                     self,
                     under,
                     &TouchMotionEvent {
                         slot: Some(slot).into(),
-                        location: pos,
+                        location,
                         time,
                     },
                 );
@@ -132,6 +174,7 @@ impl Subline {
                 self.input.touches.pending = true;
                 if !self.touching() {
                     self.input.touches.focus_was = None;
+                    self.input.touches.scaled = None;
                 }
             }
             // A shell surface's events reach no app; the windows hear a cancel once though more
@@ -143,6 +186,7 @@ impl Subline {
             }
             TouchEvent::Cancel => {
                 self.input.touches.focus_was = None;
+                self.input.touches.scaled = None;
                 if std::mem::take(&mut self.input.touches.pending) {
                     touch.cancel(self);
                 }

@@ -3,6 +3,7 @@ use smithay::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, Event, InputBackend,
         InputTime, PointerAxisEvent,
     },
+    desktop::Window,
     input::pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::{
@@ -11,13 +12,23 @@ use smithay::{
     },
 };
 
+use subline_config::ModKey;
 use subline_gesture::{Output, TouchEvent};
 
 use super::POINTER_SLOT;
-use crate::state::Subline;
+use crate::{
+    floating::{Drag, is_floating},
+    state::Subline,
+    surfaces::SurfaceId,
+};
 
 pub(super) const BTN_LEFT: u32 = 0x110;
 pub(super) const BTN_RIGHT: u32 = 0x111;
+
+pub(super) struct FloatingGrab {
+    window: Window,
+    button: u32,
+}
 
 impl Subline {
     pub(super) fn pointer_motion_absolute<I: InputBackend>(
@@ -132,6 +143,10 @@ impl Subline {
         if pointer.current_location() == pos {
             return;
         }
+        if self.input.shell_pointer && self.input.floating_grab.is_some() {
+            pointer.set_location(pos);
+            return;
+        }
         let under = self.pointer_under(pos);
         let time = InputTime::from_micros(self.input_now());
         pointer.motion(
@@ -149,10 +164,34 @@ impl Subline {
     pub(super) fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.cursor.moved(self.monotonic());
         self.input.pen.shows_cursor = false;
+        let pointer = self.seat.get_pointer().unwrap();
         if self.input.shell_pointer {
+            if let Some(grab) = &self.input.floating_grab {
+                // Round the endpoints, so subpixel steps add up to the same move as one event.
+                let delta = pos.to_i32_round() - pointer.current_location().to_i32_round();
+                pointer.set_location(pos);
+                let layout = self.layout();
+                if self.modal().is_some()
+                    || self.dnd.is_some()
+                    || self.desk().shell.view != subline_ipc::View::Cell
+                    || layout.active_window() != Some(&grab.window)
+                    || layout.cells()[layout.current_cell()].maximized()
+                    || !is_floating(&grab.window)
+                    || self.fullscreen.contains(&grab.window)
+                {
+                    self.end_floating_grab();
+                } else if delta.x != 0 || delta.y != 0 {
+                    let kind = if grab.button == BTN_LEFT {
+                        Drag::Move
+                    } else {
+                        Drag::Resize
+                    };
+                    self.floating_drag(&grab.window.clone(), delta, kind);
+                }
+                return;
+            }
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
         }
-        let pointer = self.seat.get_pointer().unwrap();
         let under = match self.dnd_moved(crate::dnd::By::Pointer, pos) {
             Some(target) => target,
             None => self.pointer_under(pos),
@@ -225,6 +264,73 @@ impl Subline {
         self.handle_outputs(t_us, vec![Output::Forward(event)]);
     }
 
+    fn floating_press(&self, at: Point<f64, Logical>, button: u32) -> Option<FloatingGrab> {
+        if !matches!(button, BTN_LEFT | BTN_RIGHT) || self.touching() {
+            return None;
+        }
+        let mods = self.keyboard().modifier_state();
+        let held = match self.input.keys.mod_key {
+            ModKey::Super => mods.logo,
+            ModKey::Alt => mods.alt,
+        };
+        if !held {
+            return None;
+        }
+        let window = self.floating_window_at(at)?;
+        if self.shortcuts_inhibited(window.toplevel()?.wl_surface()) {
+            return None;
+        }
+        // A popup from another window can cover part of this tile.
+        if let Some((surface, _)) = self.pointer_under(at) {
+            let mut owns = false;
+            window.with_surfaces(|s, _| owns |= *s == surface);
+            let pointer = self.seat.get_pointer()?;
+            if !owns
+                || with_pointer_constraint(&surface, &pointer, |c| c.is_some_and(|c| c.is_active()))
+            {
+                return None;
+            }
+        }
+        Some(FloatingGrab { window, button })
+    }
+
+    pub(super) fn end_floating_grab(&mut self) -> bool {
+        if self.input.floating_grab.take().is_none() || !self.input.shell_pointer {
+            return false;
+        }
+        self.input.shell_pointer = false;
+        self.pointer_retarget();
+        true
+    }
+
+    fn floating_button(&mut self, button: u32, pressed: bool) -> bool {
+        // A lock releases the shell pointer. The matching button releases are still ours.
+        if !self.input.shell_pointer {
+            self.input.floating_grab = None;
+        }
+        if let Some(i) = self.input.drag_buttons.iter().position(|&b| b == button) {
+            self.input.drag_buttons.swap_remove(i);
+            if self
+                .input
+                .floating_grab
+                .as_ref()
+                .is_some_and(|g| g.button == button)
+            {
+                self.end_floating_grab();
+            }
+            if !pressed {
+                return true;
+            }
+        }
+        if self.input.floating_grab.is_none() {
+            return false;
+        }
+        if pressed {
+            self.input.drag_buttons.push(button);
+        }
+        true
+    }
+
     /// A press goes to the display under the pointer first; on its top bar it does what a tap at
     /// the top edge there does.
     pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
@@ -233,6 +339,9 @@ impl Subline {
         let at = pointer.current_location();
         tracing::debug!(?state, ?at, "pointer button");
         let pressed = state == ButtonState::Pressed;
+        if self.floating_button(button, pressed) {
+            return;
+        }
         if pressed {
             self.edge_continue_end();
             self.shader_press(at);
@@ -295,8 +404,32 @@ impl Subline {
             return;
         }
         if pressed && !pointer.is_grabbed() {
+            let grab = if free
+                && !self.input.shell_pointer
+                && matches!(under, Some((_, SurfaceId::Windows)))
+            {
+                self.floating_press(at, button)
+            } else {
+                None
+            };
             self.compose_flush();
             self.focus_at(at);
+            if let Some(grab) = grab {
+                self.input.shell_pointer = true;
+                self.input.floating_grab = Some(grab);
+                self.input.drag_buttons.push(button);
+                pointer.motion(
+                    self,
+                    None,
+                    &MotionEvent {
+                        location: at,
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time,
+                    },
+                );
+                pointer.frame(self);
+                return;
+            }
             // The button goes where the click lands, whatever the pointer last entered.
             self.pointer_retarget();
             self.field_untold();
@@ -386,6 +519,9 @@ impl Subline {
     /// dock, the whole grid, the greeter's list) never pass it on; a client's gets it.
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
         self.cursor.used(self.monotonic());
+        if self.input.shell_pointer && self.input.floating_grab.is_some() {
+            return;
+        }
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
         if self

@@ -26,6 +26,7 @@ mod empty;
 mod empty_art;
 mod feedback;
 mod field;
+mod floating;
 mod focus;
 mod fonts;
 mod found;

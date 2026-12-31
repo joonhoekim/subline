@@ -46,6 +46,8 @@ Every shell action goes through one action layer. Gestures, shortcuts, edge zone
 | Grow/shrink the tile (by 1/6) | Drag the seam between tiles | Mod+=/- |
 | Change the cell's tile mode (binary split, main tile) | — | Mod+Shift+R |
 | Grow the tile to fill the cell, again to revert | Four-finger spread | Mod+Shift+F |
+| [Float a window or return it to its tile](grid.en.md#floating-windows-in-a-cell) | — | Mod+Shift+Space |
+| Open a floating terminal | — | Mod+Shift+Enter |
 | Turn fullscreen on and off ([Fullscreen](fullscreen.en.md)) | — | Mod+F, F11 |
 | Toggle the on-screen keyboard | Swipe inward from the lower right zone | — |
 | Edge mode ([Choosing by keyboard](gestures.en.md#choosing-by-keyboard)) | Swipe from an edge zone | Mod+A |
@@ -55,7 +57,7 @@ Every shell action goes through one action layer. Gestures, shortcuts, edge zone
 | Screenshot, window screenshot, pick a color ([Screen capture](capture.en.md)) | — | Print or Mod+Shift+S, Alt+Print or Mod+Shift+W, Mod+Shift+C |
 | Clipboard history ([Clipboard history](clipboard.en.md)) | — | Mod+V |
 | Symbols and emoji ([Symbols and emoji](symbols.en.md)) | — | Mod+. |
-| Next input language ([Languages and typing](languages.en.md#switching)) | Tap the language's name in the top bar | Mod+Shift+Space |
+| Next input language ([Languages and typing](languages.en.md#switching)) | Tap the language's name in the top bar | Mod+Ctrl+Space |
 | Convert to Hanja ([Hanja conversion](hanja.en.md)) | — | The Hanja key, Mod+Shift+. |
 | Power menu ([Power](power.en.md)) | The power button of the control center | Mod+Esc |
 | Turn the screen shader on and off ([Screen shaders](shaders.en.md)) | — | Ctrl+Alt+Shift+Esc (fixed) |
@@ -65,7 +67,9 @@ Every shell action goes through one action layer. Gestures, shortcuts, edge zone
 
 ### Terminal
 
-The `terminal` action (Mod+Return) opens the terminal set by `launch.terminal`. If it is empty, it looks for `$TERMINAL`, `xdg-terminal-exec`, and then the known terminals in PATH, in that order. This avoids relying on distribution-specific commands. Terminal apps opened from home, and "Run in terminal" of home, open with the same terminal. How a command is passed differs for each known terminal, and for unknown ones it is `-e`.
+`terminal` (Mod+Return) opens the terminal set by `launch.terminal` in a tile. `floating-terminal` (Mod+Shift+Enter) opens the same terminal above the current cell's tiles.
+
+If `launch.terminal` is empty, subline looks for `$TERMINAL`, `xdg-terminal-exec`, and then the known terminals in PATH, in that order. This avoids relying on distribution-specific commands. Terminal apps opened from home, and "Run in terminal" of home, open with the same terminal. How a command is passed differs for each known terminal, and for unknown ones it is `-e`.
 
 ## Function keys
 

@@ -243,6 +243,22 @@ impl<W> Node<W> {
         }
     }
 
+    /// Number the original splits in preorder. A split survives only with
+    /// at least one tiled leaf on each side.
+    pub(crate) fn kept_splits(&self, floating: &impl Fn(&W) -> bool, kept: &mut Vec<bool>) -> bool {
+        match self {
+            Self::Leaf(w) => !floating(w),
+            Self::Split { first, second, .. } => {
+                let index = kept.len();
+                kept.push(false);
+                let a = first.kept_splits(floating, kept);
+                let b = second.kept_splits(floating, kept);
+                kept[index] = a && b;
+                a || b
+            }
+        }
+    }
+
     /// Every split's line within `area`.
     pub fn seams(&self, area: Rect) -> Vec<Seam> {
         let mut out = Vec::new();

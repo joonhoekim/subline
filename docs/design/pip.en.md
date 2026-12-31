@@ -4,7 +4,7 @@
 
 It is for watching a video in a small window while doing something else. A picture-in-picture (pip) window does not enter the grid: it floats in a corner of its display and stays there when the cell or grid changes.
 
-It is a window that deliberately departs from the grid's "no overlap". It is small, always sticks to a corner, and is moved with a finger, so it does not bring in the endless exceptions of floating ([Why a grid](why-grid.en.md)). There is no way to float an arbitrary window by hand: in use it felt awkward. Only those of apps that support pip themselves (browsers) are used.
+Picture-in-picture is available only in apps that support it, such as browsers. A regular window [floating above the tiles](grid.en.md#floating-windows-in-a-cell) stays visible only in its own cell.
 
 ## Recognizing
 

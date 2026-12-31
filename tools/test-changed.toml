@@ -159,7 +159,7 @@ paths = [
   "crates/compositor/src/input/synthetic.rs",
   "crates/compositor/src/protocols/virtual_pointer.rs",
 ]
-tests = ["cursor", "devices", "hooks", "remote", "switches"]
+tests = ["cursor", "devices", "floating", "hooks", "remote", "switches"]
 
 [[compositor]]
 paths = ["crates/compositor/src/cursor.rs"]
@@ -180,6 +180,7 @@ tests = ["pen"]
 paths = [
   "crates/compositor/src/launch.rs",
   "crates/compositor/src/launches.rs",
+  "crates/compositor/src/floating.rs",
   "crates/compositor/src/open.rs",
   "crates/compositor/src/priority.rs",
   "crates/compositor/src/restart.rs",
@@ -187,7 +188,7 @@ paths = [
   "crates/compositor/src/session.rs",
   "crates/compositor/src/session_env.rs",
 ]
-tests = ["launch", "open", "restart", "session", "grid", "home"]
+tests = ["launch", "open", "floating", "restart", "session", "grid", "home"]
 
 [[compositor]]
 paths = [

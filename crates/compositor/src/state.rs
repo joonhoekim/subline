@@ -84,6 +84,7 @@ pub struct Subline {
     pub preset_saves: crate::preset::Saves,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
+    pub floating: crate::floating::Floating,
     pub input: crate::input::Input,
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
@@ -224,6 +225,7 @@ impl Subline {
             drawers: Default::default(),
             preset_saves: Default::default(),
             grids: Default::default(),
+            floating: Default::default(),
             input: Default::default(),
             ipc: None,
             last_focus: None,
@@ -490,12 +492,9 @@ impl Subline {
         Some(Rectangle::new((0, y - line / 2).into(), (1, line).into()))
     }
 
-    /// Where `window`'s surface begins in the space. A window's place in the space is its
-    /// content's corner (its geometry's), whatever it is: a tile, a dialog, a drawer's, a picture
-    /// in picture; the surface begins before that by any shadow the app draws around it. What
-    /// draws a window and what hit-tests it both start here.
+    /// Where `window`'s surface begins in the space, including any client-drawn shadow.
     pub fn surface_origin(&self, window: &Window) -> Option<Point<i32, Logical>> {
-        Some(self.space.element_location(window)? - window.geometry().loc)
+        crate::render::tile_view(&self.space, window).map(|tile| tile.origin.to_i32_round())
     }
 
     /// Client-drawn shadows reach into neighboring columns and some clients take input there,
@@ -573,27 +572,30 @@ impl Subline {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let origin = |w: &Window| self.surface_origin(w);
+        let under = |w: &Window, surfaces| {
+            let tile = crate::render::tile_view(&self.space, w)?;
+            if tile.scale == 1.0 {
+                let (surface, at) = w.surface_under(pos - tile.origin, surfaces)?;
+                return Some((surface, tile.origin + at.to_f64()));
+            }
+            let local = (pos - tile.origin).downscale(tile.scale);
+            let (surface, at) = w.surface_under(local, surfaces)?;
+            // Smithay subtracts this origin from the pointer's position at each event.
+            Some((surface, pos - (local - at.to_f64())))
+        };
         // Popups may lie outside their window's tile.
         let popup = self
             .space
             .elements()
             .rev()
             .filter(|w| !self.pip.has(w) && !self.drawer_owns(w))
-            .find_map(|w| {
-                let o = origin(w)?;
-                w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP)
-                    .map(|(s, p)| (s, (p + o).to_f64()))
-            });
+            .find_map(|w| under(w, WindowSurfaceType::POPUP));
         popup.or_else(|| {
             let window = self.window_at(pos)?;
-            let o = origin(&window)?;
-            window
-                .surface_under(
-                    pos - o.to_f64(),
-                    WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
-                )
-                .map(|(s, p)| (s, (p + o).to_f64()))
+            under(
+                &window,
+                WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE,
+            )
         })
     }
 
@@ -613,6 +615,7 @@ impl Subline {
         self.request_redraw();
         self.home_drawer_check();
         self.fullscreen_settle();
+        self.floating.retain_tiles(&self.grids);
         self.arrange_displays();
         self.mirrors_follow();
         self.layers_arrange();
@@ -746,9 +749,11 @@ impl Subline {
             edge: self.mm(self.settings.number("tiles.edge_gap_mm")).round() as i32,
         };
         self.layout_mut().set_gaps(gaps);
-        let tiles: Vec<_> = self
-            .layout_mut()
-            .arrange(view.size.w, view.size.h, area)
+        let grid = self.grid_at_hand();
+        let layout = self.grids.get_mut(grid);
+        self.floating.place(layout, area);
+        let tiles: Vec<_> = layout
+            .arrange_with(view.size.w, view.size.h, area, |t| self.floating.rect(t))
             .into_iter()
             .map(|(t, p)| (t.clone(), p))
             .collect();
@@ -809,6 +814,7 @@ impl Subline {
             .filter_map(|(t, p)| Some((t, p, &self.coming(t.id())?.card)))
             .map(|(t, p, card)| crate::launch::Carded {
                 id: t.id(),
+                floating: self.floating.rect(t).is_some(),
                 app: card.app.trim_end_matches(".desktop").to_owned(),
                 name: card.name.clone(),
                 rect: Rectangle::new(
@@ -869,6 +875,11 @@ impl Subline {
             .collect::<Vec<_>>()
         {
             self.space.raise_element(&window, false);
+        }
+        for window in self.floating.windows() {
+            if placements.iter().any(|(w, _)| w == window) {
+                self.space.raise_element(window, false);
+            }
         }
         for (window, _) in placements
             .iter()
@@ -1081,7 +1092,7 @@ impl Subline {
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();
             }
-            if resized && !full {
+            if resized && !full && !crate::floating::is_floating(window) {
                 self.window_resized(window);
             }
             if rescale && let Some(output) = self.current_output().cloned() {
@@ -1233,13 +1244,9 @@ pub fn tile_cut(window: &Window) -> Option<Size<i32, Logical>> {
 /// A line's height around where an app that tells no cursor was pressed.
 const PRESSED_LINE: i32 = 24;
 
-/// Where `window` shows in the space: its geometry there, cut to its tile.
+/// Where `window` shows in the space after clipping or scaling to its tile.
 pub fn tile_geometry(space: &Space<Window>, window: &Window) -> Option<Rectangle<i32, Logical>> {
-    let mut geometry = space.element_geometry(window)?;
-    if let Some(cut) = tile_cut(window) {
-        geometry.size = (geometry.size.w.min(cut.w), geometry.size.h.min(cut.h)).into();
-    }
-    Some(geometry)
+    crate::render::tile_view(space, window).map(|tile| tile.geometry)
 }
 
 struct MinSize(std::cell::Cell<(i32, i32)>);

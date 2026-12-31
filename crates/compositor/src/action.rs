@@ -86,10 +86,12 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+KP_Subtract", "shrink-tile"),
     ("Mod+KP_Add", "grow-tile"),
     ("Mod+Return", "terminal"),
+    ("Mod+Shift+Return", "floating-terminal"),
     ("Mod+E", "spawn:xdg-open ~"),
     ("Mod+H", "focus-default-cell"),
     ("Mod+Space", "home"),
-    ("Mod+Shift+Space", "next-language"),
+    ("Mod+Shift+Space", "toggle-floating"),
+    ("Mod+Ctrl+Space", "next-language"),
     ("Mod+D", "toggle-dock"),
     ("Mod+O", "overview"),
     ("Mod+Tab", "overview-whole"),
@@ -397,6 +399,10 @@ impl Subline {
                 self.toggle_fullscreen();
                 false
             }
+            Action::ToggleFloating => {
+                self.toggle_floating();
+                false
+            }
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false
@@ -433,6 +439,13 @@ impl Subline {
             }
             Action::Terminal => {
                 self.terminal_launch();
+                false
+            }
+            Action::FloatingTerminal => {
+                match self.open("terminal", Some(subline_ipc::Place::Floating)) {
+                    Ok(id) => self.go_to_coming(id),
+                    Err(_) => self.cue(crate::feedback::Cue::Refused),
+                }
                 false
             }
             Action::ToggleDrawer => {
@@ -707,6 +720,24 @@ mod tests {
         assert_eq!(
             find(&b, s, mods(true, false, false), Keysym::space),
             Some(Bound::Action(Action::Home))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::space),
+            Some(Bound::Action(Action::ToggleFloating))
+        );
+        let mut ctrl = mods(true, false, false);
+        ctrl.ctrl = true;
+        assert_eq!(
+            find(&b, s, ctrl, Keysym::space),
+            Some(Bound::Action(Action::NextLanguage))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, false), Keysym::Return),
+            Some(Bound::Action(Action::Terminal))
+        );
+        assert_eq!(
+            find(&b, s, mods(true, false, true), Keysym::Return),
+            Some(Bound::Action(Action::FloatingTerminal))
         );
         let a = ModKey::Alt;
         assert_eq!(

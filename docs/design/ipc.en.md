@@ -17,6 +17,7 @@ The compositor exposes its state and its actions over IPC. Tests and scripts, th
 - Grids are numbered from 1. The arguments of requests, the state and the events match `grid:<n>` in bindings and the numbers in the overview.
 - A cell is called by its position, not by a number ([Position of a cell](grid.en.md#cell-positions)). It is `x,y` in the CLI and in bindings, and `[x, y]` in JSON and TOML. Requests, the state, events, the arrangement, the cover and the overview all use the same position.
 - `cells` in the state is a list laid out row by row from the top left. `cell` in the state is the position of the current cell among them.
+- A [floating window](grid.en.md#floating-windows-in-a-cell) stays in its cell's `tiles`. Its `window.floating` is `true` and `tile` gives its floating rectangle.
 
 ## What keys do
 

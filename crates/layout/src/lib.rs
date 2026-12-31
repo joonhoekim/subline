@@ -155,6 +155,16 @@ impl<W> Cell<W> {
 }
 
 impl<W: Clone> Cell<W> {
+    fn without(&self, floating: impl Fn(&W) -> bool) -> Option<Tiling<W>> {
+        let mut tiles = None;
+        for (i, w) in self.windows.iter().enumerate().rev() {
+            if floating(w) {
+                tiles.get_or_insert_with(|| self.tiles.clone()).remove(i);
+            }
+        }
+        tiles
+    }
+
     fn sync(&mut self) {
         self.windows = self.tiles.leaves().into_iter().cloned().collect();
         self.revision = next_revision();
@@ -490,10 +500,48 @@ impl<W: PartialEq + Clone> Layout<W> {
 
     /// A cell's tiles within it as they show, in order, a maximized one filling it.
     pub fn tile_rects(&self, cell: &Cell<W>) -> Vec<Rect> {
-        cell.tile_rects(self.cell_area())
-            .into_iter()
-            .map(|part| self.shown(part))
-            .collect()
+        self.tile_rects_with(cell, |_| None)
+    }
+
+    /// Floating windows keep their places in the split for when they return. Remove them
+    /// from a copy for this pass only. Both tilings preserve leaf order on removal.
+    pub fn tile_rects_with(
+        &self,
+        cell: &Cell<W>,
+        floating: impl Fn(&W) -> Option<Rect>,
+    ) -> Vec<Rect> {
+        let area = self.cell_area();
+        let mut floats = cell
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| floating(w).map(|r| (i, r)))
+            .peekable();
+        let mut rects: Vec<_> = if floats.peek().is_some() {
+            let mut tiles = cell.tiles.clone();
+            let floats = floats.collect::<Vec<_>>();
+            for &(i, _) in floats.iter().rev() {
+                tiles.remove(i);
+            }
+            let mut parts = tiles.rects(area);
+            for part in &mut parts {
+                *part = self.shown(*part);
+            }
+            for (i, rect) in floats {
+                parts.insert(i, rect);
+            }
+            parts
+        } else {
+            cell.tiles
+                .rects(area)
+                .into_iter()
+                .map(|r| self.shown(r))
+                .collect()
+        };
+        if cell.maximized {
+            rects[cell.active] = self.shown(area);
+        }
+        rects
     }
 
     /// How far a line reaches as it shows, along itself in the cell: between the gaps at its
@@ -509,6 +557,16 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// The tile of cell `index` whose part of the cell holds the point (`x`, `y`) of the cell,
     /// in a gap or not; on a line between two, the later one.
     pub fn part_at(&self, index: usize, x: i32, y: i32) -> Option<usize> {
+        self.part_at_with(index, x, y, |_| false)
+    }
+
+    pub fn part_at_with(
+        &self,
+        index: usize,
+        x: i32,
+        y: i32,
+        floating: impl Fn(&W) -> bool,
+    ) -> Option<usize> {
         let cell = self.cells.get(index)?;
         if cell.maximized {
             return Some(cell.active);
@@ -518,10 +576,22 @@ impl<W: PartialEq + Clone> Layout<W> {
             x.clamp(area.x, area.x + area.w - 1),
             y.clamp(area.y, area.y + area.h - 1),
         );
-        cell.tiles
+        let split = cell.without(&floating);
+        let i = split
+            .as_ref()
+            .unwrap_or(&cell.tiles)
             .rects(area)
             .iter()
-            .position(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+            .position(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)?;
+        if split.is_none() {
+            return Some(i);
+        }
+        cell.windows
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| !floating(w))
+            .nth(i)
+            .map(|(i, _)| i)
     }
 
     /// A cell's tiles as the parts of it they have, without the gaps, from the corner of what
@@ -800,6 +870,28 @@ impl<W: PartialEq + Clone> Layout<W> {
         }
     }
 
+    /// A drag on a visible split changes the ratio in the original tree.
+    pub fn seams_with(&self, index: usize, floating: impl Fn(&W) -> bool) -> Vec<bsp::Seam> {
+        let Some(cell) = self.cells.get(index).filter(|c| !c.maximized) else {
+            return Vec::new();
+        };
+        let Some(tiles) = cell.without(&floating) else {
+            return self.seams(index);
+        };
+        let mut seams = tiles.seams(self.cell_area());
+        if let Tiling::Bsp(Some(root)) = &cell.tiles {
+            let mut kept = Vec::new();
+            root.kept_splits(&floating, &mut kept);
+            for (seam, (index, _)) in seams
+                .iter_mut()
+                .zip(kept.iter().enumerate().filter(|(_, keep)| **keep))
+            {
+                seam.kind = bsp::SeamKind::Split(index);
+            }
+        }
+        seams
+    }
+
     pub fn seam_ratio(&mut self, index: usize, split: usize) -> Option<f64> {
         self.cells.get_mut(index)?.tiles.ratio(split)
     }
@@ -1014,9 +1106,19 @@ impl<W: PartialEq + Clone> Layout<W> {
         view_height: i32,
         area: Rect,
     ) -> Vec<(&W, Placement)> {
+        self.arrange_with(view_width, view_height, area, |_| None)
+    }
+
+    /// Like `arrange`, with the cell-relative positions of windows above the split.
+    pub fn arrange_with(
+        &mut self,
+        view_width: i32,
+        view_height: i32,
+        area: Rect,
+        floating: impl Fn(&W) -> Option<Rect>,
+    ) -> Vec<(&W, Placement)> {
         self.cell = (area.w, area.h);
         let columns = self.columns;
-        let cell_area = self.cell_area();
         let (ar, ac) = self.cell_of(self.active);
         self.cells
             .iter()
@@ -1029,11 +1131,7 @@ impl<W: PartialEq + Clone> Layout<W> {
                     w: area.w,
                     h: area.h,
                 };
-                let rects: Vec<Rect> = ws
-                    .tile_rects(cell_area)
-                    .into_iter()
-                    .map(|part| self.shown(part))
-                    .collect();
+                let rects = self.tile_rects_with(ws, &floating);
                 ws.windows.iter().zip(rects).map(move |(window, t)| {
                     (
                         window,
@@ -1533,6 +1631,56 @@ mod tests {
         let got = rects(&mut back);
         assert_eq!(got[..2], want[..2], "as it was");
         assert_eq!(order(&back, 0), [1, 2, 3, 9], "9 shares the last");
+    }
+
+    #[test]
+    fn a_visible_seam_still_changes_the_original_split() {
+        let mut r = Layout::default();
+        for w in 1..=3 {
+            r.add_window(w);
+        }
+        r.arrange(1200, 800, WHOLE);
+        let floating = |w: &u32| *w == 1;
+        let seams = r.seams_with(0, floating);
+        assert_eq!(seams.len(), 1);
+        assert_eq!(seams[0].kind, bsp::SeamKind::Split(1));
+        assert!(r.set_seam_ratio(0, 1, 0.75));
+        assert_eq!(r.seams_with(0, floating)[0].at, 900);
+        assert_eq!(r.part_at_with(0, 899, 100, floating), Some(1));
+        assert_eq!(r.part_at_with(0, 900, 100, floating), Some(2));
+        assert_eq!(r.seams(0)[0].at, 600);
+        assert_eq!(r.seam_ratio(0, 1), Some(0.75));
+    }
+
+    #[test]
+    fn floating_leaves_keep_their_order_and_the_split_they_return_to() {
+        for mode in [TileMode::Bsp, TileMode::Main] {
+            let mut r = Layout::default();
+            r.set_cell_mode(0, Some(mode));
+            r.set_gaps(Gaps { tile: 9, edge: 6 });
+            for w in 1..=3 {
+                r.add_window(w);
+            }
+            let tiled = r
+                .arrange(1200, 800, WHOLE)
+                .into_iter()
+                .map(|(w, p)| (*w, p.rect()))
+                .collect::<Vec<_>>();
+            for w in 4..=5 {
+                r.add_window(w);
+            }
+            let split = r.tile_rects(&r.cells()[0]);
+            let overlay = Rect::new(10, 20, 300, 180);
+            let shown = r.arrange_with(1200, 800, WHOLE, |&w| (w >= 4).then_some(overlay));
+            for (&w, p) in shown {
+                if w >= 4 {
+                    assert_eq!(p.rect(), overlay);
+                } else {
+                    assert!(tiled.contains(&(w, p.rect())));
+                }
+            }
+            assert_eq!(r.tile_rects(&r.cells()[0]), split);
+        }
     }
 
     fn main_cell(windows: u32) -> Layout<u32> {

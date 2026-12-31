@@ -1131,6 +1131,8 @@ pub struct TileState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {
     pub id: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub floating: bool,
     pub app_id: Option<String>,
     pub title: Option<String>,
 }

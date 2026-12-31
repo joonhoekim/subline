@@ -11,7 +11,7 @@ impl Subline {
                 .cells()
                 .iter()
                 .map(|ws| {
-                    let tiles = self.layout().tile_rects(ws);
+                    let tiles = self.layout().tile_rects_with(ws, |t| self.floating.rect(t));
                     subline_ipc::CellState {
                         tiles: ws
                             .windows()
@@ -30,6 +30,7 @@ impl Subline {
                                         let card = &self.coming(*id)?.card;
                                         let window = subline_ipc::Window {
                                             id: *id,
+                                            floating: self.floating.rect(t).is_some(),
                                             app_id: Some(
                                                 card.app.trim_end_matches(".desktop").to_owned(),
                                             ),

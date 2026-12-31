@@ -39,8 +39,12 @@ use crate::state::Subline;
 pub struct Input {
     pub keys: Keys,
     pub touches: Touches,
-    /// A button is held on the shell, which follows the pointer as a finger till it comes up.
+    /// The shell holds the pointer until release or cancellation (including a lock).
     pub shell_pointer: bool,
+    /// While held, the pointer drags this window or, without one, acts as a finger.
+    floating_grab: Option<pointer::FloatingGrab>,
+    /// Buttons pressed during a window drag, whose releases belong to us even after cancellation.
+    drag_buttons: Vec<u32>,
     /// Mouse buttons the pen holds where it is the pointer: (the pen's button or tip, the mouse's).
     pub pen: Pen,
     pub synthetic_pen: SyntheticPen,
@@ -187,6 +191,9 @@ impl Subline {
         }
         self.frames.input_heard();
         let off = self.power.display_off;
+        if off {
+            self.end_floating_grab();
+        }
         if wakes(&event) && !(off && !self.touch_wakes(&event)) {
             self.power_input();
         } else {

@@ -50,7 +50,7 @@ The list chosen this way is shown in the settings app as it is, and once anythin
 
 | What is done | Result |
 | --- | --- |
-| `Mod+Shift+Space` (the `next-language` action) | The next language in the list |
+| `Mod+Ctrl+Space` (the `next-language` action) | The next language in the list |
 | The language key: 한/영, 半角/全角 of a Japanese keyboard | Goes back and forth with the language used just before |
 | The language key of the on-screen keyboard | The next language in the list. A long press shows the list |
 | `subline msg language ko` | That language |

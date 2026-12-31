@@ -77,8 +77,9 @@ A place is where a window goes: a grid and a cell, or the drawer of an edge zone
 
 **open**
 
-`subline msg open <what to open> [place]` opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`, `spawn:<command>`) and answers at once with the id the window will get.
+`subline msg open <what to open> [floating|place]` opens what a binding opens (`terminal`, `terminal:<command>`, `files`, `browser`, `spawn:<command>`) and answers at once with the id the window will get.
 
+- Use `floating` in place of a destination, as in `subline msg open spawn:<command> floating`, to [float the window above the current cell's tiles](grid.en.md#floating-windows-in-a-cell). Only `open` accepts `floating`.
 - In a cell, a [waiting tile](home.en.md#a-tile-right-at-launch) is laid at once. The card is the program name of the command and, if there is an app of that name, its icon.
 - A drawer waits for the window that comes from that command, and puts the window that arrives in it closed.
 - The waiting time is 10 seconds, the same as for an app opened from home.

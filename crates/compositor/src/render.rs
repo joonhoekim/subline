@@ -9,7 +9,7 @@ use smithay::{
         texture::TextureRenderElement,
         utils::{CropRenderElement, RescaleRenderElement},
     },
-    desktop::{PopupManager, Window},
+    desktop::{PopupManager, Space, Window},
     utils::{Logical, Physical, Point, Rectangle, Scale},
 };
 use subline_ipc::{Rendition, View};
@@ -42,6 +42,38 @@ pub type OutputElement<R> = smithay::backend::renderer::element::utils::Relocate
 /// Where nothing is drawn: the look's.
 pub fn clear() -> [f32; 4] {
     role_f32(Role::WindowsClear)
+}
+
+/// The visible content and surface origin in the space, before camera and gesture transforms.
+pub(crate) struct TileView {
+    pub geometry: Rectangle<i32, Logical>,
+    pub origin: Point<f64, Logical>,
+    pub scale: f64,
+}
+
+pub(crate) fn tile_view(space: &Space<Window>, window: &Window) -> Option<TileView> {
+    let at = space.element_location(window)?;
+    let app = window.geometry();
+    let mut geometry = Rectangle::new(at, app.size);
+    let mut scale = 1.0;
+    if let Some(cut) = crate::state::tile_cut(window) {
+        if (app.size.w > cut.w || app.size.h > cut.h)
+            && !app.is_empty()
+            && !cut.is_empty()
+            && crate::floating::is_floating(window)
+        {
+            scale = (cut.w as f64 / app.size.w as f64).min(cut.h as f64 / app.size.h as f64);
+            geometry.size = app.size.to_f64().upscale(scale).to_i32_round();
+            geometry.loc += (cut - geometry.size).downscale(2).to_point();
+        } else {
+            geometry.size = (app.size.w.min(cut.w), app.size.h.min(cut.h)).into();
+        }
+    }
+    Some(TileView {
+        origin: geometry.loc.to_f64() - app.loc.to_f64().upscale(scale),
+        geometry,
+        scale,
+    })
 }
 
 impl Subline {
@@ -198,12 +230,11 @@ impl Subline {
             {
                 continue;
             }
-            // The space places a window's content; its surfaces start before that by any shadow.
-            let Some(geometry) = crate::state::tile_geometry(space, &window).map(|g| g.to_f64())
-            else {
+            let Some(tile) = tile_view(space, &window) else {
                 continue;
             };
-            let loc = geometry.loc - window.geometry().loc.to_f64();
+            let geometry = tile.geometry.to_f64();
+            let loc = tile.origin;
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
             let mut target: Point<f64, Logical> = center
                 + (loc - center).upscale(zoom)
@@ -228,16 +259,19 @@ impl Subline {
                 Rectangle::new(target + (r.loc - loc).upscale(zoom), r.size.upscale(zoom))
             };
             let content = drawn(geometry);
-            let laid = Rectangle::new(
-                content.loc,
-                crate::window_fades::laid_size(&window).upscale(zoom),
-            );
+            let laid = if tile.scale < 1.0 {
+                content
+            } else {
+                Rectangle::new(
+                    content.loc,
+                    crate::window_fades::laid_size(&window).upscale(zoom),
+                )
+            };
             let morphed = window_fades
                 .morphs(&window)
                 .then(|| window_fades.morphed(&window, laid, now))
                 .flatten();
-            let late = morphed
-                .is_none()
+            let late = (morphed.is_none() && tile.scale == 1.0)
                 .then(|| {
                     // From all it has drawn, not the tile's worth of it: a window whose tile
                     // shrank goes from its whole old look to the new place.
@@ -290,6 +324,7 @@ impl Subline {
                 };
                 continue;
             }
+            let zoom = zoom * tile.scale;
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
@@ -381,13 +416,14 @@ impl Subline {
         let Some(window) = tiles.carried() else {
             return Vec::new();
         };
-        let Some(geometry) = crate::state::tile_geometry(space, window).map(|g| g.to_f64()) else {
+        let Some(tile) = tile_view(space, window) else {
             return Vec::new();
         };
+        let geometry = tile.geometry.to_f64();
         let (now, view) = (here.frame, here.viewport);
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let loc = geometry.loc - window.geometry().loc.to_f64();
+        let loc = tile.origin;
         let target = center
             + (loc - center).upscale(zoom)
             + tiles.shift(crate::state::window_id(window), now);
@@ -400,8 +436,9 @@ impl Subline {
             crate::window_fades::laid_size(window).upscale(zoom),
         );
         let whole = Rectangle::new(content.loc, window.geometry().size.to_f64().upscale(zoom));
-        if let Some((_, late)) =
-            window_fades.late_elements(renderer, window, whole, laid, scale, alpha, now)
+        if tile.scale == 1.0
+            && let Some((_, late)) =
+                window_fades.late_elements(renderer, window, whole, laid, scale, alpha, now)
         {
             return late;
         }
@@ -412,7 +449,7 @@ impl Subline {
             origin,
             Scale::from(scale),
             alpha,
-            zoom,
+            zoom * tile.scale,
             sharp,
             cut(window, content, false),
         )

@@ -77,8 +77,9 @@ cwd = "/home/me/project"
 
 **open**
 
-`subline msg open <여는 것> [자리]`는 바인딩이 여는 것(`terminal`, `terminal:<명령>`, `files`, `browser`, `spawn:<명령>`)을 열고, 창이 받을 id로 바로 답한다.
+`subline msg open <여는 것> [floating|자리]`는 바인딩이 여는 것(`terminal`, `terminal:<명령>`, `files`, `browser`, `spawn:<명령>`)을 열고, 창이 받을 id로 바로 답한다.
 
+- `subline msg open spawn:<명령> floating`처럼 자리 대신 `floating`을 쓰면 [지금 칸의 타일 위에 창을 띄운다](grid.md#칸에-창-띄우기). `floating`은 `open`에서만 쓴다.
 - 칸에는 [기다리는 타일](home.md#실행하면-타일이-바로)이 바로 깔린다. 카드는 명령의 프로그램 이름과, 그 이름의 앱이 있으면 그 아이콘이다.
 - 서랍은 그 명령에서 나온 창을 기다리고, 온 창을 닫힌 채 넣는다.
 - 기다리는 시간은 홈에서 연 앱과 같은 10초다.

@@ -359,6 +359,7 @@ impl Subline {
 pub fn ipc_window(window: &Window) -> subline_ipc::Window {
     subline_ipc::Window {
         id: window_id(window),
+        floating: crate::floating::is_floating(window),
         app_id: crate::state::window_app_id(window),
         title: crate::state::window_title(window),
     }

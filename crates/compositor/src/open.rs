@@ -1,6 +1,5 @@
-//! A window at a place: `open` starts what a binding opens with its window's tile waiting in a
-//! grid's cell, or a drawer awaiting it; `move-window` puts a window or a waiting tile there.
-//! Neither moves a display's view or the keyboard.
+//! `open` starts what a binding opens, optionally floating in the current cell. A grid or drawer
+//! target for `open` or `move-window` leaves the display's view and the keyboard in place.
 
 use subline_config::bind::Opens;
 use subline_gesture::EdgeZone;
@@ -15,6 +14,7 @@ use crate::{
 
 /// A place checked against the grids and drawers there are, grids and cells from 0.
 enum At {
+    Floating,
     /// A cell of a grid, else the cell the grid is on; the grid may be one to make.
     Cell {
         grid: usize,
@@ -38,6 +38,7 @@ impl Subline {
             .ok_or_else(|| format!("{opens}: no app opens it"))?;
         let into = match place.map(|p| self.place_at(p)).transpose()? {
             None => Target::AtHand,
+            Some(At::Floating) => Target::Floating,
             Some(At::Cell { grid, cell }) => Target::Cell { grid, cell },
             Some(At::Drawer(zone)) => Target::Drawer(self.drawer_empty_at(zone)?),
         };
@@ -61,6 +62,7 @@ impl Subline {
             .find(|w| window_id(w) == id)
             .cloned();
         match (at, tile, held) {
+            (At::Floating, _, _) => return Err("floating is only for open".into()),
             (At::Cell { grid, cell }, Some(tile), _) => self.tile_place(tile, grid, cell),
             (At::Cell { grid, cell }, None, Some(window)) => {
                 self.drawer_let_go(&window);
@@ -80,9 +82,10 @@ impl Subline {
         Ok(())
     }
 
-    /// `place` as a grid's cell there can be, or a drawer.
+    /// Resolve grid numbers, cell coordinates and drawer zones.
     fn place_at(&mut self, place: Place) -> Result<At, String> {
         match place {
+            Place::Floating => Ok(At::Floating),
             Place::Cell { grid: number, cell } => {
                 if !(1..=MAX_GRIDS).contains(&number) {
                     return Err(format!("no grid {number}: grids are 1 to {MAX_GRIDS}"));
