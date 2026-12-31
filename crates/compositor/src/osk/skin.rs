@@ -162,7 +162,7 @@ impl Subline {
     /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of
     /// the split one; `keyboard.split_width`, how wide the split one's halves are.
     pub fn osk_style_choose(&mut self) {
-        let style = |key| Style::named(self.settings.choice(key)).unwrap_or(Style::Mobile);
+        let style = |key| Style::named(self.settings.choice(key)).unwrap_or_default();
         let (full, split) = (
             style("keyboard.style_portrait"),
             style("keyboard.style_landscape"),

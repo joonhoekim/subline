@@ -20,11 +20,11 @@ pub enum Form {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Style {
     /// The 60% board with arrows.
-    #[default]
     Full,
     /// A phone's: letters in four rows, symbols and functions on pages of their own.
     Mobile,
-    /// The 60% board with more room for the right thumb.
+    /// The 60% board with wider letters under both thumbs.
+    #[default]
     Wide,
 }
 
@@ -78,7 +78,12 @@ pub struct Arrangement {
 
 impl Default for Arrangement {
     fn default() -> Self {
-        Self::FULL
+        Self {
+            style: Style::default(),
+            split_style: Style::default(),
+            shape: None,
+            split_width: SPLIT_FRACTION,
+        }
     }
 }
 
@@ -717,21 +722,25 @@ impl<'a> View<'a> {
         let row_h = size.1 / rows.len() as f64;
         let mut keys = Vec::new();
         let wide = self.wide(page);
-        let wide_letters =
-            wide && (page == Page::Letters || placement == Placement::SourceFor(Page::Letters));
+        let wide_letters = wide
+            && (matches!(page, Page::Letters | Page::Function)
+                || matches!(
+                    placement,
+                    Placement::SourceFor(Page::Letters | Page::Function)
+                ));
         if wide && matches!(page, Page::Symbols | Page::Symbols2) {
             // The other copies of -, ' and ; stay on the number and home rows.
             for (row, at, text) in [(2, 6, "<"), (3, 3, ":"), (3, 4, "{"), (3, 5, "}")] {
                 rows[row].cells[at] = self.only_keys(self.text_cell(text, 1.0));
             }
         }
+        if wide_letters {
+            self.widen_letters(&mut rows, placement);
+        }
         match self.form {
             Form::Full => {
                 let unit = size.0 / units;
-                for (i, row) in rows.iter_mut().enumerate() {
-                    if wide_letters {
-                        self.widen_right(i, &mut row.cells, placement);
-                    }
+                for (i, row) in rows.iter().enumerate() {
                     place(
                         &mut keys,
                         &row.cells,
@@ -742,7 +751,18 @@ impl<'a> View<'a> {
                 }
             }
             Form::Split => {
-                let mut halves: Vec<(Vec<Cell>, Vec<Cell>)> = rows.iter().map(halves).collect();
+                let mut halves: Vec<_> = rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, row)| {
+                        // Widening the letters moves the midpoint. Keep Y, H and B on both halves.
+                        match (wide_letters, i) {
+                            (true, 1 | 2) => share(&row.cells, 6),
+                            (true, 3) => share(&row.cells, 5),
+                            _ => halves(row),
+                        }
+                    })
+                    .collect();
                 let width = |cells: &[Cell]| cells.iter().map(|k| k.width).sum::<f64>();
                 let widest = rows
                     .iter()
@@ -764,13 +784,10 @@ impl<'a> View<'a> {
                     }
                 }
                 let unit = size.0 * self.arrangement.split_width / widest;
-                for (i, (row, (left, right))) in rows.iter().zip(&mut halves).enumerate() {
+                for (i, (row, (left, right))) in rows.iter().zip(&halves).enumerate() {
                     let y = i as f64 * row_h;
                     place(&mut keys, left, (row.indent * unit, y), unit, row_h);
                     let start = size.0 - width(right) * unit;
-                    if wide_letters {
-                        self.widen_right(i, right, placement);
-                    }
                     place(&mut keys, right, (start, y), unit, row_h);
                 }
             }
@@ -778,30 +795,28 @@ impl<'a> View<'a> {
         keys
     }
 
-    fn widen_right(&self, row: usize, cells: &mut Vec<Cell>, placement: Placement) {
-        // Count from the right edge, shared by the full row and its split half.
-        let (count, trailing) = match row {
-            1 => (5, 1), // Y U I O P before backslash
-            2 => (4, 1), // H J K L before Enter
-            3 => (4, 3), // B N M . before Shift, Up and grave
-            _ => return,
-        };
-        let end = cells.len() - trailing - 2;
-        if row == 3 {
-            cells.swap(end - 1, end); // Keep the period beside M.
-            if placement == Placement::Offers {
-                for text in [",", "/"] {
-                    if self.typable(text) {
-                        cells[end - 1].offers.push(self.offer(text, true));
-                    }
+    fn widen_letters(&self, rows: &mut [Row], placement: Placement) {
+        let bottom = &mut rows[3].cells;
+        bottom.swap(8, 9); // Keep the period beside M.
+        if placement == Placement::Offers {
+            for text in [",", "/"] {
+                if self.typable(text) {
+                    bottom[8].offers.push(self.offer(text, true));
                 }
             }
         }
-        cells.drain(end..end + 2);
-        for cell in &mut cells[end - count..end] {
-            cell.width += 2.0 / count as f64;
+        // After Tab, 123 or Shift, divide the two freed units among Q–P, A–L or Z–period.
+        for (row, count) in rows[1..=3].iter_mut().zip([10, 9, 8]) {
+            row.cells.drain(count + 1..count + 3);
+            for cell in &mut row.cells[1..=count] {
+                cell.width += 2.0 / count as f64;
+            }
         }
     }
+}
+
+fn share(cells: &[Cell], index: usize) -> (Vec<Cell>, Vec<Cell>) {
+    (cells[..=index].to_vec(), cells[index..].to_vec())
 }
 
 /// A row's keys under the left thumb and under the right: where the shape says, a space bar
@@ -1044,6 +1059,32 @@ mod tests {
         *,
     };
     use crate::{Modifier, code};
+
+    #[test]
+    fn the_default_board_has_equal_letters_and_keeps_every_key_in_place_on_fn() {
+        let board = Arrangement::default();
+        for (form, size) in [(Form::Full, (952.0, 250.0)), (Form::Split, (1520.0, 250.0))] {
+            assert_eq!(board.style(form), Style::Wide);
+            let letters = layout(&board, form, On::Hangul, size);
+            for layer in [On::HangulShift, On::Latin, On::LatinShift, On::Function] {
+                let keys = layout(&board, form, layer, size);
+                assert!(
+                    keys.iter()
+                        .map(|k| k.rect)
+                        .eq(letters.iter().map(|k| k.rect))
+                );
+            }
+            let latin = layout(&board, form, On::Latin, size);
+            let unit = latin.iter().find(|k| k.label == "1").unwrap().rect.2;
+            for row in ["qwertyuiop", "asdfghjkl", "zxcvbnm."] {
+                let width = unit * (1.0 + 2.0 / row.len() as f64);
+                for c in row.chars() {
+                    let key = latin.iter().find(|k| k.label == c.to_string()).unwrap();
+                    assert!((key.rect.2 - width).abs() < 1e-6, "{c}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn wide_keeps_the_full_board_for_other_punctuation_and_custom_pages() {

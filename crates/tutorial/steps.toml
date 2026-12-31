@@ -307,8 +307,8 @@ en = "The keyboard"
 id = "osk"
 action = "toggle-keyboard"
 done = ["osk"]
-ko = "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 눌러도 올라와요. 설정에서 세로와 가로 자판을 각각 ‘60% · 오른쪽 넓게’로 바꿀 수 있어요. 오른쪽 엄지로 누르는 글자 키가 커져요. 터치 화면이 아니면 꺼내고 넣는 단계는 건너뛰어도 돼요."
-en = "Bring out the on-screen keyboard. Without a physical keyboard it also opens on a text field. Choose “60% · Wider right keys” in Settings for larger keys under your right thumb. You can set portrait and landscape separately. Without a touchscreen you can skip showing and hiding the keyboard."
+ko = "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 눌러도 올라와요. 세로와 가로 모두 양쪽 글자 키가 넓은 ‘60% · 넓게’가 기본이에요. 설정에서 방향별로 바꿀 수 있어요. 123을 누르면 기호가 나와요. 쉼표와 슬래시는 마침표를 길게 눌러도 돼요. 터치 화면이 아니면 꺼내고 넣는 단계는 건너뛰어도 돼요."
+en = "Bring out the on-screen keyboard. Without a physical keyboard it also opens on a text field. Portrait and landscape default to “60% · Wide” with wider letter keys on both sides. You can change each in Settings. Tap 123 for symbols or hold the period for a comma or slash. Without a touchscreen you can skip showing and hiding the keyboard."
 
 [[chapter.step]]
 id = "language"

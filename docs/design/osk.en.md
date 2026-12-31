@@ -112,7 +112,7 @@ The left button on the keyboard is the same as a finger: pressing, dragging, lon
 
 ## Layouts
 
-Choose the layout separately for portrait (`keyboard.style_portrait`) and landscape (`keyboard.style_landscape`). Both offer Mobile (`mobile`, the default), 60% (`full`) and 60% · Wider right keys (`wide`).
+Choose the layout separately for portrait (`keyboard.style_portrait`) and landscape (`keyboard.style_landscape`). Both default to 60% · Wide (`wide`). You can switch either to 60% (`full`) or Mobile (`mobile`).
 
 The login screen uses the default layout because it does not read the user's config. The lock screen follows the user's config. Changing the layout releases a locked page.
 
@@ -153,11 +153,19 @@ The shape of a physical 60% keyboard with arrow keys added. On a screen with roo
 - A long press gives the Shift side of the same position and the key of the symbol layer.
 - The split keyboard divides each row at half its width, and the key at the cut (6, ㅛ·Y, ㅗ·H, ㅠ·B) is on both halves, because the middle column should be within reach of either thumb. The bottom row divides the space bar in half.
 
-### 60% · Wider right keys
+### 60% · Wide
 
-This layout widens the keys and their hit areas on the right of the full-width portrait keyboard or the right half of the split landscape keyboard. This makes Dubeolsik vowels easier to reach with the right thumb. On the plain and Shift layers, the `Y U I O P` positions are 1.4 times as wide as a standard 60% letter key, and the `H J K L` and `B N M .` positions are 1.5 times as wide. The left half, number row, bottom row and Fn layer stay the same.
+This layout removes two punctuation keys from each letter row of the 60% layout to widen the letter keys on both sides and the period key. These keys have equal widths within each row, and their hit areas widen too. The split keyboard keeps the middle keys (`6`, `Y`, `H`, `B`) on both halves.
 
-Press 123 to type the six punctuation marks removed from the right half, `[ ] ; ' , /`, and their Shift characters, `{ } : " < ?`. You can also long-press the period to choose a comma or slash.
+| Key positions | Width relative to a standard 60% letter key |
+| --- | --- |
+| Q–P | 1.2× |
+| A–L | 11/9× |
+| Z–M and the period | 1.25× |
+
+Key positions and widths stay the same across the plain, Shift and Fn layers. Holding Fn switches the letter keys to English, the number row to F1–F12, ⌫ to Delete, and ←, →, ↑ and ↓ to Home, End, PageUp and PageDown respectively.
+
+The 123 symbol page stays the same. Use it to type the six punctuation marks omitted from the letter rows, `[ ] ; ' , /`, and their Shift characters, `{ } : " < ?`. You can also long-press the period to choose a comma or slash.
 
 A shape file that overrides the letter (`letters`) or symbol (`symbols`) page takes precedence. If any of the six keys or the period differs from the US layout, the keyboard keeps the standard 60% layout to preserve the language’s letters.
 

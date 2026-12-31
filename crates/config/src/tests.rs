@@ -1357,8 +1357,17 @@ fn keyboard_styles_match_the_built_in_boards() {
         let mut actual = choices.to_vec();
         actual.sort_unstable();
         assert_eq!(actual, expected, "{key}");
-        assert_eq!(knob.default, Value::Choice(Style::Mobile.name()), "{key}");
+        assert_eq!(knob.default, Value::Choice(Style::Wide.name()), "{key}");
     }
+}
+
+#[test]
+fn explicit_keyboard_styles_override_the_default_independently() {
+    let (s, warnings) =
+        Settings::parse("[keyboard]\nstyle_portrait = 'mobile'\nstyle_landscape = 'full'\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(s.choice("keyboard.style_portrait"), "mobile");
+    assert_eq!(s.choice("keyboard.style_landscape"), "full");
 }
 
 #[test]
