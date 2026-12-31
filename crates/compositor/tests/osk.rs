@@ -288,8 +288,30 @@ fn wide_at(row: usize, units: f64) -> (f64, f64) {
 }
 
 #[test]
+fn the_portrait_board_can_widen_the_right_keys_independently() {
+    let (compositor, w) = typing_compositor();
+    compositor.configure("[keyboard]\nstyle_portrait = \"wide\"\nstyle_landscape = \"full\"\n");
+    compositor.wait_still();
+    check_wide_letters(&compositor, &w, |row, x| at(row, x.rem_euclid(15.0)));
+    chord(&compositor, at(2, 0.875), &[at(1, 12.0), at(3, 11.5)]);
+    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>[/");
+    compositor.configure("[keyboard]\nstyle_portrait = \"full\"\nstyle_landscape = \"wide\"\n");
+    compositor.wait_still();
+    compositor.tap(at(1, 12.0));
+    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>[/[");
+}
+
+#[test]
 fn only_the_right_thumb_gets_wider_letters() {
     let (compositor, w) = wide_keyboard();
+    check_wide_letters(&compositor, &w, wide_at);
+}
+
+fn check_wide_letters(
+    compositor: &Compositor,
+    w: &TestWindow,
+    wide_at: impl Fn(usize, f64) -> (f64, f64),
+) {
     for (row, vowel) in [(1, 7.0), (2, 7.25), (3, 6.5)] {
         compositor.tap(wide_at(row, vowel - 1.0));
         compositor.tap(wide_at(row, vowel));
@@ -301,13 +323,13 @@ fn only_the_right_thumb_gets_wider_letters() {
             compositor.tap(wide_at(row, start + width * f64::from(i) - 0.2));
         }
     }
-    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.");
+    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.");
     chord(
-        &compositor,
+        compositor,
         wide_at(3, 1.0),
         &[wide_at(1, -2.0), wide_at(3, -3.5)],
     );
-    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>");
+    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>");
 }
 
 #[test]

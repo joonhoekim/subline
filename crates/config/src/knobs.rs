@@ -512,7 +512,7 @@ pub static KNOBS: &[Knob] = &[
     flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
     flag("keyboard.long_press", || tr!("setting-keyboard-long-press"), true, || tr!("setting-keyboard-long-press-about")),
     choice("keyboard.input_method", || tr!("setting-keyboard-input-method"), Composer::NAMES, Composer::Auto.name(), || tr!("setting-keyboard-input-method-about")),
-    choice("keyboard.style_portrait", || tr!("setting-keyboard-style-portrait"), &["mobile", "full"], "mobile", || tr!("setting-keyboard-style-portrait-about")),
+    choice("keyboard.style_portrait", || tr!("setting-keyboard-style-portrait"), &["mobile", "full", "wide"], "mobile", || tr!("setting-keyboard-style-portrait-about")),
     choice("keyboard.style_landscape", || tr!("setting-keyboard-style-landscape"), &["mobile", "full", "wide"], "mobile", || tr!("setting-keyboard-style-landscape-about")),
     number("keyboard.height_portrait", || tr!("setting-keyboard-height-portrait"), 1.0, 0.7, 1.4, Unit::Times, || tr!("setting-keyboard-height-portrait-about")),
     number("keyboard.height_landscape", || tr!("setting-keyboard-height-landscape"), 1.0, 0.7, 1.4, Unit::Times, || tr!("setting-keyboard-height-landscape-about")),

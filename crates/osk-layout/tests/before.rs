@@ -38,9 +38,6 @@ fn list() -> String {
             ..Arrangement::FULL
         };
         for (form, size) in [(Form::Full, (952.0, 250.0)), (Form::Split, (1520.0, 250.0))] {
-            if style == Style::Wide && form == Form::Full {
-                continue;
-            }
             for (name, letters, layer) in layers {
                 let view = View {
                     arrangement: &arrangement,

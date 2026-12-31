@@ -112,7 +112,7 @@ The left button on the keyboard is the same as a finger: pressing, dragging, lon
 
 ## Layouts
 
-Choose the layout separately for portrait (`keyboard.style_portrait`) and landscape (`keyboard.style_landscape`). Both offer Mobile (`mobile`, the default) and 60% (`full`). In landscape, the 60% layout also offers wider keys on the right.
+Choose the layout separately for portrait (`keyboard.style_portrait`) and landscape (`keyboard.style_landscape`). Both offer Mobile (`mobile`, the default), 60% (`full`) and 60% · Wider right keys (`wide`).
 
 The login screen uses the default layout because it does not read the user's config. The lock screen follows the user's config. Changing the layout releases a locked page.
 
@@ -155,7 +155,7 @@ The shape of a physical 60% keyboard with arrow keys added. On a screen with roo
 
 ### 60% · Wider right keys
 
-Set `keyboard.style_landscape = "wide"` to widen the keys and their hit areas on the right half of the split keyboard. This makes Dubeolsik vowels easier to reach with the right thumb. On the plain and Shift layers, the `Y U I O P` positions are 1.4 times as wide as a standard 60% letter key, and the `H J K L` and `B N M .` positions are 1.5 times as wide. The left half, number row, bottom row and Fn layer stay the same.
+This layout widens the keys and their hit areas on the right of the full-width portrait keyboard or the right half of the split landscape keyboard. This makes Dubeolsik vowels easier to reach with the right thumb. On the plain and Shift layers, the `Y U I O P` positions are 1.4 times as wide as a standard 60% letter key, and the `H J K L` and `B N M .` positions are 1.5 times as wide. The left half, number row, bottom row and Fn layer stay the same.
 
 Press 123 to type the six punctuation marks removed from the right half, `[ ] ; ' , /`, and their Shift characters, `{ } : " < ?`. You can also long-press the period to choose a comma or slash.
 

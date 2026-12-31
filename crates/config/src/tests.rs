@@ -1347,18 +1347,14 @@ fn every_literal_shaped_like_a_key_is_a_knob() {
 fn keyboard_styles_match_the_built_in_boards() {
     use subline_osk_layout::Style;
 
+    let mut expected = Style::ALL.map(Style::name);
+    expected.sort_unstable();
     for key in ["keyboard.style_landscape", "keyboard.style_portrait"] {
         let knob = Knob::get(key).unwrap();
         let Kind::Choice(choices) = knob.kind else {
             panic!("{key} is not a choice");
         };
-        let mut expected: Vec<_> = Style::ALL
-            .into_iter()
-            .filter(|style| key == "keyboard.style_landscape" || *style != Style::Wide)
-            .map(Style::name)
-            .collect();
         let mut actual = choices.to_vec();
-        expected.sort_unstable();
         actual.sort_unstable();
         assert_eq!(actual, expected, "{key}");
         assert_eq!(knob.default, Value::Choice(Style::Mobile.name()), "{key}");

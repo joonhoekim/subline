@@ -24,7 +24,7 @@ pub enum Style {
     Full,
     /// A phone's: letters in four rows, symbols and functions on pages of their own.
     Mobile,
-    /// The 60% board with more room for the right thumb when split.
+    /// The 60% board with more room for the right thumb.
     Wide,
 }
 
@@ -685,8 +685,7 @@ impl<'a> View<'a> {
     }
 
     fn wide(&self, page: Page) -> bool {
-        if self.form != Form::Split
-            || self.arrangement.split_style != Style::Wide
+        if self.arrangement.style(self.form) != Style::Wide
             || self.arrangement.shape.as_ref().is_some_and(|s| {
                 s.page(Page::Letters).is_some()
                     || s.page(Page::Symbols).is_some()
@@ -717,10 +716,22 @@ impl<'a> View<'a> {
         let size = self.size;
         let row_h = size.1 / rows.len() as f64;
         let mut keys = Vec::new();
+        let wide = self.wide(page);
+        let wide_letters =
+            wide && (page == Page::Letters || placement == Placement::SourceFor(Page::Letters));
+        if wide && matches!(page, Page::Symbols | Page::Symbols2) {
+            // The other copies of -, ' and ; stay on the number and home rows.
+            for (row, at, text) in [(2, 6, "<"), (3, 3, ":"), (3, 4, "{"), (3, 5, "}")] {
+                rows[row].cells[at] = self.only_keys(self.text_cell(text, 1.0));
+            }
+        }
         match self.form {
             Form::Full => {
                 let unit = size.0 / units;
-                for (i, row) in rows.iter().enumerate() {
+                for (i, row) in rows.iter_mut().enumerate() {
+                    if wide_letters {
+                        self.widen_right(i, &mut row.cells, placement);
+                    }
                     place(
                         &mut keys,
                         &row.cells,
@@ -731,15 +742,6 @@ impl<'a> View<'a> {
                 }
             }
             Form::Split => {
-                let wide = self.wide(page);
-                let wide_letters = wide
-                    && (page == Page::Letters || placement == Placement::SourceFor(Page::Letters));
-                if wide && matches!(page, Page::Symbols | Page::Symbols2) {
-                    // The other copies of -, ' and ; stay on the number and home rows.
-                    for (row, at, text) in [(2, 6, "<"), (3, 3, ":"), (3, 4, "{"), (3, 5, "}")] {
-                        rows[row].cells[at] = self.only_keys(self.text_cell(text, 1.0));
-                    }
-                }
                 let mut halves: Vec<(Vec<Cell>, Vec<Cell>)> = rows.iter().map(halves).collect();
                 let width = |cells: &[Cell]| cells.iter().map(|k| k.width).sum::<f64>();
                 let widest = rows
@@ -776,25 +778,27 @@ impl<'a> View<'a> {
         keys
     }
 
-    fn widen_right(&self, row: usize, right: &mut Vec<Cell>, placement: Placement) {
-        let count = match row {
-            1 => 5, // Y U I O P
-            2 => 4, // H J K L
-            3 => {
-                right.swap(3, 4); // Keep the period beside M.
-                if placement == Placement::Offers {
-                    for text in [",", "/"] {
-                        if self.typable(text) {
-                            right[3].offers.push(self.offer(text, true));
-                        }
-                    }
-                }
-                4
-            }
+    fn widen_right(&self, row: usize, cells: &mut Vec<Cell>, placement: Placement) {
+        // Count from the right edge, shared by the full row and its split half.
+        let (count, trailing) = match row {
+            1 => (5, 1), // Y U I O P before backslash
+            2 => (4, 1), // H J K L before Enter
+            3 => (4, 3), // B N M . before Shift, Up and grave
             _ => return,
         };
-        right.drain(count..count + 2);
-        for cell in &mut right[..count] {
+        let end = cells.len() - trailing - 2;
+        if row == 3 {
+            cells.swap(end - 1, end); // Keep the period beside M.
+            if placement == Placement::Offers {
+                for text in [",", "/"] {
+                    if self.typable(text) {
+                        cells[end - 1].offers.push(self.offer(text, true));
+                    }
+                }
+            }
+        }
+        cells.drain(end..end + 2);
+        for cell in &mut cells[end - count..end] {
             cell.width += 2.0 / count as f64;
         }
     }
