@@ -142,6 +142,11 @@ const RULED: &[Ruled] = &[
         says: no_osk,
     },
     Ruled {
+        key: "keyboard.hold_modifiers",
+        when: |s| !s.flag("shell.osk"),
+        says: no_osk,
+    },
+    Ruled {
         key: "focus.border",
         when: |s| !s.flag("focus.highlight"),
         says: no_highlight,

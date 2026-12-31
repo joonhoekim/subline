@@ -1387,9 +1387,9 @@
             "done": [
               "osk"
             ],
-            "en": "Bring out the on-screen keyboard. Without a physical keyboard it also opens on a text field. Portrait and landscape default to “60% · Wide” with wider letter keys on both sides. You can change each in Settings. Tap 123 for symbols or hold the period for a comma or slash. Without a touchscreen you can skip showing and hiding the keyboard.",
+            "en": "Bring out the on-screen keyboard. Both orientations default to “60% · Wide”. Use left Shift and / for a question mark. On both 60% layouts, tap Shift, Ctrl, Alt, Super, Fn or 123 once for the next key, twice to lock and a third time to release. You can also hold it while typing several keys, then lift to release. Without a touchscreen you can skip showing and hiding the keyboard.",
             "id": "osk",
-            "ko": "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 눌러도 올라와요. 세로와 가로 모두 양쪽 글자 키가 넓은 ‘60% · 넓게’가 기본이에요. 설정에서 방향별로 바꿀 수 있어요. 123을 누르면 기호가 나와요. 쉼표와 슬래시는 마침표를 길게 눌러도 돼요. 터치 화면이 아니면 꺼내고 넣는 단계는 건너뛰어도 돼요."
+            "ko": "화상 키보드를 꺼내 보세요. 세로와 가로 모두 ‘60% · 넓게’가 기본이에요. 물음표는 왼쪽 Shift와 /로 쳐요. 두 60% 배열에서 Shift, Ctrl, Alt, Super, Fn, 123은 한 번 탭하면 다음 키에만 적용돼요. 두 번 탭하면 고정되고 세 번째 탭하면 풀려요. 누른 채 여러 키를 치고 손을 떼도 풀려요. 터치 화면이 없으면 꺼내고 넣는 단계는 건너뛰어도 돼요."
           },
           {
             "action": "next-language",

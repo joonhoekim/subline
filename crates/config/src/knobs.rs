@@ -511,6 +511,7 @@ pub static KNOBS: &[Knob] = &[
     choice("keyboard.adjust", || tr!("setting-keyboard-adjust"), KeyboardAdjust::NAMES, KeyboardAdjust::Resize.name(), || tr!("setting-keyboard-adjust-about")),
     flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
     flag("keyboard.long_press", || tr!("setting-keyboard-long-press"), true, || tr!("setting-keyboard-long-press-about")),
+    flag("keyboard.hold_modifiers", || tr!("setting-keyboard-hold-modifiers"), false, || tr!("setting-keyboard-hold-modifiers-about")),
     choice("keyboard.input_method", || tr!("setting-keyboard-input-method"), Composer::NAMES, Composer::Auto.name(), || tr!("setting-keyboard-input-method-about")),
     choice("keyboard.style_portrait", || tr!("setting-keyboard-style-portrait"), &["mobile", "full", "wide"], "wide", || tr!("setting-keyboard-style-portrait-about")),
     choice("keyboard.style_landscape", || tr!("setting-keyboard-style-landscape"), &["mobile", "full", "wide"], "wide", || tr!("setting-keyboard-style-landscape-about")),

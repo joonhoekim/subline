@@ -14,6 +14,11 @@ pub fn is_modifier(evdev: u32, sym: Keysym) -> bool {
 }
 
 impl Subline {
+    fn osk_mobile(&self) -> bool {
+        self.osk_form()
+            .is_some_and(|(form, _)| self.osk.arrangement.style(form) == Style::Mobile)
+    }
+
     /// What the keyboard keeps of display `output`'s bottom, from its top down, while windows make
     /// room by resizing (`keyboard.adjust`): only while it is up there for an app, not for a
     /// shell field nor behind the lock.
@@ -158,22 +163,21 @@ impl Subline {
             self.osk.touch(slot).flick = Some(Flick { key, picked: 0 });
             return;
         }
-        if let Some(Action::Mod(_) | Action::Symbols | Action::Function) = action {
+        if let Some(action @ (Action::Mod(_) | Action::Symbols | Action::Function)) =
+            action.as_ref()
+        {
             match action {
-                Some(Action::Mod(m)) => {
-                    self.osk.board.mods.tap(m);
-                    // Latched on the function page, it is for a letter: the letters come back.
+                Action::Mod(m) => {
+                    self.osk.board.mods.down(*m, slot);
+                    // The mobile function page has no letters for shortcuts.
                     if self.osk.board.locked == Some(Layer::Function)
-                        && self.osk.board.mods.get(m) == Latch::Latched
+                        && self.osk_mobile()
+                        && self.osk.board.mods.get(*m) == Latch::Latched
                     {
                         self.osk.board.locked = None;
                     }
                 }
-                Some(Action::Symbols) => self.osk.board.hold = Some((Layer::Symbols, slot)),
-                _ => self.osk.board.hold = Some((Layer::Function, slot)),
-            }
-            if matches!(action, Some(Action::Symbols | Action::Function)) {
-                self.osk.board.hold_used = false;
+                _ => self.osk.board.layer_down(layer_of(action), slot),
             }
             self.osk.touch(slot).done = true;
             return;
@@ -200,6 +204,7 @@ impl Subline {
             ..self.languages.press_at(code, self.osk.board.shifted())
         };
         if self.compose(&press) {
+            self.osk.board.spent();
             self.osk.touch(slot).done = true;
             if code == code::BACKSPACE {
                 self.osk_compose_repeat(slot, since);
@@ -211,8 +216,7 @@ impl Subline {
             held.push(code::LEFTSHIFT);
         }
         held.push(code);
-        self.osk.board.mods.used();
-        self.osk.board.shift_spent();
+        self.osk.board.spent();
         for &c in &held {
             self.osk_send(c, KeyState::Pressed);
         }
@@ -411,15 +415,8 @@ impl Subline {
                     self.osk_menu_lift(t.track.last, opener);
                     return;
                 }
-                self.osk.board.shift_lift(slot);
-                if let Some((layer, s)) = self.osk.board.hold
-                    && s == slot
-                {
-                    self.osk.board.hold = None;
-                    if layer == Layer::Symbols && !self.osk.board.hold_used {
-                        self.osk.board.toggle_symbols();
-                    }
-                }
+                let mobile = self.osk.board.hold.is_some() && self.osk_mobile();
+                self.osk.board.lift(slot, mobile);
                 for &code in t.held.iter().rev() {
                     self.osk_send(code, KeyState::Released);
                 }
@@ -483,8 +480,7 @@ impl Subline {
                 if away {
                     self.osk_let_go(0.0);
                 }
-                self.osk.board.hold = None;
-                self.osk.board.shift_hold = None;
+                self.osk.board.let_go();
             }
             _ => {}
         }
@@ -565,7 +561,7 @@ impl Subline {
                 if !self.compose(&press) {
                     self.type_text(&text, "");
                 }
-                self.osk.board.shift_spent();
+                self.osk.board.spent();
             }
             Action::CycleKana => self.engine_cycle_kana(),
             Action::Space | Action::Enter => {
@@ -575,15 +571,16 @@ impl Subline {
                     shortcut: held,
                     ..self.languages.press_at(code, shift)
                 };
-                if !self.compose(&press) {
-                    if space && typing && !held {
-                        self.type_text(" ", "");
-                    } else {
-                        self.osk_tap_key(Stroke {
-                            shift,
-                            ..Stroke::plain(code)
-                        });
-                    }
+                if self.compose(&press) {
+                    self.osk.board.spent();
+                } else if space && typing && !held {
+                    self.type_text(" ", "");
+                    self.osk.board.spent();
+                } else {
+                    self.osk_tap_key(Stroke {
+                        shift,
+                        ..Stroke::plain(code)
+                    });
                 }
             }
             Action::Page(page) => board.locked = *page,
@@ -648,8 +645,7 @@ impl Subline {
             keys.extend(board.letters.keymap().level3());
         }
         keys.push(stroke.code);
-        self.osk.board.mods.used();
-        self.osk.board.shift_spent();
+        self.osk.board.spent();
         for &c in &keys {
             self.osk_send(c, KeyState::Pressed);
         }

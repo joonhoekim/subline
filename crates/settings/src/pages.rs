@@ -322,6 +322,7 @@ pub static PAGES: &[Page] = &[
                     "keyboard.adjust",
                     "keyboard.preview",
                     "keyboard.long_press",
+                    "keyboard.hold_modifiers",
                 ],
             },
             Group {

@@ -10,11 +10,11 @@ pub enum Layer {
     /// The language's letters.
     Letters,
     LettersShift,
-    /// While 123 is held: digits and symbols on the letter keys.
+    /// 123: digits and symbols on the letter keys.
     Symbols,
     /// The mobile board's second page of symbols (#+=).
     Symbols2,
-    /// While Fn is held: F1–F12, Home/End/PgUp/PgDn, Del.
+    /// Fn: F1–F12, Home/End/PgUp/PgDn, Del.
     Function,
 }
 
@@ -37,7 +37,7 @@ pub enum Action {
     Space,
     Enter,
     Language,
-    /// Hold layers: they act when the finger lands and last while it stays.
+    /// Layers that can be tapped or held.
     Symbols,
     Function,
     /// A key sent as is (evdev code); held while the finger is down so the app repeats it.
@@ -75,22 +75,53 @@ pub enum Latch {
     Locked,
 }
 
+impl Latch {
+    fn tapped(self) -> Self {
+        match self {
+            Self::Off => Self::Latched,
+            Self::Latched => Self::Locked,
+            Self::Locked => Self::Off,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Button {
+    latch: Latch,
+    finger: Option<u32>,
+    used: bool,
+}
+
 /// One tap latches a modifier, the next locks it, the next releases it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Modifiers([Latch; 3]);
+pub struct Modifiers([Button; 3]);
 
 impl Modifiers {
     pub fn get(&self, m: Modifier) -> Latch {
-        self.0[m as usize]
+        self.0[m as usize].latch
     }
 
     pub fn tap(&mut self, m: Modifier) {
-        let l = &mut self.0[m as usize];
-        *l = match l {
-            Latch::Off => Latch::Latched,
-            Latch::Latched => Latch::Locked,
-            Latch::Locked => Latch::Off,
-        };
+        let button = &mut self.0[m as usize];
+        button.latch = button.latch.tapped();
+    }
+
+    pub fn down(&mut self, m: Modifier, slot: u32) {
+        self.tap(m);
+        let button = &mut self.0[m as usize];
+        button.finger = Some(slot);
+        button.used = false;
+    }
+
+    fn lift(&mut self, slot: u32, hold_only: bool) {
+        for button in &mut self.0 {
+            if button.finger == Some(slot) {
+                button.finger = None;
+                if hold_only || button.used && button.latch == Latch::Latched {
+                    button.latch = Latch::Off;
+                }
+            }
+        }
     }
 
     pub fn active(&self) -> impl Iterator<Item = Modifier> + '_ {
@@ -105,9 +136,11 @@ impl Modifiers {
 
     /// A key went out: latched modifiers are used up.
     pub fn used(&mut self) {
-        for l in &mut self.0 {
-            if *l == Latch::Latched {
-                *l = Latch::Off;
+        for button in &mut self.0 {
+            if button.finger.is_some() {
+                button.used = true;
+            } else if button.latch == Latch::Latched {
+                button.latch = Latch::Off;
             }
         }
     }
@@ -128,7 +161,11 @@ pub struct Board {
     pub hold: Option<(Layer, u32)>,
     /// A key went out while the hold layer key was down.
     pub hold_used: bool,
-    /// A page kept up instead of the letters: 123 tapped on its own, or a page key.
+    /// Ignore taps on modifiers and layers, keeping them active only while held.
+    pub hold_only: bool,
+    /// A layer tapped once, for the next key.
+    pub latched: Option<Layer>,
+    /// A layer tapped twice, or a page selected by a navigation key.
     pub locked: Option<Layer>,
     /// The finger on Shift, if any; while it stays, shift lasts for every key, as on a physical
     /// board. Tapped and let go, it lasts one key.
@@ -147,6 +184,8 @@ impl Board {
             mods: Modifiers::default(),
             hold: None,
             hold_used: false,
+            hold_only: false,
+            latched: None,
             locked: None,
             shift_hold: None,
             shift_used: false,
@@ -158,13 +197,17 @@ impl Board {
     pub fn show(&mut self, letters: Arc<Letters>) {
         *self = Self {
             keys_only: self.keys_only,
+            hold_only: self.hold_only,
             ..Self::new(letters)
         };
     }
 
     /// Back on the letters, not shifted for good.
     pub fn letters_back(&mut self) {
+        self.let_go();
+        self.mods = Modifiers::default();
         self.layer = Layer::Letters;
+        self.latched = None;
         self.locked = None;
         self.shift_locked = false;
     }
@@ -172,6 +215,11 @@ impl Board {
     /// The fingers holding a layer or Shift are gone.
     pub fn let_go(&mut self) {
         self.hold = None;
+        for button in &mut self.mods.0 {
+            if button.finger.is_some() {
+                *button = Button::default();
+            }
+        }
         if self.shift_hold.take().is_some() {
             self.set_shift(false);
         }
@@ -216,7 +264,7 @@ impl Board {
     pub fn shift_lift(&mut self, slot: u32) {
         if self.shift_hold == Some(slot) {
             self.shift_hold = None;
-            if self.shift_used {
+            if self.shift_used || self.hold_only {
                 self.set_shift(false);
             }
         }
@@ -242,11 +290,56 @@ impl Board {
         }
     }
 
+    pub fn layer_latch(&self, layer: Layer) -> Latch {
+        if self.locked == Some(layer) {
+            Latch::Locked
+        } else if self.latched == Some(layer) || self.hold.map(|h| h.0) == Some(layer) {
+            Latch::Latched
+        } else {
+            Latch::Off
+        }
+    }
+
+    /// An input key consumes each one-shot state, including a layer selected by a tap.
+    pub fn spent(&mut self) {
+        self.latched = None;
+        self.shift_spent();
+        self.mods.used();
+    }
+
+    pub fn layer_down(&mut self, layer: Layer, slot: u32) {
+        self.hold = Some((layer, slot));
+        self.hold_used = false;
+    }
+
+    pub fn lift(&mut self, slot: u32, mobile: bool) {
+        self.shift_lift(slot);
+        self.mods.lift(slot, self.hold_only);
+        let Some((layer, finger)) = self.hold else {
+            return;
+        };
+        if finger != slot {
+            return;
+        }
+        self.hold = None;
+        if self.hold_used {
+            return;
+        }
+        // Mobile replaces 123 with ABC, so the same key cannot be tapped twice.
+        if mobile && layer == Layer::Symbols {
+            self.toggle_symbols();
+        } else if !self.hold_only {
+            let next = self.layer_latch(layer).tapped();
+            self.latched = (next == Latch::Latched).then_some(layer);
+            self.locked = (next == Latch::Locked).then_some(layer);
+        }
+    }
+
     /// The layer the keys show now: a held layer key wins, then the page kept up.
     pub fn shown_layer(&self) -> Layer {
         match self.hold {
             Some((layer, _)) => layer,
-            None => self.locked.unwrap_or(self.layer),
+            None => self.latched.or(self.locked).unwrap_or(self.layer),
         }
     }
 
@@ -332,6 +425,42 @@ mod tests {
         b.locked = Some(Layer::Symbols2);
         b.toggle_symbols();
         assert_eq!(b.shown_layer(), Layer::Symbols, "from #+= to 123");
+    }
+
+    #[test]
+    fn layers_share_the_tap_cycle_and_a_hold_can_cover_a_lock() {
+        let mut b = korean();
+        for layer in [Layer::Function, Layer::Symbols] {
+            for state in [Latch::Latched, Latch::Locked, Latch::Off] {
+                b.layer_down(layer, 0);
+                b.lift(0, false);
+                assert_eq!(b.layer_latch(layer), state);
+                if state == Latch::Locked {
+                    b.spent();
+                    assert_eq!(b.shown_layer(), layer);
+                }
+            }
+        }
+        b.locked = Some(Layer::Symbols);
+        b.layer_down(Layer::Function, 0);
+        b.hold_used = true;
+        b.lift(0, false);
+        assert_eq!(b.shown_layer(), Layer::Symbols);
+    }
+
+    #[test]
+    fn held_modifiers_release_separately_and_cancel_together() {
+        let mut b = korean();
+        b.mods.down(Modifier::Ctrl, 1);
+        b.mods.down(Modifier::Alt, 2);
+        b.spent();
+        b.lift(2, false);
+        assert_eq!(b.mods.active().collect::<Vec<_>>(), [Modifier::Ctrl]);
+        b.layer_down(Layer::Function, 3);
+        b.shift_tap(4);
+        b.let_go();
+        assert!(!b.mods.any());
+        assert_eq!(b.shown_layer(), Layer::Letters);
     }
 
     #[test]

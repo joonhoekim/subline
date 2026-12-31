@@ -793,6 +793,7 @@ impl Subline {
         for letters in std::iter::once(now).chain(others) {
             let mut board = Board {
                 hold: None,
+                latched: None,
                 ..self.osk.board.clone()
             };
             if !Arc::ptr_eq(letters, now) {
@@ -976,10 +977,7 @@ pub(super) struct Picture {
 pub(super) fn latch(board: &Board, action: &Action) -> Latch {
     match action {
         Action::Mod(m) => board.mods.get(*m),
-        Action::Symbols if board.locked == Some(Layer::Symbols) => Latch::Locked,
-        Action::Symbols | Action::Function if board.hold.map(|h| h.0) == Some(layer_of(action)) => {
-            Latch::Latched
-        }
+        Action::Symbols | Action::Function => board.layer_latch(layer_of(action)),
         Action::Shift => board.shift_latch(),
         _ => Latch::Off,
     }

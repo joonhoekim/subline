@@ -162,6 +162,11 @@ impl Subline {
     /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of
     /// the split one; `keyboard.split_width`, how wide the split one's halves are.
     pub fn osk_style_choose(&mut self) {
+        let hold_only = self.settings.flag("keyboard.hold_modifiers");
+        if self.osk.board.hold_only != hold_only {
+            self.osk.board.letters_back();
+            self.osk.board.hold_only = hold_only;
+        }
         let style = |key| Style::named(self.settings.choice(key)).unwrap_or_default();
         let (full, split) = (
             style("keyboard.style_portrait"),
@@ -180,7 +185,7 @@ impl Subline {
                 arrangement.split_style,
                 arrangement.split_width,
             ) = (full, split, split_width);
-            self.osk.board.locked = None;
+            self.osk.board.letters_back();
             self.osk.rearranged += 1;
             self.osk_rearranged();
         }

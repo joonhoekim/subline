@@ -282,7 +282,7 @@ fn wide_keyboard() -> (Compositor, TestWindow) {
 
 // The left home row is widest: 123 and six letters. Negative positions count from the right.
 fn wide_at(row: usize, units: f64) -> (f64, f64) {
-    let x = units * 0.36 / (1.75 + 6.0 * 11.0 / 9.0);
+    let x = units * 0.36 / (1.75 + 6.0 * 1.2);
     let y = 952.0 - 35.0 - 250.0 + 50.0 * (row as f64 + 0.5);
     (if x < 0.0 { 1.0 + x } else { x }, y / 952.0)
 }
@@ -293,12 +293,12 @@ fn the_portrait_board_can_widen_the_right_keys_independently() {
     compositor.configure("[keyboard]\nstyle_portrait = \"wide\"\nstyle_landscape = \"full\"\n");
     compositor.wait_still();
     check_wide_letters(&compositor, &w, |row, x| at(row, x.rem_euclid(15.0)));
-    chord(&compositor, at(2, 0.875), &[at(1, 12.0), at(3, 11.5)]);
-    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>tpglv.[/");
+    chord(&compositor, at(2, 0.875), &[at(1, 12.0), at(3, 12.5)]);
+    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ./ㅖ>?tpglv./[/");
     compositor.configure("[keyboard]\nstyle_portrait = \"full\"\nstyle_landscape = \"wide\"\n");
     compositor.wait_still();
     compositor.tap(at(1, 12.0));
-    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>tpglv.[/[");
+    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ./ㅖ>?tpglv./[/[");
 }
 
 #[test]
@@ -312,28 +312,24 @@ fn check_wide_letters(
     w: &TestWindow,
     wide_at: impl Fn(usize, f64) -> (f64, f64),
 ) {
-    for (row, vowel, width) in [(1, 8.1, 1.2), (2, 8.47, 11.0 / 9.0), (3, 7.625, 1.25)] {
-        compositor.tap(wide_at(row, vowel - width));
+    for (row, vowel) in [(1, 8.1), (2, 8.35), (3, 7.6)] {
+        compositor.tap(wide_at(row, vowel - 1.2));
         compositor.tap(wide_at(row, vowel));
     }
     compositor.tap(wide_at(0, -5.5));
     // Tap just inside each letter's right edge, counting back from the fixed keys.
-    for (row, trailing, width, count) in [
-        (1, 1.5, 1.2, 5),
-        (2, 2.25, 11.0 / 9.0, 4),
-        (3, 3.0, 1.25, 4),
-    ] {
+    for (row, trailing, count) in [(1, 1.5, 5), (2, 2.45, 4), (3, 2.0, 5)] {
         for i in (0..count).rev() {
-            compositor.tap(wide_at(row, -trailing - width * f64::from(i) - 0.2));
+            compositor.tap(wide_at(row, -trailing - 1.2 * f64::from(i) - 0.2));
         }
     }
-    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.");
+    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ./");
     chord(
         compositor,
         wide_at(3, 1.0),
-        &[wide_at(1, -2.0), wide_at(3, -3.5)],
+        &[wide_at(1, -2.0), wide_at(3, -3.8), wide_at(3, -2.6)],
     );
-    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>");
+    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ./ㅖ>?");
     chord(
         compositor,
         wide_at(4, -3.5),
@@ -344,9 +340,83 @@ fn check_wide_letters(
             wide_at(2, -2.8),
             wide_at(3, 6.375),
             wide_at(3, -3.5),
+            wide_at(3, -2.6),
         ],
     );
-    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>tpglv.");
+    typed(w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ./ㅖ>?tpglv./");
+}
+
+#[test]
+fn fn_and_123_latch_lock_and_release_on_both_wide_boards() {
+    for split in [false, true] {
+        let (c, w) = if split {
+            wide_keyboard()
+        } else {
+            let (c, w) = typing_compositor();
+            c.configure("[keyboard]\nstyle_portrait = \"wide\"\n");
+            c.wait_still();
+            (c, w)
+        };
+        let pos = |row, x: f64| {
+            if split {
+                wide_at(row, x)
+            } else {
+                at(row, x.rem_euclid(15.0))
+            }
+        };
+        let q = pos(1, 2.1);
+        let one = pos(0, 1.5);
+        let mut expected = String::new();
+        for (mode, ch) in [(pos(4, -3.5), 'q'), (pos(2, 0.875), '·')] {
+            for key in [mode, q, q, one, mode, mode, q, q, mode, q, one] {
+                c.tap(key);
+            }
+            expected.push_str(&format!("{ch}ㅂ1{ch}{ch}ㅂ1"));
+            typed(&w, &expected);
+        }
+        // A key sent on landing, rather than on lift, also consumes the latch.
+        for key in [pos(4, -3.5), one, one] {
+            c.tap(key);
+        }
+        expected.push('1');
+        typed(&w, &expected);
+        assert_cursor_input(&w, &[(59, true), (59, false)], &expected);
+    }
+}
+
+#[test]
+fn hold_only_releases_taps_and_keeps_modifiers_for_the_whole_chord() {
+    let (c, w) = wide_keyboard();
+    let function = wide_at(4, -3.5);
+    let symbols = wide_at(2, 0.875);
+    let shift = wide_at(3, 1.0);
+    let ctrl = wide_at(4, 0.625);
+    let q = wide_at(1, 2.1);
+    let slash = wide_at(3, -2.6);
+    c.tap(function);
+    c.tap(function);
+    c.configure("[keyboard]\nstyle_landscape = \"wide\"\nhold_modifiers = true\n");
+    c.wait_still();
+    for mode in [function, symbols, shift, ctrl] {
+        c.tap(mode);
+        c.tap(mode);
+    }
+    c.tap(q);
+    c.tap(wide_at(0, 1.5));
+    typed(&w, "ㅂ1");
+    chord(&c, function, &[q, q]);
+    chord(&c, symbols, &[q, q]);
+    chord(&c, shift, &[slash, slash]);
+    chord(&c, ctrl, &[q, q]);
+    c.tap(slash);
+    typed(&w, "ㅂ1qq··??/");
+    let ctrl_q = [
+        (subline_osk_layout::Modifier::Ctrl.evdev(), true),
+        (16, true),
+        (16, false),
+        (subline_osk_layout::Modifier::Ctrl.evdev(), false),
+    ];
+    assert_cursor_input(&w, &ctrl_q.repeat(2), "ㅂ1qq··??/");
 }
 
 #[test]
@@ -358,7 +428,7 @@ fn the_wide_board_keeps_punctuation_on_symbols_and_under_the_period() {
         wide_at(2, -3.75),
         wide_at(2, -2.75),
         wide_at(3, -5.5),
-        wide_at(3, -3.5),
+        wide_at(3, -2.5),
     ];
     chord(&compositor, wide_at(2, 0.875), &punctuation);
     typed(&w, "[];',/");

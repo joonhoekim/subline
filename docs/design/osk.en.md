@@ -61,8 +61,7 @@ Linux apps (terminals, editors) use arrow keys, Esc and Ctrl combinations.
 
 - Key actions are divided into characters (sent through text-input), keys (an evdev code through `wl_keyboard`), modifiers, layers and shell actions.
 - A synthesized key takes the same path as a physical keyboard. Super combinations are handled as shell shortcuts ([Keyboard and shortcuts](keys.en.md)).
-- A modifier (Ctrl, Alt, Super) tapped once applies to the next key only (latch), tapped twice is locked (lock), and tapped again is released. Typing another key while holding it applies to that key too.
-- While a modifier is applied, a letter key is sent as a key, not through text-input. On the Hangul layout too it is sent as the Latin letter at that position, so Ctrl followed by ㅊ is Ctrl+C. The character being composed is committed before sending.
+- While Ctrl, Alt or Super is active, letter keys send key events. Even on the Hangul layout, each key sends the Latin letter at that position, so Ctrl followed by ㅊ is Ctrl+C. The character being composed is committed before sending.
 
 ### Apps without text-input
 
@@ -147,27 +146,29 @@ The shape of a physical 60% keyboard with arrow keys added. On a screen with roo
 | 4 | ⇧, letters, `, . /`, ⇧, ↑, `` ` `` |
 | 5 | Ctrl, Super, Alt, 한/영, space, Fn, ← ↓ → |
 
-- **Shift** applies to the number row, symbols and arrow keys too, like a physical keyboard (Shift+arrow selects). A tap applies to the next key only, holding applies to every key in the meantime, two taps lock it (Caps Lock) and another tap releases it. Changing 한/영 releases it. Mobile is the same.
-- **Layer keys change the layout only while held** (like a hyper key on a physical keyboard). 123 changes the letter positions into numbers and symbols, and Fn changes the number row into F1~F12, the arrow keys into Home/End/PgUp/PgDn, and ⌫ into Del. Lifting 123 without typing any key locks the symbol layer, and another tap releases it (one-handed typing).
+In portrait and landscape, both 60% and 60% · Wide use the same controls for **Shift, Ctrl, Alt, Super, Fn and 123**.
+
+- By default, a single tap applies to the next keystroke only. Tap twice in a row to lock the key and a third time to release it.
+- Hold the key to apply it to every key you type until you lift your finger.
+- With `keyboard.hold_modifiers = true`, these keys work only while held. A tap has no effect on the next key and cannot lock the key. On Mobile, 123, ABC, #+= and Fn still switch pages as described above.
+
+The keys have the same functions on both layouts.
+
+- **Shift** also applies to the number row, symbols and arrow keys (Shift+arrow selects text). Switching between Korean and English releases Shift. This also applies to Mobile.
+- **123** replaces the letters with numbers and symbols. **Fn** switches the letter keys to English, the number row to F1–F12, ⌫ to Delete, and ←, →, ↑ and ↓ to Home, End, PageUp and PageDown respectively.
 - Modifier keys are narrower than letter keys, and word labels are written in small type.
 - A long press gives the Shift side of the same position and the key of the symbol layer.
 - The split keyboard divides each row at half its width, and the key at the cut (6, ㅛ·Y, ㅗ·H, ㅠ·B) is on both halves, because the middle column should be within reach of either thumb. The bottom row divides the space bar in half.
 
 ### 60% · Wide
 
-This layout removes two punctuation keys from each letter row of the 60% layout to widen the letter keys on both sides and the period key. These keys have equal widths within each row, and their hit areas widen too. The split keyboard keeps the middle keys (`6`, `Y`, `H`, `B`) on both halves.
+In portrait and landscape, all 26 letter keys, the period (`.`) and the slash (`/`) are 1.2 units wide. One unit is the width of a standard 60% letter key. Their hit areas widen too. Key positions and widths stay the same across the plain, Shift and Fn layers. The split keyboard keeps the middle keys (`6`, `Y`, `H`, `B`) on both halves.
 
-| Key positions | Width relative to a standard 60% letter key |
-| --- | --- |
-| Q–P | 1.2× |
-| A–L | 11/9× |
-| Z–M and the period | 1.25× |
+The slash (`/`) replaces right Shift. Use left Shift with `/` to type `?`. The backslash (`\`) stays at the end of the Tab row.
 
-Key positions and widths stay the same across the plain, Shift and Fn layers. Holding Fn switches the letter keys to English, the number row to F1–F12, ⌫ to Delete, and ←, →, ↑ and ↓ to Home, End, PageUp and PageDown respectively.
+On the 123 symbol page, `/` also replaces right Shift, and `|` occupies the standard 60% slash position. This page also includes the five punctuation marks omitted from the letter rows, `[ ] ; ' ,`, and their Shift characters, `{ } : " <`. You can also long-press the period to choose a comma or slash.
 
-The 123 symbol page stays the same. Use it to type the six punctuation marks omitted from the letter rows, `[ ] ; ' , /`, and their Shift characters, `{ } : " < ?`. You can also long-press the period to choose a comma or slash.
-
-A shape file that overrides the letter (`letters`) or symbol (`symbols`) page takes precedence. If any of the six keys or the period differs from the US layout, the keyboard keeps the standard 60% layout to preserve the language’s letters.
+A shape file that overrides the letter (`letters`) or symbol (`symbols`) page takes precedence. If any of the keys `[ ] ; ' , . /` differs from the US layout, the keyboard keeps the standard 60% layout to preserve the language’s letters.
 
 ### Following the xkb layout
 

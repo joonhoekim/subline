@@ -733,6 +733,10 @@ impl<'a> View<'a> {
             for (row, at, text) in [(2, 6, "<"), (3, 3, ":"), (3, 4, "{"), (3, 5, "}")] {
                 rows[row].cells[at] = self.only_keys(self.text_cell(text, 1.0));
             }
+            if !wide_letters {
+                rows[3].cells.swap(10, 11);
+                rows[3].cells[10] = self.only_keys(self.text_cell("|", 1.0));
+            }
         }
         if wide_letters {
             self.widen_letters(&mut rows, placement);
@@ -796,8 +800,13 @@ impl<'a> View<'a> {
     }
 
     fn widen_letters(&self, rows: &mut [Row], placement: Placement) {
+        rows[1].cells.drain(11..13); // [ ]
+        rows[2].cells.drain(10..12); // ; '
+        rows[2].cells[10].width += 0.2; // Enter
         let bottom = &mut rows[3].cells;
-        bottom.swap(8, 9); // Keep the period beside M.
+        bottom.remove(11); // Right Shift
+        bottom.remove(8); // Comma
+        bottom[0].width += 0.2;
         if placement == Placement::Offers {
             for text in [",", "/"] {
                 if self.typable(text) {
@@ -805,11 +814,9 @@ impl<'a> View<'a> {
                 }
             }
         }
-        // After Tab, 123 or Shift, divide the two freed units among Q–P, A–L or Z–period.
-        for (row, count) in rows[1..=3].iter_mut().zip([10, 9, 8]) {
-            row.cells.drain(count + 1..count + 3);
+        for (row, count) in rows[1..=3].iter_mut().zip([10, 9, 9]) {
             for cell in &mut row.cells[1..=count] {
-                cell.width += 2.0 / count as f64;
+                cell.width = 1.2;
             }
         }
     }
@@ -1075,12 +1082,43 @@ mod tests {
                 );
             }
             let latin = layout(&board, form, On::Latin, size);
-            let unit = latin.iter().find(|k| k.label == "1").unwrap().rect.2;
-            for row in ["qwertyuiop", "asdfghjkl", "zxcvbnm."] {
-                let width = unit * (1.0 + 2.0 / row.len() as f64);
-                for c in row.chars() {
-                    let key = latin.iter().find(|k| k.label == c.to_string()).unwrap();
-                    assert!((key.rect.2 - width).abs() < 1e-6, "{c}");
+            let unit = find(&latin, "1").rect.2;
+            for c in "abcdefghijklmnopqrstuvwxyz./".chars() {
+                let key = find(&latin, &c.to_string());
+                assert!((key.rect.2 - unit * 1.2).abs() < 1e-6, "{c}");
+            }
+            for (label, width) in [("123", 1.75), ("⏎", 2.45), ("⇧", 2.2)] {
+                assert!((find(&latin, label).rect.2 - unit * width).abs() < 1e-6);
+            }
+            let slash = find(&latin, "/");
+            assert_eq!(slash.action, text('/'));
+            for (layer, c) in [(On::LatinShift, '?'), (On::Function, '/')] {
+                let keys = layout(&board, form, layer, size);
+                let key = find(&keys, &c.to_string());
+                assert_eq!(key.rect, slash.rect);
+                assert_eq!(key.action, text(c));
+            }
+            let offers = alternates(&board, form, On::Latin, size, &find(&latin, "."));
+            for c in [',', '/'] {
+                assert!(offers.iter().any(|k| k.action == text(c)));
+            }
+        }
+    }
+
+    #[test]
+    fn wide_symbols_replace_the_right_shift_with_slash_and_keep_the_same_widths() {
+        for form in [Form::Full, Form::Split] {
+            let size = (1520.0, 250.0);
+            let full = layout(&Arrangement::FULL, form, On::Symbols, size);
+            let wide = layout(&Arrangement::default(), form, On::Symbols, size);
+            assert!(wide.iter().map(|k| k.rect).eq(full.iter().map(|k| k.rect)));
+            for (old, new) in full.iter().zip(&wide) {
+                if old.action == Action::Shift && old.rect.0 > 0.0 {
+                    assert_eq!(new.action, text('/'));
+                } else if old.label == "/" {
+                    assert_eq!(new.action, text('|'));
+                } else if old.label == "\\" || old.action == Action::Shift {
+                    assert_eq!(new, old);
                 }
             }
         }
@@ -1293,19 +1331,21 @@ mod tests {
 
     #[test]
     fn the_key_at_the_cut_is_under_both_thumbs() {
-        let keys = layout(&Arrangement::FULL, Form::Split, On::Latin, (1600.0, 300.0));
-        for label in ["6", "y", "h", "b"] {
-            let at: Vec<f64> = keys
-                .iter()
-                .filter(|k| k.label == label)
-                .map(|k| k.rect.0)
-                .collect();
-            assert!(
-                at.len() == 2 && at[0] < 800.0 && at[1] > 800.0,
-                "{label} on both sides: {at:?}"
-            );
+        for board in [Arrangement::FULL, Arrangement::default()] {
+            let keys = layout(&board, Form::Split, On::Latin, (1600.0, 300.0));
+            for label in ["6", "y", "h", "b"] {
+                let at: Vec<f64> = keys
+                    .iter()
+                    .filter(|k| k.label == label)
+                    .map(|k| k.rect.0)
+                    .collect();
+                assert!(
+                    at.len() == 2 && at[0] < 800.0 && at[1] > 800.0,
+                    "{label} on both sides: {at:?}"
+                );
+            }
+            assert_eq!(keys.iter().filter(|k| k.label == "t").count(), 1);
         }
-        assert_eq!(keys.iter().filter(|k| k.label == "t").count(), 1);
         let mobile = Arrangement {
             split_style: Style::Mobile,
             ..Arrangement::FULL
