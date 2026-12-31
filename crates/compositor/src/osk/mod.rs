@@ -46,6 +46,7 @@ use crate::{
 };
 
 mod boards;
+mod cursor;
 mod draw;
 mod keys;
 pub mod menu;
@@ -188,6 +189,7 @@ pub struct Osk {
     /// 0 hidden, 1 fully up.
     slide: Slide,
     touches: Vec<Touch>,
+    cursor: Option<cursor::Cursor>,
     fades: Vec<Fade>,
     solids: crate::draw::Solids,
     solids_baked: crate::draw::Solids,
@@ -301,6 +303,7 @@ impl Default for Osk {
             from_side: false,
             slide: Slide::at(0.0),
             touches: Vec::new(),
+            cursor: None,
             fades: Vec::new(),
             solids: Default::default(),
             solids_baked: Default::default(),

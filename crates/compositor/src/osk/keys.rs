@@ -102,7 +102,11 @@ impl Subline {
                     flick: None,
                     menu: None,
                 });
-                self.osk_land(slot);
+                if self.osk.cursor.is_some() {
+                    self.osk_cursor_select(slot);
+                } else {
+                    self.osk_land(slot);
+                }
                 true
             }
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => {
@@ -176,7 +180,7 @@ impl Subline {
         }
         if matches!(
             action,
-            Some(Action::Language | Action::Page(None) | Action::Type(_))
+            Some(Action::Language | Action::Page(None) | Action::Type(_) | Action::Space)
         ) {
             crate::touch::LongPress::arm(
                 &self.loop_handle,
@@ -245,8 +249,7 @@ impl Subline {
             });
     }
 
-    /// A character key still under the finger that landed on it at `since`: its alternates come
-    /// up above it.
+    /// The key must still be under the finger that landed on it at `since`.
     pub(super) fn osk_long_press(&mut self, slot: u32, since: Instant) {
         let Some((form, rect)) = self.osk_rect() else {
             return;
@@ -269,6 +272,10 @@ impl Subline {
             return;
         };
         if landed.rect != now.rect {
+            return;
+        }
+        if landed.action == Action::Space {
+            self.osk_cursor_start(slot, t.track.last);
             return;
         }
         if matches!(landed.action, Action::Language | Action::Page(None)) {
@@ -319,6 +326,10 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else {
                     return;
                 };
+                if self.osk.cursor.is_some() {
+                    self.osk_cursor_move(slot, pos);
+                    return;
+                }
                 let threshold = self.mm(4.0 * self.recognizer.config.move_threshold_mm);
                 let origin = self
                     .osk_rect()
@@ -391,6 +402,11 @@ impl Subline {
                     return;
                 };
                 let t = self.osk.touches.remove(i);
+                if self.osk.cursor.as_ref().is_some_and(|c| c.slot == slot) {
+                    self.osk.cursor = None;
+                    self.request_redraw();
+                    return;
+                }
                 if let Some(opener) = t.menu {
                     self.osk_menu_lift(t.track.last, opener);
                     return;

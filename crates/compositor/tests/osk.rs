@@ -10,6 +10,7 @@ use common::{
     wait_for,
 };
 use subline_ipc::{Action, Event, FeedbackKind, Request, Response, Socket, View};
+use subline_osk_layout::code;
 
 const BACKSPACE: (usize, f64) = (0, 14.0);
 const SPACE: (usize, f64) = (4, 7.75);
@@ -244,6 +245,208 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
         (*w.text.committed.lock().unwrap() == "ㅊ3·…" && *w.text.preedit.lock().unwrap() == "ㅂ")
             .then_some(())
     });
+}
+
+#[test]
+fn only_a_quick_space_types_a_space() {
+    let (compositor, w) = typing_compositor();
+    let space = at(SPACE.0, SPACE.1);
+    hold_space(&compositor, space);
+    compositor.replay_events(&[(700_000, 0, "up", space)]);
+    assert_cursor_input(&w, &[], "");
+    compositor.tap(space);
+    assert_cursor_input(&w, &[], " ");
+}
+
+fn hold_space(compositor: &Compositor, space: (f64, f64)) {
+    compositor.replay_events(&[(0, 0, "down", space)]);
+    compositor.wait_held();
+}
+
+fn assert_cursor_input(w: &TestWindow, keys: &[(u32, bool)], text: &str) {
+    w.caught_up();
+    assert_eq!(*w.text.keys.lock().unwrap(), keys);
+    assert_eq!(*w.text.committed.lock().unwrap(), text);
+    assert_eq!(*w.text.preedit.lock().unwrap(), "");
+}
+
+#[test]
+fn held_space_counts_relative_motion_in_columns_and_lines() {
+    let (compositor, w) = typing_compositor();
+    let space = at(SPACE.0, SPACE.1);
+    let offset = |x: f64, y: f64| (space.0 + x / 118.4, space.1 + y / 189.5);
+    hold_space(&compositor, space);
+    compositor.replay_events(&[(700_000, 0, "motion", offset(2.0, -3.0))]);
+    assert_cursor_input(&w, &[], "");
+    compositor.replay_events(&[
+        (720_000, 0, "motion", offset(3.0, -3.0)),
+        (740_000, 0, "motion", offset(3.0, -5.0)),
+        (760_000, 0, "motion", offset(-3.0, -5.0)),
+        (780_000, 0, "motion", offset(-3.0, 1.0)),
+        (800_000, 0, "up", offset(-3.0, 1.0)),
+    ]);
+    assert_cursor_input(
+        &w,
+        &[
+            (code::RIGHT, true),
+            (code::RIGHT, false),
+            (code::UP, true),
+            (code::UP, false),
+            (code::LEFT, true),
+            (code::LEFT, false),
+            (code::LEFT, true),
+            (code::LEFT, false),
+            (code::DOWN, true),
+            (code::DOWN, false),
+        ],
+        "",
+    );
+}
+
+#[test]
+fn the_other_thumb_on_the_split_mobile_keyboard_selects_until_space_lifts() {
+    let compositor = Compositor::korean("1520x952")
+        .config("version = 1\n[keyboard]\nstyle_landscape = \"mobile\"\nlong_press = false\n")
+        .start();
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let space = (0.28, 0.93);
+    let right = |mm: f64| (space.0 + mm / 189.5, space.1);
+    let backspace = (0.96, 0.865);
+    hold_space(&compositor, space);
+    compositor.replay_events(&[
+        (700_000, 0, "motion", right(3.0)),
+        (720_000, 1, "down", backspace),
+        (740_000, 0, "motion", right(6.0)),
+        (760_000, 1, "up", backspace),
+        (780_000, 0, "motion", right(9.0)),
+        (800_000, 0, "up", right(9.0)),
+    ]);
+    hold_space(&compositor, (0.78, space.1));
+    let left = (0.762, space.1);
+    compositor.replay_events(&[(700_000, 0, "motion", left), (720_000, 0, "up", left)]);
+    assert_cursor_input(
+        &w,
+        &[
+            (code::RIGHT, true),
+            (code::RIGHT, false),
+            (code::LEFTSHIFT, true),
+            (code::RIGHT, true),
+            (code::RIGHT, false),
+            (code::LEFTSHIFT, false),
+            (code::LEFTSHIFT, true),
+            (code::RIGHT, true),
+            (code::RIGHT, false),
+            (code::LEFTSHIFT, false),
+            (code::LEFT, true),
+            (code::LEFT, false),
+        ],
+        "",
+    );
+}
+
+#[test]
+fn holding_at_the_bottom_repeats_down_only_for_that_drag() {
+    let (compositor, w) = typing_compositor();
+    let space = at(SPACE.0, SPACE.1);
+    let bottom = (space.0, 0.999);
+    hold_space(&compositor, space);
+    compositor.replay_events(&[(700_000, 0, "motion", bottom)]);
+    wait_for("down repeated at the bottom", || {
+        let keys = w.text.keys.lock().unwrap();
+        (keys.iter().filter(|&&k| k == (code::DOWN, false)).count() >= 3).then_some(())
+    });
+    compositor.replay_events(&[(800_000, 0, "up", bottom)]);
+    w.caught_up();
+    let keys = w.text.keys.lock().unwrap().clone();
+    assert!(
+        keys.chunks(2)
+            .all(|chunk| chunk == [(code::DOWN, true), (code::DOWN, false)])
+    );
+    hold_space(&compositor, space);
+    compositor.replay_events(&[(700_000, 0, "up", space)]);
+    assert_cursor_input(&w, &keys, "");
+}
+
+#[test]
+fn a_terminal_space_drag_moves_along_the_command_without_recalling_history() {
+    let (compositor, w) = typing_compositor();
+    w.ask_now(Ask::Field(
+        Moment::Now,
+        (ContentHint::None, ContentPurpose::Terminal),
+    ));
+    w.caught_up();
+    let space = at(SPACE.0, SPACE.1);
+    hold_space(&compositor, space);
+    let above = (space.0 - 0.03, space.1 - 0.1);
+    compositor.replay_events(&[(700_000, 0, "motion", above), (720_000, 0, "up", above)]);
+    assert_cursor_input(&w, &[(code::LEFT, true), (code::LEFT, false)], "");
+}
+
+#[test]
+fn a_space_drag_commits_the_syllable_before_the_first_arrow() {
+    let (compositor, w) = typing_compositor();
+    for c in "gks".chars() {
+        compositor.tap(letter(c));
+    }
+    let space = at(SPACE.0, SPACE.1);
+    hold_space(&compositor, space);
+    w.caught_up();
+    assert_eq!(*w.text.preedit.lock().unwrap(), "한");
+    let left = (space.0 - 0.03, space.1);
+    compositor.replay_events(&[(700_000, 0, "motion", left), (720_000, 0, "up", left)]);
+    assert_cursor_input(&w, &[(code::LEFT, true), (code::LEFT, false)], "한");
+}
+
+#[test]
+fn cancelling_a_space_drag_frees_both_fingers_for_typing() {
+    let (compositor, w) = typing_compositor();
+    let space = at(SPACE.0, SPACE.1);
+    hold_space(&compositor, space);
+    compositor.replay_events(&[
+        (700_000, 1, "down", letter('r')),
+        (720_000, 0, "cancel", space),
+        (740_000, 1, "down", letter('r')),
+        (760_000, 1, "up", letter('r')),
+    ]);
+    compositor.tap(space);
+    assert_cursor_input(&w, &[], "ㄱ ");
+}
+
+#[test]
+fn a_space_drag_does_not_follow_focus_to_another_window() {
+    let (compositor, w) = typing_compositor();
+    let space = at(SPACE.0, SPACE.1);
+    hold_space(&compositor, space);
+    let other = TestWindow::open_typing(&compositor.wayland, "test.other", 0xff202020);
+    wait_for("other text input entered", || {
+        other.text.entered.load(Ordering::Relaxed).then_some(())
+    });
+    other.caught_up();
+    compositor.wait_still();
+    let left = (space.0 - 0.03, space.1);
+    compositor.replay_events(&[(700_000, 0, "motion", left), (720_000, 0, "up", left)]);
+    compositor.tap(space);
+    assert_cursor_input(&w, &[], "");
+    assert_cursor_input(&other, &[], " ");
+}
+
+#[test]
+fn hiding_the_keyboard_ends_a_space_drag_even_if_it_returns_before_lift() {
+    let (compositor, w) = typing_compositor();
+    let space = at(SPACE.0, SPACE.1);
+    hold_space(&compositor, space);
+    compositor.action(Action::ToggleKeyboard);
+    compositor.wait_still();
+    assert!(!compositor.state().osk);
+    compositor.action(Action::ToggleKeyboard);
+    compositor.wait_still();
+    assert!(compositor.state().osk);
+    let left = (space.0 - 0.03, space.1);
+    compositor.replay_events(&[(700_000, 0, "motion", left), (720_000, 0, "up", left)]);
+    compositor.tap(space);
+    assert_cursor_input(&w, &[], " ");
 }
 
 #[test]

@@ -265,6 +265,7 @@ impl Subline {
     }
 
     pub(super) fn osk_release_held(&mut self) {
+        self.osk.cursor = None;
         let held: Vec<u32> = self
             .osk
             .touches
@@ -288,7 +289,7 @@ impl Subline {
         self.text_inputs.renew();
         // What is typed into the shell's own field stays, and so does what a finger is about to
         // type where nothing was typed into: Qt enables only as it hears of a key.
-        if was && self.field.is_none() {
+        if (was || self.osk.cursor.is_some()) && self.field.is_none() {
             self.typed_into_over();
         }
         self.input_method_sync();

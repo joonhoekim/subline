@@ -321,8 +321,8 @@ en = "Switch the input language: this shortcut, the language's name on the top b
 id = "osk-away"
 action = "toggle-keyboard"
 done = ["!osk"]
-ko = "화상 키보드를 다시 넣어 보세요. 키보드를 오른쪽으로 밀어 넣거나 아래로 쓸어 내리면 들어가요."
-en = "Put the on-screen keyboard away: push it off to the right or swipe it down."
+ko = "앱에서 스페이스바를 길게 누른 뒤 손가락을 상하좌우로 밀면 커서가 움직여요. 다른 손가락으로 키보드 아무 곳이나 한 번 짚으면 첫 손가락을 뗄 때까지 글을 선택해요. 이제 키보드를 오른쪽으로 밀거나 아래로 쓸어 넣어 보세요."
+en = "In an app, hold the space bar, then slide up, down, left or right to move the cursor. Tap anywhere on the keyboard with a second finger to select text until you lift the first. Now push the keyboard to the right or swipe down to hide it."
 
 [[chapter.step]]
 id = "close"

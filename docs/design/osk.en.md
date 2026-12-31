@@ -75,7 +75,11 @@ To apps that do not support text-input (some terminals, XWayland apps, Chromium 
 
 ### Gestures on the keyboard
 
-- **Dragging the space bar left and right**: moves the cursor.
+- **Move the cursor with the space bar**. In an app, hold the space bar for 420 ms, then slide up, down, left or right. This works even with alternate characters (`keyboard.long_press`) turned off. After a long press, lifting without moving types no space.
+  - The keyboard taps the arrow keys according to how far and in which direction the finger moves. The finger can cross the gap in a split keyboard or move beyond the keys. An arrow repeats only after the finger moves to the corresponding screen edge and stays there.
+  - Tap anywhere on the keyboard with a second finger to select text. Each arrow tap then includes Shift until the first finger lifts.
+  - Apps that report a terminal field through text-input receive only left and right arrows. All other apps, including those without text-input, receive all four directions. The app handles cursor movement and selection.
+  - This gesture is unavailable in shell fields and on the lock screen. It is canceled if the keyboard hides or loses its input target.
 - **Swipe down**: hides it. Past the threshold that tells it from a key press, the keyboard follows the finger down 1:1, and on release, if the projected position is past `gesture.commit_fraction` of the distance to go down it hides, otherwise it returns to its place carrying on that speed. On the input pad it hides by the threshold alone.
 - **Swipe right**: hides it as if pushed into the right edge. To tell it from sliding to a neighboring key, it has to go farther than a swipe down. After that it is the same as a swipe down.
 - **Swipe inward from the right bottom zone** ([Gestures](gestures.en.md)): summons or dismisses it regardless of input focus. A touch in this section is at first sent to the app and watched, and belongs to the shell only when it passes the move threshold inward. Taps and vertical movement (overlay scrollbars) stay the app's. A small vertical hint in the same color as the bottom handle is drawn there.

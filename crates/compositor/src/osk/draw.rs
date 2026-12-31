@@ -114,6 +114,51 @@ impl Subline {
                 (role(Role::OskPreview), pal().white)
             }
         };
+        if let Some(cursor) = &self.osk.cursor {
+            let half = width * self.osk.arrangement.split_width;
+            let (span, count) = match form {
+                Form::Full => (width, 1),
+                Form::Split => (half, 2),
+            };
+            let h = geometry.row_h.min(span / 3.0);
+            let y = area.size.h as f64 / 2.0;
+            let ink = role(Role::OskPreviewText);
+            let fill = picked_or_not(cursor.selecting).0;
+            for x in [span / 2.0, width - span / 2.0].into_iter().take(count) {
+                let centered = |dx: f64, w: f64, height: f64| {
+                    on_screen(Rectangle::new(
+                        (x + dx - w / 2.0, y - height / 2.0).into(),
+                        (w, height).into(),
+                    ))
+                };
+                for (dx, arrow) in [(-h, "←"), (h, "→")] {
+                    front.push(Mark::Text {
+                        text: arrow.into(),
+                        font: 0.55 * h as f32 / self.paint.text_scale(),
+                        color: ink,
+                        center: center(centered(dx, h, h)),
+                        alpha: 1.0,
+                    });
+                }
+                let mut bar = |dx, w, alpha| {
+                    front.push(Mark::Shape {
+                        rect: centered(dx, w, h * 0.55),
+                        radius: 0,
+                        color: ink,
+                        alpha,
+                    });
+                };
+                let stroke = (h * 0.05).max(1.0);
+                if cursor.selecting {
+                    bar(-0.35 * h, stroke, 1.0);
+                    bar(0.35 * h, stroke, 1.0);
+                    bar(0.0, 0.7 * h, 0.35);
+                } else {
+                    bar(0.0, stroke, 1.0);
+                }
+                callout(&mut front, centered(0.0, 3.0 * h, h), fill, 1.0);
+            }
+        }
         for popup in popups {
             let (r, n) = (popup.rect, popup.cells.len());
             let mut texts = Vec::new();
@@ -222,13 +267,11 @@ impl Subline {
         let shading = self.osk_shading(renderer, &keys, origin, panel);
         let fill = shading.as_ref().and_then(|s| s.background);
         self.osk_bake(renderer, form, rect.size, panel.size, scale, fill.is_none());
-        let mut shown = [&mut self.osk.baked.labels, &mut self.osk.baked.keys]
-            .map(|textures| {
-                R::kept(textures)
-                    .as_mut()
-                    .map(|b| b.element(0, panel.loc, panel.size, scale, 1.0))
-            })
-            .into_iter();
+        let shown = |textures: &mut Textures<PictureKey>| {
+            R::kept(textures)
+                .as_mut()
+                .map(|b| b.element(0, panel.loc, panel.size, scale, 1.0))
+        };
         let commit = self.osk.shaders.commit;
         let through = |element: Option<ShellElement<R>>, layer: f32| match (element, &shading) {
             (
@@ -246,7 +289,9 @@ impl Subline {
             ))),
             (element, _) => element,
         };
-        elements.extend(through(shown.next().flatten(), 1.0));
+        if self.osk.cursor.is_none() {
+            elements.extend(through(shown(&mut self.osk.baked.labels), 1.0));
+        }
         draw_marks(
             &mut self.paint,
             &mut self.osk.solids,
@@ -256,7 +301,7 @@ impl Subline {
             &mut elements,
             &mut solids,
         );
-        elements.extend(through(shown.next().flatten(), 0.0));
+        elements.extend(through(shown(&mut self.osk.baked.keys), 0.0));
         if let (Some(key), Some(s)) = (fill, &shading) {
             let geometry = panel.to_physical_precise_round(scale);
             let id = self

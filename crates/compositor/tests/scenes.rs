@@ -273,6 +273,24 @@ fn osk_mobile() {
     shoot(&c, &dir, "13-osk-mobile", None);
 }
 
+#[test]
+#[ignore = "a scene: tools/scenes.sh"]
+fn osk_cursor() {
+    let Some(dir) = kept() else { return };
+    let (c, _w) = keyboard_up("version = 1\n");
+    let space = keys::key_where(keys::Layer::Latin, |_, action| {
+        *action == subline_osk_layout::Action::Space
+    });
+    c.replay_events(&[(0, 0, "down", space)]);
+    c.wait_held();
+    shoot(&c, &dir, "49-osk-cursor", None);
+    let second = keys::letter('t');
+    c.replay_events(&[(500_000, 1, "down", second), (550_000, 1, "up", second)]);
+    c.wait_still();
+    shoot(&c, &dir, "50-osk-selection", None);
+    c.replay_events(&[(600_000, 0, "up", space)]);
+}
+
 /// The own lock in the style set (the default with None), and each built-in style.
 #[test]
 #[ignore = "a scene: tools/scenes.sh"]
