@@ -1,5 +1,5 @@
 //! Korean and US English, key for key: what each key shows, types, offers on a long press and
-//! where it is, on both boards and both forms. `UPDATE_BOARDS=1` writes the list anew.
+//! where it is, on each supported board and form. `UPDATE_BOARDS=1` writes the list anew.
 
 use std::{fmt::Write, sync::Arc};
 
@@ -38,6 +38,9 @@ fn list() -> String {
             ..Arrangement::FULL
         };
         for (form, size) in [(Form::Full, (952.0, 250.0)), (Form::Split, (1520.0, 250.0))] {
+            if style == Style::Wide && form == Form::Full {
+                continue;
+            }
             for (name, letters, layer) in layers {
                 let view = View {
                     arrangement: &arrangement,
@@ -62,7 +65,10 @@ fn list() -> String {
                     }
                     if let Some((_, left, right)) = hints.iter().find(|h| h.0 == key.rect) {
                         let shown = |h: &Option<String>| h.clone().unwrap_or_default();
-                        write!(out, " | hints {} {}", shown(left), shown(right)).unwrap();
+                        write!(out, " | hints {}", shown(left)).unwrap();
+                        if let Some(right) = right {
+                            write!(out, " {right}").unwrap();
+                        }
                     }
                     out.push('\n');
                 }

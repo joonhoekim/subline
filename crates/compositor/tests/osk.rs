@@ -270,6 +270,104 @@ fn assert_cursor_input(w: &TestWindow, keys: &[(u32, bool)], text: &str) {
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
 }
 
+fn wide_keyboard() -> (Compositor, TestWindow) {
+    let compositor = Compositor::korean("1520x952")
+        .config("version = 1\n[keyboard]\nstyle_landscape = \"wide\"\n")
+        .start();
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    (compositor, w)
+}
+
+// Nine key units per half. Negative positions count from the right edge.
+fn wide_at(row: usize, units: f64) -> (f64, f64) {
+    let x = units * 0.36 / 9.0;
+    let y = 952.0 - 35.0 - 250.0 + 50.0 * (row as f64 + 0.5);
+    (if x < 0.0 { 1.0 + x } else { x }, y / 952.0)
+}
+
+#[test]
+fn only_the_right_thumb_gets_wider_letters() {
+    let (compositor, w) = wide_keyboard();
+    for (row, vowel) in [(1, 7.0), (2, 7.25), (3, 6.5)] {
+        compositor.tap(wide_at(row, vowel - 1.0));
+        compositor.tap(wide_at(row, vowel));
+    }
+    compositor.tap(wide_at(0, -5.5));
+    // Tap just inside the right edge of each widened key, including the period.
+    for (row, start, width, count) in [(1, -8.5, 1.4, 5), (2, -8.25, 1.5, 4), (3, -9.0, 1.5, 4)] {
+        for i in 1..=count {
+            compositor.tap(wide_at(row, start + width * f64::from(i) - 0.2));
+        }
+    }
+    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.");
+    chord(
+        &compositor,
+        wide_at(3, 1.0),
+        &[wide_at(1, -2.0), wide_at(3, -3.5)],
+    );
+    typed(&w, "쇼호퓨9ㅛㅕㅑㅐㅔㅗㅓㅏㅣㅠㅜㅡ.ㅖ>");
+}
+
+#[test]
+fn the_wide_board_keeps_punctuation_on_both_layers_and_under_the_period() {
+    let (compositor, w) = wide_keyboard();
+    let punctuation = [
+        wide_at(1, -3.0),
+        wide_at(1, -2.0),
+        wide_at(2, -3.75),
+        wide_at(2, -2.75),
+        wide_at(3, -5.5),
+        wide_at(3, -3.5),
+    ];
+    chord(&compositor, wide_at(2, 0.875), &punctuation);
+    chord(&compositor, wide_at(4, -3.5), &punctuation);
+    typed(&w, "[];',/[];',/");
+
+    let dot = wide_at(3, -3.75);
+    let hold_dot = |dx: f64| {
+        let pick = (dot.0 + dx / 1520.0, dot.1);
+        compositor.replay_events(&[(0, 0, "down", dot)]);
+        compositor.wait_held();
+        compositor.replay_events(&[(700_000, 0, "motion", pick), (750_000, 0, "up", pick)]);
+    };
+    for dx in [0.0, 80.0, 160.0] {
+        hold_dot(dx);
+    }
+    typed(&w, "[];',/[];',/>,/");
+    compositor.configure("[keyboard]\nstyle_landscape = \"wide\"\nlong_press = false\n");
+    compositor.wait_still();
+    hold_dot(0.0);
+    typed(&w, "[];',/[];',/>,/.");
+}
+
+#[test]
+fn the_wide_period_selects_while_the_other_thumb_drags_space() {
+    let (compositor, w) = wide_keyboard();
+    let space = wide_at(4, 6.0);
+    let right = (space.0 + 3.0 / 189.5, space.1);
+    let dot = wide_at(3, -3.5);
+    hold_space(&compositor, space);
+    compositor.replay_events(&[
+        (700_000, 1, "down", dot),
+        (720_000, 0, "motion", right),
+        (740_000, 1, "up", dot),
+        (760_000, 0, "up", right),
+    ]);
+    compositor.tap(dot);
+    assert_cursor_input(
+        &w,
+        &[
+            (code::LEFTSHIFT, true),
+            (code::RIGHT, true),
+            (code::RIGHT, false),
+            (code::LEFTSHIFT, false),
+        ],
+        ".",
+    );
+}
+
 #[test]
 fn held_space_counts_relative_motion_in_columns_and_lines() {
     let (compositor, w) = typing_compositor();

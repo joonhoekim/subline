@@ -112,7 +112,9 @@ The left button on the keyboard is the same as a finger: pressing, dragging, lon
 
 ## Layouts
 
-There are two layouts, chosen for portrait and for landscape: `keyboard.style_portrait`, `keyboard.style_landscape` = `mobile` (default) or `full`. This is because what is chosen differs per user and per situation. The login screen does not read the user's config, so it is the default, and the lock screen follows the user's config. Changing the layout releases a locked page.
+Choose the layout separately for portrait (`keyboard.style_portrait`) and landscape (`keyboard.style_landscape`). Both offer Mobile (`mobile`, the default) and 60% (`full`). In landscape, the 60% layout also offers wider keys on the right.
+
+The login screen uses the default layout because it does not read the user's config. The lock screen follows the user's config. Changing the layout releases a locked page.
 
 ### Mobile
 
@@ -150,6 +152,14 @@ The shape of a physical 60% keyboard with arrow keys added. On a screen with roo
 - Modifier keys are narrower than letter keys, and word labels are written in small type.
 - A long press gives the Shift side of the same position and the key of the symbol layer.
 - The split keyboard divides each row at half its width, and the key at the cut (6, ㅛ·Y, ㅗ·H, ㅠ·B) is on both halves, because the middle column should be within reach of either thumb. The bottom row divides the space bar in half.
+
+### 60% · Wider right keys
+
+Set `keyboard.style_landscape = "wide"` to widen the keys and their hit areas on the right half of the split keyboard. This makes Dubeolsik vowels easier to reach with the right thumb. On the plain and Shift layers, the `Y U I O P` positions are 1.4 times as wide as a standard 60% letter key, and the `H J K L` and `B N M .` positions are 1.5 times as wide. The left half, number row, bottom row and Fn layer stay the same.
+
+Press 123 to type the six punctuation marks removed from the right half, `[ ] ; ' , /`, and their Shift characters, `{ } : " < ?`. You can also long-press the period to choose a comma or slash.
+
+A shape file that overrides the letter (`letters`) or symbol (`symbols`) page takes precedence. If any of the six keys or the period differs from the US layout, the keyboard keeps the standard 60% layout to preserve the language’s letters.
 
 ### Following the xkb layout
 

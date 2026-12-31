@@ -81,6 +81,7 @@ pub fn choice_label(key: &str, value: &str) -> String {
             tr!("choice-osk-mobile")
         }
         ("keyboard.style_portrait" | "keyboard.style_landscape", "full") => tr!("choice-osk-full"),
+        ("keyboard.style_landscape", "wide") => tr!("choice-osk-wide"),
         ("pen.button" | "pen.button2", "right") => tr!("choice-pen-right"),
         ("pen.button" | "pen.button2", "middle") => tr!("choice-pen-middle"),
         ("pen.button" | "pen.button2", "none") => tr!("choice-pen-none"),

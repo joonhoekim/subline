@@ -318,6 +318,7 @@ choice-sounds-click = Click
 choice-sounds-typewriter = Typewriter
 choice-sounds-user = { $name } (your pack)
 choice-osk-full = Full (60%)
+choice-osk-wide = 60% · Wider right keys
 choice-osk-user = { $name } (your shape)
 choice-terminal-auto = Automatic (none found)
 choice-terminal-auto-now = Automatic (now { $name })

@@ -24,15 +24,18 @@ pub enum Style {
     Full,
     /// A phone's: letters in four rows, symbols and functions on pages of their own.
     Mobile,
+    /// The 60% board with more room for the right thumb when split.
+    Wide,
 }
 
 impl Style {
-    pub const ALL: [Self; 2] = [Self::Full, Self::Mobile];
+    pub const ALL: [Self; 3] = [Self::Full, Self::Mobile, Self::Wide];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Full => "full",
             Self::Mobile => "mobile",
+            Self::Wide => "wide",
         }
     }
 
@@ -42,7 +45,7 @@ impl Style {
 
     pub(crate) fn text(self) -> &'static str {
         match self {
-            Self::Full => include_str!("../layouts/full.toml"),
+            Self::Full | Self::Wide => include_str!("../layouts/full.toml"),
             Self::Mobile => include_str!("../layouts/mobile.toml"),
         }
     }
@@ -51,7 +54,7 @@ impl Style {
         static FULL: OnceLock<Shape> = OnceLock::new();
         static MOBILE: OnceLock<Shape> = OnceLock::new();
         let cell = match self {
-            Self::Full => &FULL,
+            Self::Full | Self::Wide => &FULL,
             Self::Mobile => &MOBILE,
         };
         cell.get_or_init(|| {
@@ -204,6 +207,13 @@ pub(crate) struct Placed {
     pub offers: Vec<Offer>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Placement {
+    Keys,
+    Offers,
+    SourceFor(Page),
+}
+
 /// A board as it is shown: its letters on an arrangement, in a form and a size.
 #[derive(Debug, Clone, Copy)]
 pub struct View<'a> {
@@ -250,7 +260,7 @@ impl<'a> View<'a> {
     /// The keys of `layer`, laid out in the keyboard's area.
     pub fn keys(&self, layer: Layer) -> Vec<Key> {
         let (page, shift) = self.page_of(layer);
-        self.placed(page, shift, false)
+        self.placed(page, shift, Placement::Keys)
             .into_iter()
             .map(|p| p.key)
             .collect()
@@ -674,10 +684,36 @@ impl<'a> View<'a> {
         }
     }
 
-    /// A page's keys in the keyboard's area, each row spread over the shape's width in key units
-    /// (a wider row over its own). `offers`: with what each letter offers from another page.
-    pub(crate) fn placed(&self, page: Page, shift: bool, offers: bool) -> Vec<Placed> {
-        let (rows, units) = self.rows(page, shift, offers);
+    fn wide(&self, page: Page) -> bool {
+        if self.form != Form::Split
+            || self.arrangement.split_style != Style::Wide
+            || self.arrangement.shape.as_ref().is_some_and(|s| {
+                s.page(Page::Letters).is_some()
+                    || s.page(Page::Symbols).is_some()
+                    || s.page(page).is_some()
+            })
+        {
+            return false;
+        }
+        // A punctuation position can be a letter or a dead key in another language.
+        let keymap = self.letters.keymap();
+        "[];',./".chars().all(|plain| {
+            let (code, _) = us_key(plain).expect("US punctuation");
+            self.letters.label(plain).is_none()
+                && [0, 1].into_iter().all(|level| {
+                    !keymap.is_dead(code, level)
+                        && self.letters.name_of(code, level != 0).is_none()
+                        && keymap
+                            .text(code, level)
+                            .is_some_and(|s| s.chars().eq(us_char(code, level != 0)))
+                })
+        })
+    }
+
+    /// A page's keys in the keyboard's area. A long press finds the key at the same
+    /// rectangle, so its source page follows the width of the key that asks.
+    pub(crate) fn placed(&self, page: Page, shift: bool, placement: Placement) -> Vec<Placed> {
+        let (mut rows, units) = self.rows(page, shift, placement == Placement::Offers);
         let size = self.size;
         let row_h = size.1 / rows.len() as f64;
         let mut keys = Vec::new();
@@ -695,6 +731,15 @@ impl<'a> View<'a> {
                 }
             }
             Form::Split => {
+                let wide = self.wide(page);
+                let wide_letters = wide
+                    && (page == Page::Letters || placement == Placement::SourceFor(Page::Letters));
+                if wide && matches!(page, Page::Symbols | Page::Symbols2) {
+                    // The other copies of -, ' and ; stay on the number and home rows.
+                    for (row, at, text) in [(2, 6, "<"), (3, 3, ":"), (3, 4, "{"), (3, 5, "}")] {
+                        rows[row].cells[at] = self.only_keys(self.text_cell(text, 1.0));
+                    }
+                }
                 let mut halves: Vec<(Vec<Cell>, Vec<Cell>)> = rows.iter().map(halves).collect();
                 let width = |cells: &[Cell]| cells.iter().map(|k| k.width).sum::<f64>();
                 let widest = rows
@@ -717,20 +762,41 @@ impl<'a> View<'a> {
                     }
                 }
                 let unit = size.0 * self.arrangement.split_width / widest;
-                for (i, (row, (left, right))) in rows.iter().zip(&halves).enumerate() {
+                for (i, (row, (left, right))) in rows.iter().zip(&mut halves).enumerate() {
                     let y = i as f64 * row_h;
                     place(&mut keys, left, (row.indent * unit, y), unit, row_h);
-                    place(
-                        &mut keys,
-                        right,
-                        (size.0 - width(right) * unit, y),
-                        unit,
-                        row_h,
-                    );
+                    let start = size.0 - width(right) * unit;
+                    if wide_letters {
+                        self.widen_right(i, right, placement);
+                    }
+                    place(&mut keys, right, (start, y), unit, row_h);
                 }
             }
         }
         keys
+    }
+
+    fn widen_right(&self, row: usize, right: &mut Vec<Cell>, placement: Placement) {
+        let count = match row {
+            1 => 5, // Y U I O P
+            2 => 4, // H J K L
+            3 => {
+                right.swap(3, 4); // Keep the period beside M.
+                if placement == Placement::Offers {
+                    for text in [",", "/"] {
+                        if self.typable(text) {
+                            right[3].offers.push(self.offer(text, true));
+                        }
+                    }
+                }
+                4
+            }
+            _ => return,
+        };
+        right.drain(count..count + 2);
+        for cell in &mut right[..count] {
+            cell.width += 2.0 / count as f64;
+        }
     }
 }
 
@@ -974,6 +1040,71 @@ mod tests {
         *,
     };
     use crate::{Modifier, code};
+
+    #[test]
+    fn wide_keeps_the_full_board_for_other_punctuation_and_custom_pages() {
+        let wide = Arrangement {
+            split_style: Style::Wide,
+            ..Arrangement::FULL
+        };
+        let size = (1280.0, 250.0);
+        let german = testing::german();
+        for layer in ALL_LAYERS {
+            let de = |a| testing::layout_on(&german, a, Form::Split, layer, size);
+            assert_eq!(de(&wide), de(&Arrangement::FULL));
+        }
+        for name in ["letters", "symbols", "symbols2"] {
+            let shape = shape::parse(&format!(
+                "version = 3\n[{name}]\n[[{name}.row]]\nkeys = [\"a\", \"b\"]\n"
+            ))
+            .unwrap();
+            let custom = |style| Arrangement {
+                split_style: style,
+                shape: Some(shape.clone()),
+                ..Arrangement::FULL
+            };
+            for layer in ALL_LAYERS {
+                if name != "symbols2" || matches!(layer, On::Symbols2) {
+                    let keys = |style| layout(&custom(style), Form::Split, layer, size);
+                    assert_eq!(keys(Style::Wide), keys(Style::Full));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wide_keeps_ascii_without_long_press_even_with_only_key_events() {
+        let arrangement = Arrangement {
+            split_style: Style::Wide,
+            ..Arrangement::FULL
+        };
+        let letters = Letters::of_keymap(std::sync::Arc::new(crate::Keymap::us()));
+        let view = View {
+            arrangement: &arrangement,
+            letters: &letters,
+            keys_only: true,
+            form: Form::Split,
+            size: (1520.0, 250.0),
+        };
+        let keys: Vec<_> = [Layer::Letters, Layer::LettersShift, Layer::Symbols]
+            .into_iter()
+            .flat_map(|layer| view.keys(layer))
+            .collect();
+        for c in '!'..='~' {
+            let (code, shift) = us_key(c).unwrap();
+            let stroke = Stroke {
+                code,
+                shift,
+                level3: false,
+            };
+            let label = c.to_string();
+            let types = |k: &Key| {
+                k.label == label
+                    && matches!(&k.action, Action::Type(typed) if typed.stroke == Some(stroke))
+            };
+            assert!(keys.iter().any(types), "{c}");
+        }
+    }
 
     #[test]
     fn long_press_offers_the_shifted_key_and_the_symbol() {

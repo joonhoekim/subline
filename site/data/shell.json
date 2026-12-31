@@ -1387,9 +1387,9 @@
             "done": [
               "osk"
             ],
-            "en": "Bring out the on-screen keyboard. Without a physical keyboard it also comes up by itself on a text field. Without a touchscreen you can skip bringing it out and putting it away.",
+            "en": "Bring out the on-screen keyboard. Without a physical keyboard it also opens on a text field. In landscape, choose “60% · Wider right keys” in Settings for larger keys under your right thumb. Without a touchscreen you can skip showing and hiding the keyboard.",
             "id": "osk",
-            "ko": "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 누를 때 저절로도 올라와요. 터치 화면이 아니면 키보드를 꺼내고 넣는 단계는 건너뛰어도 돼요."
+            "ko": "화상 키보드를 꺼내 보세요. 물리 키보드가 없으면 입력란을 눌러도 올라와요. 설정에서 가로 자판을 ‘60% · 오른쪽 넓게’로 바꾸면 오른쪽 엄지로 누르는 글자 키가 커져요. 터치 화면이 아니면 꺼내고 넣는 단계는 건너뛰어도 돼요."
           },
           {
             "action": "next-language",

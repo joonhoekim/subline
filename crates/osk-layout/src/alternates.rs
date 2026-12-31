@@ -1,6 +1,6 @@
 use crate::{
     Action, Key, Layer, LongFrom, Page, View,
-    layout::{Offer, Placed},
+    layout::{Offer, Placed, Placement},
 };
 
 /// A key's place, and the hints in its corners.
@@ -25,7 +25,7 @@ impl View<'_> {
                     LongFrom::Page(p) if p == page => return None,
                     LongFrom::Page(p) => (p, false),
                 };
-                Some((from, self.placed(other, shift, false)))
+                Some((from, self.placed(other, shift, Placement::SourceFor(page))))
             })
             .collect()
     }
@@ -79,7 +79,7 @@ impl View<'_> {
     /// What a long press on `key` offers; without `shortcuts` only the language's own letters.
     pub fn alternates(&self, layer: Layer, key: &Key, shortcuts: bool) -> Vec<Key> {
         let (page, shift) = self.page_of(layer);
-        let placed = self.placed(page, shift, true);
+        let placed = self.placed(page, shift, Placement::Offers);
         let Some(on) = placed.iter().find(|p| p.key.rect == key.rect) else {
             return Vec::new();
         };
@@ -99,7 +99,7 @@ impl View<'_> {
     pub fn hints(&self, layer: Layer, shortcuts: bool) -> Vec<Hint> {
         let (page, shift) = self.page_of(layer);
         let sources = self.sources(page, shift, !shift);
-        self.placed(page, shift, true)
+        self.placed(page, shift, Placement::Offers)
             .iter()
             .filter_map(|on| {
                 let found = self.found(on, &sources, shortcuts);
